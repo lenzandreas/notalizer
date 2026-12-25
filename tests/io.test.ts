@@ -1,0 +1,46 @@
+import { expect, it } from 'vitest'
+import { fromMidi, toMidi } from '../src/io/midi'
+import { toChordPro } from '../src/io/text'
+import { amazingGrace } from '../src/model/demos'
+import { setPickup } from '../src/model/edit'
+import { buildScore, estimateKey } from '../src/model/quantize'
+import { validate, voiceOf } from '../src/model/score'
+import { PPQ } from '../src/model/types'
+import { dump, richScore } from './helpers'
+
+it('round-trips a melody through MIDI', () => {
+  const s = amazingGrace()
+  setPickup(s, undefined)
+  s.settings.chordPlayback = 'off'
+  const b = fromMidi(toMidi(s))
+  expect(validate(b)).toEqual([])
+  const strip = (x: typeof s) => dump(x).split('\n').filter((l) => /^\d+: /.test(l)).map((l) => l.replace(/\["[^\]]*\]/g, '').replace(/\d+\[[^\]]*\]/g, ''))
+  expect(strip(b).slice(0, -1)).toEqual(strip(s).slice(0, -1)) // the last bar is short in the original
+  expect(b.measures[0]).toMatchObject({ meter: { beats: 3, unit: 4 }, key: { fifths: 1 }, tempo: 84 })
+})
+it('imports a multi-part MIDI file', () => {
+  const b = fromMidi(toMidi(richScore()))
+  expect(validate(b)).toEqual([])
+  expect(b.parts.map((p) => !!p.percussion)).toContain(true)
+})
+it('rejects garbage', () => {
+  expect(() => fromMidi(new Uint8Array([1, 2, 3, 4, 5]))).toThrow(/not a MIDI/)
+})
+it('quantises human timing including triplets', () => {
+  let r = 5
+  const j = () => ((r = (r * 16807) % 2147483647), ((r % 1000) / 1000 - 0.5) * PPQ * 0.1)
+  const on = [0, 1, 1.5, 2, 2 + 1 / 3, 2 + 2 / 3, 3, 3.25, 3.5, 4]
+  const notes = on.map((t, i) => ({ start: t * PPQ + (t ? j() : 0), len: ((on[i + 1] ?? 5) - t) * PPQ * 0.9, midi: 60 + i }))
+  const s = buildScore({ tracks: [{ name: 'M', program: 73, notes }], key: { fifths: 0 } })
+  expect(voiceOf(s, { part: 0, staff: 0, voice: 0 }, 0).map((e) => e.dur.base + (e.tuplet ? 't' : '')).join(' ')).toBe('4 8 8 8t 8t 8t 16 16 8')
+})
+it('estimates keys', () => {
+  const h = (pcs: number[]) => Array.from({ length: 12 }, (_, i) => pcs.filter((p) => p === i).length)
+  expect(estimateKey(h([7, 7, 7, 9, 11, 11, 0, 2, 2, 2, 4, 6]))).toEqual({ fifths: 1, minor: false })
+  expect(estimateKey(h([9, 9, 9, 9, 11, 0, 0, 2, 4, 4, 4, 5, 8]))).toEqual({ fifths: 0, minor: true })
+})
+it('writes ChordPro', () => {
+  const t = toChordPro(amazingGrace())
+  expect(t).toContain('{key: G}')
+  expect(t).toContain('A[G]mazing [G7]grace! How [C]sweet the [G]sound,')
+})
