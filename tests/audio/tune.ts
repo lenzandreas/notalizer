@@ -17,7 +17,7 @@ const score = () => {
   let s = 0
   let min = 1
   for (const d of data) {
-    const got = melodyNotes(melodyPath(d.a, undefined), d.a, d.env)
+    const got = melodyNotes(melodyPath(d.a), d.a, d.env)
     const used = new Set<number>()
     let hit = 0
     for (const r of d.ref) { const k = got.findIndex((x, i) => !used.has(i) && x.midi === r.midi && Math.abs(x.t - r.t) < 0.13); if (k >= 0) { used.add(k); hit++ } }

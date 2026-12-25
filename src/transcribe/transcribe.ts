@@ -24,12 +24,12 @@ export interface Analysis {
   chords: ChordSpan[]
 }
 
-export function analyse(a: Activations, flux: { all: Float32Array; low: Float32Array }, lead?: Activations, o: TranscribeOptions = {}): Analysis {
+export function analyse(a: Activations, flux: { all: Float32Array; low: Float32Array }, o: TranscribeOptions = {}): Analysis {
   const env = onsetEnvelope(a, flux.all)
   const beats = trackBeats(env, a.dt, o.bpm)
   const range: [number, number] = o.range === 'high' ? [60, 96] : o.range === 'low' ? [40, 72] : [50, 88]
-  const path = melodyPath(a, lead, { range })
-  const notes = melodyNotes(path, a, env, lead)
+  const path = melodyPath(a, { range })
+  const notes = melodyNotes(path, a, env)
   const { chroma, bass } = beatChroma(a, beats.times, path)
   const hist = Array<number>(12).fill(0)
   for (const c of chroma) c.forEach((v, i) => (hist[i] += v))
@@ -72,8 +72,23 @@ export function toRaw(an: Analysis, o: TranscribeOptions = {}): RawScore {
     quant: { triplets: o.triplets ?? true, legato: PPQ / 2 },
   }
 }
-export function transcribe(a: Activations, flux: { all: Float32Array; low: Float32Array }, lead?: Activations, o: TranscribeOptions = {}): Score {
-  const s = buildScore(toRaw(analyse(a, flux, lead, o), o))
+export interface HumOptions {
+  bpm: number
+  /** Seconds into the recording at which beat 1 falls */
+  start: number
+  fifths: number
+}
+/** Notes of a hummed or sung line recorded against a metronome, in ticks from beat 1. */
+export function transcribeHum(a: Activations, flux: { all: Float32Array }, o: HumOptions): RawNote[] {
+  const path = melodyPath(a, { range: [36, 96] })
+  const notes = melodyNotes(path, a, onsetEnvelope(a, flux.all)).filter((n) => n.t > o.start - 0.3)
+  const beat = (t: number) => ((t - o.start) * o.bpm) / 60
+  const pos = metricGrid(notes.map((n) => beat(n.t)))
+  return notes.map((n, i) => ({ start: Math.max(0, pos[i]) * PPQ, len: Math.max(PPQ / 4, (beat(n.end) - pos[i]) * PPQ), midi: n.midi }))
+}
+
+export function transcribe(a: Activations, flux: { all: Float32Array; low: Float32Array }, o: TranscribeOptions = {}): Score {
+  const s = buildScore(toRaw(analyse(a, flux, o), o))
   s.settings.diagrams = 'top'
   return s
 }

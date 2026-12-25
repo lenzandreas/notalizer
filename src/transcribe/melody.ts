@@ -17,27 +17,25 @@ export interface MelodyOptions {
 }
 
 /** Viterbi path through pitches (index = MIDI) with 0 = silence. */
-export function melodyPath(a: Activations, lead: Activations | undefined, o: MelodyOptions = {}): Int16Array {
+export function melodyPath(a: Activations, o: MelodyOptions = {}): Int16Array {
   const [lo, hi] = o.range ?? [50, 88]
   const P = hi - lo + 1
-  const src = lead ?? a
   const T = a.T
   // Loudness-like normalisation: compare against the typical strongest note
   const peaks: number[] = []
   for (let t = 0; t < T; t += 4) {
     let m = 0
-    for (let p = lo; p <= hi; p++) m = Math.max(m, src.notes[t * 88 + p - 21])
+    for (let p = lo; p <= hi; p++) m = Math.max(m, a.notes[t * 88 + p - 21])
     peaks.push(m)
   }
   peaks.sort((x, y) => x - y)
   const ref = Math.max(0.25, peaks[Math.floor(peaks.length * 0.75)] ?? 0.5)
   const sal = (t: number, p: number) => {
     const i = t * 88 + p - 21
-    let v = src.notes[i] / ref
-    if (lead) v = 0.75 * v + 0.25 * (a.notes[i] / ref)
+    let v = a.notes[i] / ref
     if (v < 0.15) return 0
     // octave ghosts: an equally strong note an octave below usually is the real one
-    const below = p - 12 >= 21 ? src.notes[i - 12] / ref : 0
+    const below = p - 12 >= 21 ? a.notes[i - 12] / ref : 0
     if (below > v * TUNING.ghost) v *= TUNING.ghostCut
     return Math.min(1.4, v)
   }
@@ -97,11 +95,10 @@ export function melodyPath(a: Activations, lead: Activations | undefined, o: Mel
 }
 
 /** Splits the path into notes at pitch changes and fresh attacks. */
-export function melodyNotes(path: Int16Array, a: Activations, env: Float32Array, lead?: Activations): MelodyNote[] {
-  const src = lead ?? a
+export function melodyNotes(path: Int16Array, a: Activations, env: Float32Array): MelodyNote[] {
   const T = path.length
-  const on = (t: number, midi: number) => (t < 0 || t >= T ? 0 : Math.max(src.onsets[t * 88 + midi - 21], a.onsets[t * 88 + midi - 21]))
-  const lev = (t: number, midi: number) => (t < 0 || t >= T ? 0 : src.notes[t * 88 + midi - 21])
+  const on = (t: number, midi: number) => (t < 0 || t >= T ? 0 : a.onsets[t * 88 + midi - 21])
+  const lev = (t: number, midi: number) => (t < 0 || t >= T ? 0 : a.notes[t * 88 + midi - 21])
   const out: MelodyNote[] = []
   const R = Math.round(0.05 / a.dt)
   const minGap = Math.round(0.11 / a.dt)
@@ -133,7 +130,7 @@ export function melodyNotes(path: Int16Array, a: Activations, env: Float32Array,
       cuts.push(e)
       for (let i = 0; i + 1 < cuts.length; i++) {
         let v = 0
-        for (let k = cuts[i]; k < cuts[i + 1]; k++) v += src.notes[k * 88 + m - 21]
+        for (let k = cuts[i]; k < cuts[i + 1]; k++) v += a.notes[k * 88 + m - 21]
         out.push({ t: cuts[i] * a.dt, end: cuts[i + 1] * a.dt, midi: m, vel: v / (cuts[i + 1] - cuts[i]) })
       }
     }

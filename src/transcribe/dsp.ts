@@ -60,62 +60,6 @@ export function resample(x: Float32Array, from: number, to: number): Float32Arra
   }
   return out
 }
-/**
- * Suppresses what is panned away from the centre, where lead vocals usually sit.
- * Returns undefined for (nearly) mono recordings.
- */
-export function centre(L: Float32Array, R: Float32Array): Float32Array | undefined {
-  let side = 0
-  let mid = 0
-  for (let i = 0; i < L.length; i += 7) {
-    side += (L[i] - R[i]) ** 2
-    mid += (L[i] + R[i]) ** 2
-  }
-  if (side < mid * 0.01) return
-  const N = 2048
-  const H = 512
-  const w = hann(N)
-  const out = new Float32Array(L.length)
-  const lr = new Float64Array(N)
-  const li = new Float64Array(N)
-  for (let a = -N + H; a < L.length; a += H) {
-    // both real channels share one complex transform
-    for (let i = 0; i < N; i++) {
-      const k = a + i
-      lr[i] = k >= 0 && k < L.length ? L[k] * w[i] : 0
-      li[i] = k >= 0 && k < L.length ? R[k] * w[i] : 0
-    }
-    fft(lr, li)
-    const yr = new Float64Array(N)
-    const yi = new Float64Array(N)
-    for (let k = 0; k <= N / 2; k++) {
-      const m = (N - k) % N
-      const ar = (lr[k] + lr[m]) / 2
-      const ai = (li[k] - li[m]) / 2
-      const br = (li[k] + li[m]) / 2
-      const bi = (lr[m] - lr[k]) / 2
-      const mr = (ar + br) / 2
-      const mi = (ai + bi) / 2
-      const ms = Math.hypot(mr, mi)
-      const ss = Math.hypot(ar - br, ai - bi) / 2
-      const g = Math.max(0.1, (ms - 1.2 * ss) / (ms + 1e-9))
-      yr[k] = mr * g
-      yi[k] = mi * g
-      if (k && k < N / 2) {
-        yr[m] = yr[k]
-        yi[m] = -yi[k]
-      }
-    }
-    // inverse by conjugation
-    for (let i = 0; i < N; i++) yi[i] = -yi[i]
-    fft(yr, yi)
-    for (let i = 0; i < N; i++) {
-      const k = a + i
-      if (k >= 0 && k < out.length) out[k] += (yr[i] / N) * w[i] * (2 / 3)
-    }
-  }
-  return out
-}
 /** Log-magnitude band flux per hop: [broadband, low-frequency]. */
 export function fluxes(x: Float32Array, rate: number, hop: number): { all: Float32Array; low: Float32Array } {
   const N = 1024
