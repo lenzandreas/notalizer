@@ -36,6 +36,7 @@ Bravura, Leland, Emmentaler and other music fonts under the SIL Open Font Licens
 Tesseract language data for English and German (public/ocr)
   Apache License 2.0. https://github.com/tesseract-ocr/tessdata_best
 
+alphaTab (reads Guitar Pro files) is used unchanged under the Mozilla Public License 2.0.
 Verovio and lamejs are used under the GNU Lesser General Public License 3. Their unchanged sources
 are available at the addresses below, and you may replace them in a build of your own.
 

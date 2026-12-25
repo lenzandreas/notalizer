@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
+    "@coderline/alphatab": "^1.9.0",
     "@fontsource-variable/figtree": "^6.0.0",
     "@tensorflow/tfjs-backend-cpu": "^4.22.0",
     "@tensorflow/tfjs-backend-wasm": "^4.22.0",

@@ -9,7 +9,7 @@ import { toMusicXml } from './musicxml-write'
 import { toChordPro } from './text'
 import { toMei } from './mei'
 
-export const SCORE_TYPES = '.musicxml,.xml,.mxl,.mid,.midi,.kar,.mscz,.mscx,.mei,.abc,.krn,.pdf,.png,.jpg,.jpeg,.webp'
+export const SCORE_TYPES = '.musicxml,.xml,.mxl,.mid,.midi,.kar,.mscz,.mscx,.gp,.gp3,.gp4,.gp5,.gpx,.mei,.abc,.krn,.pdf,.png,.jpg,.jpeg,.webp'
 export const AUDIO_TYPES = 'audio/*,video/mp4,video/webm,.mp3,.m4a,.wav,.ogg,.flac'
 export const isAudio = (f: File) => (/^(audio|video)\//.test(f.type) && !/midi?$/.test(f.type) && !/\.midi?$/i.test(f.name)) || /\.(mp3|m4a|aac|wav|ogg|opus|flac|mp4|webm)$/i.test(f.name)
 
@@ -30,6 +30,11 @@ export async function openFile(f: File, progress: (x: number, text: string) => v
   const titled = (o: Opened): Opened => {
     if (!o.score.title) o.score.title = name
     return o
+  }
+  // gp7 and later are archives, gp6 starts with BCF, older ones with their name
+  if (/^(gp|gp[3-8x]|gpx)$/.test(ext) || /^(BCF[SZ]|.FICHIER GUITAR PRO)/.test(strFromU8(data.subarray(0, 20), true))) {
+    const { fromGuitarPro } = await import('./guitarpro')
+    return titled({ score: fromGuitarPro(data), note: 'Imported from Guitar Pro. Fingerings and playing techniques are left out.' })
   }
   if (data[0] === 0x50 && data[1] === 0x4b) {
     const files = unzipSync(data, { filter: (x) => /\.(xml|musicxml|mscx)$/i.test(x.name) })
@@ -54,7 +59,7 @@ export async function openFile(f: File, progress: (x: number, text: string) => v
   if (t.includes('<score-partwise') || t.includes('<score-timewise')) return titled({ score: fromMusicXml(t) })
   if (/<(mei|music)[\s>]/.test(t)) return titled({ score: fromMei(t) })
   if (/^X:\s*\d/m.test(t) || ext === 'abc' || ext === 'krn' || t.includes('**kern')) return titled({ score: fromMei(await textToMei(t)) })
-  throw new Error(`Files of type ".${ext}" cannot be opened. Try MusicXML, MIDI, MuseScore, ABC or PDF.`)
+  throw new Error(`Files of type ".${ext}" cannot be opened. Try MusicXML, MIDI, MuseScore, Guitar Pro, ABC or PDF.`)
 }
 
 const safe = (s: Score) => (s.title || 'Untitled').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Untitled'

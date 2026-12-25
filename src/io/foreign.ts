@@ -5,14 +5,14 @@ import { esc } from './mei'
 import { fromMusicXml } from './musicxml-read'
 import { kid, kids, num, parseXml, path, text } from './xml'
 
-interface XNote {
+export interface XNote {
   step: Step
   alter: number
   octave: number
   tie?: boolean
   tieEnd?: boolean
 }
-interface XEvent {
+export interface XEvent {
   notes: XNote[]
   type: string
   dots: number
@@ -25,7 +25,7 @@ interface XEvent {
   before?: string
   notations?: string
 }
-interface XPart {
+export interface XPart {
   name: string
   abbr?: string
   program?: number
@@ -49,7 +49,7 @@ const CLEFS: Record<string, string> = {
   G8: '<sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change>',
   P: '<sign>percussion</sign>',
 }
-function emit(meta: { title?: string; composer?: string; lyricist?: string; copyright?: string }, parts: XPart[], barTicks: (m: number) => number): string {
+export function emit(meta: { title?: string; composer?: string; lyricist?: string; copyright?: string }, parts: XPart[], barTicks: (m: number) => number): string {
   const list = parts.map((p, i) => `<score-part id="P${i + 1}"><part-name>${esc(p.name)}</part-name>${p.abbr ? `<part-abbreviation>${esc(p.abbr)}</part-abbreviation>` : ''}${p.program !== undefined || p.percussion ? `<midi-instrument id="P${i + 1}-I1"><midi-channel>${p.percussion ? 10 : (i % 9) + 1}</midi-channel><midi-program>${(p.program ?? 0) + 1}</midi-program></midi-instrument>` : ''}</score-part>`)
   const body = parts.map((p, pi) => {
     const ms = p.measures.map((x, m) => {
@@ -83,7 +83,7 @@ function emit(meta: { title?: string; composer?: string; lyricist?: string; copy
   const c = (t: string, v?: string) => (v ? `<creator type="${t}">${esc(v)}</creator>` : '')
   return `<score-partwise version="4.0"><work><work-title>${esc(meta.title ?? '')}</work-title></work><identification>${c('composer', meta.composer)}${c('lyricist', meta.lyricist)}${meta.copyright ? `<rights>${esc(meta.copyright)}</rights>` : ''}</identification><part-list>${list.join('')}</part-list>${body.join('')}</score-partwise>`
 }
-const harmonyXml = (root: { step: string; alter: number }, kind: string, bass?: { step: string; alter: number }, offset = 0) =>
+export const harmonyXml = (root: { step: string; alter: number }, kind: string, bass?: { step: string; alter: number }, offset = 0) =>
   `<harmony><root><root-step>${root.step}</root-step><root-alter>${root.alter}</root-alter></root><kind text="${esc(kind)}">${kind ? 'other' : 'major'}</kind>${bass ? `<bass><bass-step>${bass.step}</bass-step><bass-alter>${bass.alter}</bass-alter></bass>` : ''}${offset ? `<offset>${offset}</offset>` : ''}</harmony>`
 
 // ---------------------------------------------------------------- MuseScore

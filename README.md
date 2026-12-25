@@ -6,7 +6,7 @@ Write, hear and extract lead sheets in the browser. There is no server and no ac
 
 - **Lead sheet from a song.** Open an audio file (MP3, M4A, WAV, OGG, FLAC, MP4), or paste a YouTube link and let the page record its own tab while the video plays. You get the melody with chord symbols, key, metre and tempo as a draft to correct.
 - **Sing or hum** a melody to a click and get it as notes, in a new score or at the selected bar.
-- **Import** PDF, MusicXML (also compressed), MuseScore, MIDI, ABC, and scans or photos of printed music.
+- **Import** PDF, MusicXML (also compressed), MuseScore, Guitar Pro, MIDI, ABC, and scans or photos of printed music.
 - **Edit** with mouse, keyboard, on-screen piano or touch: several instruments and voices, ties, slurs, tuplets, grace notes, articulations, dynamics, repeats, voltas, jumps, sections, lyrics in several verses, transposition, undo, copy and paste.
 - **Chords**: symbols above the staff, guitar diagrams with alternative fingerings, capo and tunings, chord playback.
 - **Listen and practise**: real instrument sounds, slower or faster without changing pitch, loops, count-in, metronome, mute, solo and volume per part.
@@ -35,7 +35,7 @@ Recording and offline use need `https` or `localhost`. `.github/workflows/pages.
 | Folder | Content |
 | --- | --- |
 | `src/model` | Score model, editing operations, chords, rhythm quantisation |
-| `src/io` | MusicXML, MIDI, MuseScore, ABC and the other formats |
+| `src/io` | MusicXML, MIDI, MuseScore, Guitar Pro, ABC and the other formats |
 | `src/omr` | Reading PDFs (drawing) and scans (pictures) |
 | `src/transcribe` | From sound to notes and chords |
 | `src/audio` | Playback, recording, sound export |

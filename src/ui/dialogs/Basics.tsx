@@ -59,7 +59,7 @@ export function StartDialog() {
         <button type="button" onClick={() => pickFile(SCORE_TYPES, (f) => void openAny(f))}>
           <FolderOpen />
           <b>Open a file</b>
-          <span>PDF, MusicXML, MIDI, MuseScore, ABC</span>
+          <span>PDF, MusicXML, MIDI, MuseScore, Guitar Pro</span>
         </button>
       </div>
       <div className="listhead">

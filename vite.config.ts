@@ -28,6 +28,6 @@ export default defineConfig({
   plugins: [react(), offline()],
   worker: { format: 'es' },
   build: { target: 'es2022', chunkSizeWarningLimit: 9000 },
-  optimizeDeps: { exclude: ['verovio'], include: ['tesseract.js'] },
+  optimizeDeps: { exclude: ['verovio'], include: ['tesseract.js', '@coderline/alphatab/core', 'jspdf', 'pdf-lib', 'svg2pdf.js', 'pdfjs-dist'] },
   test: { environment: 'jsdom', include: ['tests/**/*.test.ts'], testTimeout: 60000 },
 })
