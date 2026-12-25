@@ -53,7 +53,7 @@ export function findStaves(art: PageArt): Staff[] {
     for (const b of same) {
       const gap = b.y - a.y
       if (gap < 2 || gap > 25) continue
-      const five = [a, ...[1, 2, 3, 4].map((k) => same.find((l) => near(l.y, a.y + k * gap, Math.max(0.25, gap * 0.12))))]
+      const five = [a, ...[1, 2, 3, 4].map((k) => same.find((l) => near(l.y, a.y + k * gap, Math.max(0.25, gap * (art.raster ? 0.08 + 0.05 * k : 0.12)))))]
       if (five.some((l) => !l)) continue
       five.forEach((l) => used.add(l!))
       const y = five.map((l) => l!.y)

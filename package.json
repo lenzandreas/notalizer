@@ -19,6 +19,8 @@
     "@tensorflow/tfjs-backend-webgl": "^4.22.0",
     "@tensorflow/tfjs-converter": "^4.22.0",
     "@tensorflow/tfjs-core": "^4.22.0",
+    "@tesseract.js-data/deu": "^1.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "fflate": "^0.8.4",
     "immer": "^11.2.26",
     "jspdf": "^4.2.1",
@@ -30,6 +32,8 @@
     "spessasynth_core": "^4.4.16",
     "spessasynth_lib": "^4.4.13",
     "svg2pdf.js": "^2.10.0",
+    "tesseract.js": "^7.0.0",
+    "tesseract.js-core": "^7.0.0",
     "verovio": "^6.5.0"
   },
   "devDependencies": {

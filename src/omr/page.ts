@@ -22,6 +22,8 @@ export interface Blob {
   curved: boolean
   /** Height of the glyph's origin, when it comes from a font */
   base?: number
+  /** What it is, if already known */
+  cls?: string
 }
 export interface Word {
   text: string
@@ -47,4 +49,8 @@ export interface PageArt {
   words: Word[]
   /** From a scan, so tolerances must be wider */
   raster?: boolean
+  /** The parts of a scan that may be text, one byte per pixel */
+  letters?: Uint8Array
+  /** Where the letters are */
+  marks?: { x0: number; y0: number; x1: number; y1: number }[]
 }

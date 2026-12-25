@@ -87,6 +87,10 @@ export function analysePage(art: PageArt, matcher: Matcher, index: number): Page
     const h = (b.y1 - b.y0) / s
     if (w > 60 || h > 60 || w < 0.12 || h < 0.12) continue
     const base = { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, small: false, cost: 0 }
+    if (b.cls) {
+      syms.push({ ...base, cls: b.cls })
+      continue
+    }
     // a bar with straight edges: beam or rest
     const g = b.grid()
     {
@@ -94,7 +98,7 @@ export function analysePage(art: PageArt, matcher: Matcher, index: number): Page
       if (slope) {
         const rise = slope.rise * (b.y1 - b.y0)
         const thick = (b.y1 - b.y0 - Math.abs(rise)) / s
-        if ((!b.curved || w > 1.6) && thick > 0.2 && thick < 0.95 && w > 0.45 && byStem(b.x0, b.x1, b.y0, b.y1, s).some((v) => near(v.x0, b.x0, s * 0.35) || near(v.x0, b.x1, s * 0.35)) && !(w < 1.45 && Math.abs(rise) < s * 0.05 && isRestBar(b, staves) && !byStem(b.x0, b.x1, b.y0, b.y1, s).some((v) => near(v.x0, b.x0, s * 0.15) || near(v.x0, b.x1, s * 0.15)))) {
+        if ((!b.curved || w > 1.6 || art.raster) && thick > 0.2 && thick < 0.95 && w > 0.45 && byStem(b.x0, b.x1, b.y0, b.y1, s).some((v) => near(v.x0, b.x0, s * 0.35) || near(v.x0, b.x1, s * 0.35)) && !(w < 1.45 && Math.abs(rise) < s * 0.05 && isRestBar(b, staves) && !byStem(b.x0, b.x1, b.y0, b.y1, s).some((v) => near(v.x0, b.x0, s * 0.15) || near(v.x0, b.x1, s * 0.15)))) {
           const c0 = rise > 0 ? b.y0 + (thick * s) / 2 : b.y1 - (thick * s) / 2
           beams.push({ x0: b.x0, x1: b.x1, y0: c0, y1: c0 + rise, w: thick * s })
           continue
@@ -140,6 +144,14 @@ export function analysePage(art: PageArt, matcher: Matcher, index: number): Page
     const top = staves.find((t) => t.lines[4] > w.y && t.x0 < w.x0 && t.x1 > w.x0)?.lines[0] ?? Infinity
     const mark = (q: Sym) => (q.y0 + q.y1) / 2 < top - s * 0.3 && /^(black|half|whole|flag|dot)/.test(q.cls) && q.x1 <= w.x0 + s * 0.3 && q.x0 > w.x0 - s * 4 && q.y1 > w.y - w.size * 1.6 && (q.y0 + q.y1) / 2 < w.y + s * 0.3
     for (let i = syms.length - 1; i >= 0; i--) if (mark(syms[i])) syms.splice(i, 1)
+  }
+  if (art.raster) {
+    // digits in a row of letters are text, not tuplets or voltas
+    for (const q of syms.filter((c) => /^d\d$|^[pmfsz]+$/.test(c.cls))) {
+      const s = space(q.y)
+      const inStaff = staves.some((t) => q.y0 > t.lines[0] - s * 0.4 && q.y1 < t.lines[4] + s * 0.4)
+      if (!inStaff && art.blobs.some((b) => (b.x1 <= q.x0 + 1 || b.x0 >= q.x1 - 1) && Math.max(b.x0 - q.x1, q.x0 - b.x1) < s * 0.9 && Math.min(b.y1, q.y1) - Math.max(b.y0, q.y0) > (q.y1 - q.y0) * 0.4 && b.y1 - b.y0 > s * 0.6 && b.x1 - b.x0 < s * 1.9)) q.cls = '?'
+    }
   }
   const systems = findSystems(art, staves, index)
   const heads = syms.filter((q) => HEADS.has(q.cls))
@@ -317,7 +329,7 @@ export function reconstruct(pages: Page[]): Recognised {
         const data = sys.staves.map((st, k) => {
           const syms = mine[k].syms.filter((q) => q.x > x0 && q.x < x1 + st.s * 0.2)
           const heads = staffHeads[k].filter((h) => (h.x0 + h.x1) / 2 > x0 && (h.x0 + h.x1) / 2 < x1)
-          const rests = syms.filter((q) => (/^rest/.test(q.cls) && q.y0 > st.lines[0] - st.s * 6 && q.y1 < st.lines[4] + st.s * 6) || (q.cls === 'bar' && isRestBar(q, [st])))
+          const rests = syms.filter((q) => (/^rest/.test(q.cls) && q.y0 > st.lines[0] - st.s * (art.raster ? 1.6 : 6) && q.y1 < st.lines[4] + st.s * (art.raster ? 1.6 : 6)) || (q.cls === 'bar' && isRestBar(q, [st])))
           return { st, k, syms, heads, rests, firstX: Math.min(...heads.map((h) => h.x0), ...rests.map((r) => r.x0)) }
         })
         const firstX = Math.min(...data.map((d) => d.firstX))
@@ -325,7 +337,7 @@ export function reconstruct(pages: Page[]): Recognised {
         for (const d of data) {
           const { st, k } = d
           for (const c of d.syms.filter((q) => CLEFS[q.cls] && q.y1 > st.lines[0] && q.y0 < st.lines[4]).sort((a, b) => a.x - b.x)) {
-            const eight = [...d.syms.filter((q) => q.cls === 'd8').map((q) => ({ x: q.x, y: q.y1 })), ...art.words.filter((w) => w.text === '8').map((w) => ({ x: (w.x0 + w.x1) / 2, y: w.y }))].some((q) => c.cls === 'gclef' && near(q.x, c.x, st.s * 1.2) && q.y > st.lines[4] + st.s && q.y < st.lines[4] + st.s * 4.5)
+            const eight = [...[...d.syms, ...(art.raster ? page.other : [])].filter((q) => q.cls === 'd8' || (art.raster && q.y1 - q.y0 > st.s * 0.8 && q.y1 - q.y0 < st.s * 1.8 && q.x1 - q.x0 < st.s * 1.4)).map((q) => ({ x: q.x, y: q.y1 })), ...art.words.filter((w) => w.text === '8').map((w) => ({ x: (w.x0 + w.x1) / 2, y: w.y }))].some((q) => c.cls === 'gclef' && near(q.x, c.x, st.s * 1.2) && q.y > st.lines[4] + st.s && q.y < st.lines[4] + st.s * 4.5)
             const v = eight ? 'G8vb' : CLEFS[c.cls]
             if (c.x < d.firstX || c.x > x1 - st.s * 4) {
               if (clefs[k] !== v || !bars.length) newClef[k] = v
@@ -388,7 +400,7 @@ export function reconstruct(pages: Page[]): Recognised {
       sysNo++
     })
   })
-  return assemble({ bars, count, braces, names, heading, ties, slurs, tempoAt, lyricsOf, meter0: bars.find((b) => b.meter)?.meter ?? meter })
+  return assemble({ raster: pages.some((p) => p.art.raster), bars, count, braces, names, heading, ties, slurs, tempoAt, lyricsOf, meter0: bars.find((b) => b.meter)?.meter ?? meter })
 }
 
 /** Between two staves, the ledger lines tell where a note belongs. */
@@ -444,6 +456,15 @@ function collectHeads(art: PageArt, st: Staff, syms: Sym[], beams: Segment[]): H
   const s = st.s
   const heads = syms
     .filter((q) => HEADS.has(q.cls))
+    // in a scan, letters look like notes; real notes outside the staff have ledger lines
+    .filter((q) => {
+      const y = (q.y0 + q.y1) / 2
+      const out = Math.max(st.lines[0] - y, y - st.lines[4])
+      if (!art.raster || out < s * 0.8) return true
+      const k = Math.max(1, Math.floor(out / s + 0.25))
+      const line = y < st.lines[0] ? st.lines[0] - s * k : st.lines[4] + s * k
+      return art.h.some((l) => near(l.y0, line, s * 0.25) && l.x0 < q.x1 && l.x1 > q.x0 && l.x1 - l.x0 < s * 6)
+    })
     .map((q): Head => ({ x0: q.x0, x1: q.x1, y: (q.y0 + q.y1) / 2, kind: q.cls as 'black', small: q.small, staff: st, dia: 0, dots: 0, id: uid('n') }))
   const reach = (h: Head) => (h.small ? 1.1 : 1.6) * s
   const stems = art.v.filter((v) => v.y1 - v.y0 > s * 1.1 && v.w < s * 0.4 && v.y1 > st.lines[0] - 14 * s && v.y0 < st.lines[4] + 14 * s).map((v): Stem => ({ ...v, heads: [], up: true, beams: [] }))
@@ -710,6 +731,7 @@ function linkCurves(curves: Page['curves'], evs: Group[], st: Staff, k: number, 
   const last = notes[notes.length - 1]
   const match = (a: Group, b: Group): [Head, Head][] => a.heads.flatMap((h) => b.heads.filter((q) => q.dia === h.dia).map((q) => [h, q] as [Head, Head]))
   for (const c of curves) {
+    if (Math.min(...notes.map((g) => Math.abs(g.y - c.y0) + Math.abs(g.xc - c.x0))) > s * 9) continue
     const y = (g: Group, cy: number) => Math.min(...g.heads.map((h) => Math.abs(h.y - cy)))
     const left = notes.filter((g) => near(g.xc, c.x0, s * 2.2) || near(g.x1, c.x0, s * 1.2)).sort((a, b) => Math.abs(a.xc - c.x0) + y(a, c.y0) * 0.5 - Math.abs(b.xc - c.x0) - y(b, c.y0) * 0.5)[0]
     const right = notes.filter((g) => near(g.xc, c.x1, s * 2.2) || near(g.x, c.x1, s * 1.2)).filter((g) => g !== left && (!left || g.x > left.x)).sort((a, b) => Math.abs(a.xc - c.x1) + y(a, c.y1) * 0.5 - Math.abs(b.xc - c.x1) - y(b, c.y1) * 0.5)[0]
@@ -748,7 +770,9 @@ function readLyrics(words: Word[], dash: Word[], evs: Group[], st: Staff, out: M
   for (const r of rows) {
     r.sort((a, b) => a.x0 - b.x0)
     const real = r.filter((w) => /[\p{L}\d]/u.test(w.text))
-    if (!real.length || r[0].size < st.s * 1.2) continue
+    if (!real.some((w) => /\p{L}/u.test(w.text)) || r[0].size < st.s * 1.2) continue
+    // bracket corners beside a tuplet number
+    if (real.some((w) => /^\d$/.test(w.text)) && !real.some((w) => /\p{L}{2}/u.test(w.text))) continue
     // a lyric line follows the notes
     const fits = real.filter((w) => notes.some((g) => near(g.xc, (w.x0 + w.x1) / 2, st.s * 2.2) || near(g.x, w.x0, st.s * 1.5)))
     if (fits.length < real.length * 0.6 || (real.length < 2 && notes.length > 3 && !out.size)) continue
@@ -847,6 +871,7 @@ function placeChord(w: Word, bars: BarData[], s: number) {
 
 // ---------------------------------------------------------------- assembling the score
 function assemble(d: {
+  raster: boolean
   bars: BarData[]
   count: number
   braces: number[]
@@ -913,7 +938,10 @@ function assemble(d: {
   const lenOf = (m: number, limit: number) => Math.max(0, ...bars[m].groups.map((g) => (g.some((q) => q.heads.length) ? makeMeasureVoice(g, limit).used : 0)))
   const lens = bars.map((_, m) => full(m))
   const l0 = lenOf(0, full(0))
-  if (l0 > 0 && l0 < full(0)) {
+  const end = bars.length - 1
+  // in a scan a value may have been misread instead, which must not move the whole piece
+  const upbeat = !d.raster || l0 <= full(0) / 2 || lenOf(end, full(end)) + l0 === full(end)
+  if (l0 > 0 && l0 < full(0) && upbeat) {
     infos[0].length = l0
     lens[0] = l0
   }
@@ -927,7 +955,9 @@ function assemble(d: {
           pm.clefs[si] = b.clef[k]!
         }
         const r = makeMeasureVoice(groups, lens[m])
-        if (!r.ok && !doubtful.includes(m)) doubtful.push(m)
+        // after an upbeat the last bar is shorter by as much
+        const closing = m === end && lens[0] < full(0) && r.used + lens[0] === full(m)
+        if (!r.ok && !closing && !doubtful.includes(m)) doubtful.push(m)
         if (r.voices.length)
           pm.staves[si] = r.voices.map((v) =>
             v.map((w): Ev => {

@@ -10,6 +10,7 @@ import { Matcher } from './shape'
 import { isMusicPdf, readVector } from './vector'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+const matcher = new Matcher(glyphs)
 type Progress = (x: number, text: string) => void
 
 export async function readPdf(data: Uint8Array, progress: Progress): Promise<Opened> {
@@ -38,7 +39,7 @@ export async function readPdf(data: Uint8Array, progress: Progress): Promise<Ope
         canvas.width = Math.round(viewport.width)
         canvas.height = Math.round(viewport.height)
         await page.render({ canvas, viewport, background: '#fff' }).promise
-        const r = readBitmap(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height))
+        const r = readBitmap(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height), matcher)
         if (r) {
           r.words = art.words.map((w) => ({ ...w, x0: w.x0 * scale, x1: w.x1 * scale, y: w.y * scale, size: w.size * scale }))
           arts.push(r)
@@ -47,7 +48,7 @@ export async function readPdf(data: Uint8Array, progress: Progress): Promise<Ope
       }
       page.cleanup()
     }
-    return finish(arts, scanned > 0)
+    return await finish(arts, scanned > 0, progress)
   } finally {
     void task.destroy()
   }
@@ -70,16 +71,27 @@ export async function readImage(f: File, progress: Progress): Promise<Opened> {
   g.fillRect(0, 0, c.width, c.height)
   g.imageSmoothingQuality = 'high'
   g.drawImage(img, 0, 0, c.width, c.height)
-  const r = readBitmap(g.getImageData(0, 0, c.width, c.height))
-  return finish(r ? [r] : [], true)
+  const r = readBitmap(g.getImageData(0, 0, c.width, c.height), matcher)
+  return finish(r ? [r] : [], true, progress)
 }
-function finish(arts: PageArt[], scanned: boolean): Opened {
+async function finish(arts: PageArt[], scanned: boolean, progress: Progress): Promise<Opened> {
+  const silent = arts.filter((a) => a.letters && !a.words.length)
+  let noText = ''
+  if (silent.length) {
+    progress(0.5, 'Reading the text')
+    try {
+      const { readText } = await import('./ocr')
+      await readText(silent, matcher, (x) => progress(0.5 + x / 2, 'Reading the text'))
+    } catch (e) {
+      console.warn('Reading the text of the scan failed', e)
+      noText = ' The text could not be read, so chord names and lyrics are missing.'
+    }
+  }
   const { score, doubtful } = recognise(arts)
   const where = doubtful.length ? ` Check bar${doubtful.length > 1 ? 's' : ''} ${doubtful.slice(0, 6).map((m) => m + 1).join(', ')}${doubtful.length > 6 ? ' and others' : ''}, where the note values do not add up.` : ''
-  return { score, note: (scanned ? 'Read from a scan. Expect mistakes and compare it with the original.' : 'Read from the PDF. Please compare it with the original.') + where }
+  return { score, note: (scanned ? 'Read from a scan. Expect mistakes and compare it with the original.' : 'Read from the PDF. Please compare it with the original.') + noText + where }
 }
 export function recognise(arts: PageArt[]): Recognised {
-  const matcher = new Matcher(glyphs)
   const pages = arts.map((a, i) => analysePage(a, matcher, i)).filter((p) => !!p)
   if (!pages.length) throw new Error('No staves were found in this file.')
   return reconstruct(pages)
