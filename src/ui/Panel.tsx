@@ -4,7 +4,7 @@ import { capoChord, chordLabel, parseChord, QUALITIES, TUNINGS, voicingFor, voic
 import { beatTicks, meterTicks } from '../model/duration'
 import * as E from '../model/edit'
 import { DRUMS, keyName, pitchLabel, transposition } from '../model/pitch'
-import { clefAt, findChord, INSTRUMENTS, keyAt, meterAt, tempoAt } from '../model/score'
+import { barName, clefAt, findChord, INSTRUMENTS, keyAt, meterAt, tempoAt } from '../model/score'
 import type { ChordSym, ClefName, Jump, MeasureInfo, ScoreSettings, Step } from '../model/types'
 import { fretDiagram } from '../render/fretdiagram'
 import { Btn, Field, Num, Seg, Switch } from './bits'
@@ -45,7 +45,6 @@ export function Panel() {
     </aside>
   )
 }
-const barName = (a: number, b: number) => (a === b ? `Bar ${a + 1}` : `Bars ${a + 1}–${b + 1}`)
 
 // ---------------------------------------------------------------- edit
 const JUMPS: [Jump | '', string][] = [
@@ -156,7 +155,7 @@ function EditPanel() {
         </section>
       )}
       <section>
-        <h3>{barName(a, b)}</h3>
+        <h3>{barName(s.score, a, b)}</h3>
         <div className="line">
           <Btn tip="Insert a bar before" onClick={() => S.edit((d) => E.insertMeasures(d, a, 1))}>
             <ArrowUpToLine className="turn" />
@@ -254,7 +253,7 @@ function EditPanel() {
         </Field>
       </section>
       <section>
-        <h3>Layout after {barName(b, b).toLowerCase()}</h3>
+        <h3>Layout after {barName(s.score, b).toLowerCase()}</h3>
         <Seg label="Break" value={score.measures[b + 1]?.break ?? ''} items={[['', 'Automatic'], ['system', 'New line'], ['page', 'New page']]} set={(v) => S.edit((d) => void (d.measures[b + 1] && (d.measures[b + 1].break = (v as 'system') || undefined)))} />
         <Field label="Barline" row>
           <select value={score.measures[b].barline ?? ''} onChange={(e) => S.edit((d) => void (d.measures[b].barline = (e.target.value as 'double') || undefined))}>

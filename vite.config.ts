@@ -15,6 +15,6 @@ export default defineConfig({
   plugins: [react()],
   worker: { format: 'es' },
   build: { target: 'es2022', chunkSizeWarningLimit: 9000 },
-  optimizeDeps: { exclude: ['verovio'] },
+  optimizeDeps: { exclude: ['verovio'], include: ['tesseract.js'] },
   test: { environment: 'jsdom', include: ['tests/**/*.test.ts'], testTimeout: 60000 },
 })

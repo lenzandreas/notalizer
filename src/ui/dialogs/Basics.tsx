@@ -5,7 +5,7 @@ import { amazingGrace } from '../../model/demos'
 import { PPQ } from '../../model/types'
 import * as E from '../../model/edit'
 import { keyName } from '../../model/pitch'
-import { INSTRUMENTS, keyAt, meterAt, newScore } from '../../model/score'
+import { barName, INSTRUMENTS, keyAt, meterAt, newScore } from '../../model/score'
 import { transposition } from '../../model/pitch'
 import { exportAs, openAny, print } from '../actions'
 import { Btn, Field, Modal, Num, Seg } from '../bits'
@@ -321,7 +321,7 @@ export function TransposeDialog() {
       }
     >
       {ranged && (
-        <Seg label="What to transpose" value={all ? 'all' : 'sel'} items={[['all', 'Whole score'], ['sel', a === b ? `Bar ${a + 1}` : `Bars ${a + 1}–${b + 1}`]]} set={(v) => setAll(v === 'all')} />
+        <Seg label="What to transpose" value={all ? 'all' : 'sel'} items={[['all', 'Whole score'], ['sel', barName(s.score, a, b)]]} set={(v) => setAll(v === 'all')} />
       )}
       <Field label="To">
         <select value={semis} onChange={(e) => setSemis(Number(e.target.value))}>

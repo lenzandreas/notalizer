@@ -1,6 +1,7 @@
 import { Minus, Pause, Play, Plus, Repeat, SkipBack, Timer, LoaderCircle, WrapText } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { player } from '../audio/player'
+import { barName } from '../model/score'
 import { Btn } from './bits'
 import { toggleLoop } from './shortcuts'
 import * as S from './store'
@@ -24,7 +25,7 @@ export function Transport() {
       </label>
       <Btn tip="Loop the selected bars (P)" on={!!s.loop} className="labelled" onClick={toggleLoop}>
         <Repeat />
-        {s.loop && <span className="wide-only">{s.loop[0] === s.loop[1] ? `Bar ${s.loop[0] + 1}` : `${s.loop[0] + 1}–${s.loop[1] + 1}`}</span>}
+        {s.loop && <span className="wide-only">{barName(s.score, ...s.loop).replace('Bars ', '')}</span>}
       </Btn>
       <Btn tip="Metronome (M)" on={s.metronome} onClick={() => S.practice({ metronome: !s.metronome })}>
         <Timer />
@@ -64,7 +65,7 @@ function Progress() {
       bar.current.max = String(tl.duration)
       bar.current.value = String(p)
       const sl = tl.slots.find((q) => p < q.t + q.dur - 1e-6) ?? tl.slots.at(-1)
-      text.current.textContent = `Bar ${(sl?.m ?? 0) + 1} · ${clock(p)} / ${clock(tl.duration)}`
+      text.current.textContent = `${barName(S.get().score, sl?.m ?? 0)} · ${clock(p)} / ${clock(tl.duration)}`
     }
     tick()
     return () => cancelAnimationFrame(raf)

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { microphone, Recorder } from '../../audio/record'
 import { player } from '../../audio/player'
 import * as E from '../../model/edit'
-import { voiceOf, keyAt, meterAt, tempoAt } from '../../model/score'
+import { barNumber, voiceOf, keyAt, meterAt, tempoAt } from '../../model/score'
 import { buildScore, estimateKey, histogram, octaveFit, type RawNote } from '../../model/quantize'
 import { PPQ, type Score } from '../../model/types'
 import { Listener, type Recording } from '../../transcribe/client'
@@ -162,7 +162,7 @@ export function HumDialog() {
               Try again
             </Btn>
             <Btn className="primary" onClick={use}>
-              {here ? `Put it in from bar ${target + 1}` : 'Create the score'}
+              {here ? `Put it in from bar ${barNumber(st.score, target)}` : 'Create the score'}
             </Btn>
           </>
         ) : undefined
@@ -171,7 +171,7 @@ export function HumDialog() {
       {error && <p className="error" role="alert">{error}</p>}
       {stage === 'ready' && (
         <>
-          {!blank && <Seg label="Where to" value={where} items={[['here', `Into this score, bar ${target + 1}`], ['new', 'New score']]} set={(w) => (setWhere(w), w === 'here' && (setBpm(tempoAt(st.score, target)), setMeter(meterAt(st.score, target))))} />}
+          {!blank && <Seg label="Where to" value={where} items={[['here', `Into this score, bar ${barNumber(st.score, target)}`], ['new', 'New score']]} set={(w) => (setWhere(w), w === 'here' && (setBpm(tempoAt(st.score, target)), setMeter(meterAt(st.score, target))))} />}
           <div className="form">
             <Field label="Beats per minute">
               <Num label="Beats per minute" min={40} max={220} value={bpm} set={setBpm} />

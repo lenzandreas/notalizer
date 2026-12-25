@@ -3,6 +3,7 @@ import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { Opened } from '../io/files'
 import { fromMusicXml } from '../io/musicxml-read'
+import { barNumber } from '../model/score'
 import glyphs from './glyphs.json'
 import type { PageArt } from './page'
 import { analysePage, reconstruct, type Recognised } from './reconstruct'
@@ -88,7 +89,7 @@ async function finish(arts: PageArt[], scanned: boolean, progress: Progress): Pr
     }
   }
   const { score, doubtful } = recognise(arts)
-  const where = doubtful.length ? ` Check bar${doubtful.length > 1 ? 's' : ''} ${doubtful.slice(0, 6).map((m) => m + 1).join(', ')}${doubtful.length > 6 ? ' and others' : ''}, where the note values do not add up.` : ''
+  const where = doubtful.length ? ` Check bar${doubtful.length > 1 ? 's' : ''} ${doubtful.slice(0, 6).map((m) => barNumber(score, m)).join(', ')}${doubtful.length > 6 ? ' and others' : ''}, where the note values do not add up.` : ''
   return { score, note: (scanned ? 'Read from a scan. Expect mistakes and compare it with the original.' : 'Read from the PDF. Please compare it with the original.') + noText + where }
 }
 export function recognise(arts: PageArt[]): Recognised {

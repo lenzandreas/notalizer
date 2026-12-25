@@ -11,7 +11,7 @@ import { toMei } from './mei'
 
 export const SCORE_TYPES = '.musicxml,.xml,.mxl,.mid,.midi,.kar,.mscz,.mscx,.mei,.abc,.krn,.pdf,.png,.jpg,.jpeg,.webp'
 export const AUDIO_TYPES = 'audio/*,video/mp4,video/webm,.mp3,.m4a,.wav,.ogg,.flac'
-export const isAudio = (f: File) => /^(audio|video)\//.test(f.type) || /\.(mp3|m4a|aac|wav|ogg|opus|flac|mp4|webm)$/i.test(f.name)
+export const isAudio = (f: File) => (/^(audio|video)\//.test(f.type) && !/midi?$/.test(f.type) && !/\.midi?$/i.test(f.name)) || /\.(mp3|m4a|aac|wav|ogg|opus|flac|mp4|webm)$/i.test(f.name)
 
 export interface Opened {
   score: Score

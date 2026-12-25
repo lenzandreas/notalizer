@@ -36,6 +36,11 @@ export function makeMeasureVoice(groups: Written[], len: number): { voices: Plac
     groups.forEach((g) => (g.at = 0))
     return { voices: [[{ base: 1, dots: 0, full: true }]], ok: true, used: 0 }
   }
+  // a triplet of which a note is missing or misread cannot be written
+  for (const id of new Set(groups.flatMap((g) => g.tup?.id ?? []))) {
+    const own = groups.filter((g) => g.tup?.id === id)
+    if (own.reduce((a, g) => a + durTicks(g), 0) % (own[0].tup!.num * Math.min(...own.map((g) => durTicks({ base: g.base, dots: 0 }))))) own.forEach((g) => (g.tup = undefined))
+  }
   const width = Math.max(3, ...notes.map((g) => g.x1 - g.x))
   // notes at the same place, or whose stems point both ways, belong to two voices
   // (heads that would touch are moved aside)
@@ -108,7 +113,10 @@ function lay(list: Written[], len: number, placed: boolean): Placed[] {
     for (const d of splitTicks(a, b - a, { beats: 4, unit: 4 }, { rest: true })) out.push({ base: d.base, dots: d.dots })
   }
   for (const g of list) {
-    const at = placed ? (g.at ?? t) : t
+    const inside = g.tup && out.at(-1)?.tup?.id === g.tup.id
+    // a triplet is written whole or not at all
+    if (g.tup && !inside && t + sum(list.filter((q) => q.tup?.id === g.tup!.id)) > len + 1) break
+    const at = placed && !inside ? (g.at ?? t) : t
     if (at > t) rests(t, at)
     t = Math.max(t, at)
     const d = ticks(g)

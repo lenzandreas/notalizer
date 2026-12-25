@@ -126,6 +126,13 @@ export function tempoAt(s: Score, m: number): number {
 export const measureLen = (s: Score, m: number) => s.measures[m]?.length ?? meterTicks(meterAt(s, m))
 /** Offset of the first tick inside the nominal bar (a pickup sits at the end of its bar). */
 export const measureOffset = (s: Score, m: number) => Math.max(0, m === 0 ? meterTicks(meterAt(s, m)) - measureLen(s, m) : 0)
+/** Printed number of a bar: an upbeat is not counted. */
+export const barNumber = (s: Score, m: number) => m + (measureOffset(s, 0) ? 0 : 1)
+/** Name of a range of bars */
+export function barName(s: Score, a: number, b = a): string {
+  if (a === b) return barNumber(s, a) ? `Bar ${barNumber(s, a)}` : 'Upbeat'
+  return `Bars ${barNumber(s, a)}–${barNumber(s, b)}`
+}
 export function clefAt(p: Part, m: number, staff: number): ClefName {
   for (let i = m; i >= 0; i--) {
     const c = p.measures[i]?.clefs?.[staff]
