@@ -1,0 +1,214 @@
+/** Unrolls repeats and turns the score into timed events for playback, MIDI and audio export. */
+import { chordMidi, transposeChord } from './chords'
+import { beatTicks, evTicks, isCompound } from './duration'
+import { drumOf, midiOf } from './pitch'
+import { measureLen, measureOffset, meterAt } from './score'
+import { PPQ, type Score } from './types'
+
+export interface PlayNote {
+  t: number
+  dur: number
+  midi: number
+  vel: number
+  /** Part index; -1 = chord accompaniment */
+  part: number
+  id?: string
+}
+export interface Slot {
+  /** Measure index */
+  m: number
+  t: number
+  dur: number
+  /** Playback tick at the start */
+  tick: number
+  len: number
+}
+export interface Beat {
+  t: number
+  strong: boolean
+}
+export interface Timeline {
+  notes: PlayNote[]
+  slots: Slot[]
+  beats: Beat[]
+  /** Event onsets for the cursor, sorted by time */
+  cues: { t: number; m: number; tick: number }[]
+  duration: number
+}
+
+/** Order in which measures are played. */
+export function playOrder(s: Score): number[] {
+  const M = s.measures
+  const out: number[] = []
+  let i = 0
+  let start = 0
+  let pass = 1
+  let jumped: '' | 'fine' | 'coda' | 'plain' = ''
+  const limit = M.length * 12 + 100
+  while (i < M.length && out.length < limit) {
+    const info = M[i]
+    if (info.repeatStart && i !== start) {
+      start = i
+      pass = 1
+    }
+    if (info.volta && !info.volta.includes(jumped ? Math.max(pass, voltaMax(s, i)) : pass)) {
+      // skip the whole ending
+      const v = info.volta.join()
+      const from = i
+      while (i < M.length && M[i].volta?.join() === v && (i === from || !M[i - 1].repeatEnd)) i++
+      continue
+    }
+    out.push(i)
+    if (jumped === 'coda' && info.jump === 'toCoda') {
+      const c = M.findIndex((x, k) => k > i && x.jump === 'coda')
+      if (c >= 0) {
+        i = c
+        jumped = 'plain'
+        start = i
+        pass = 1
+        continue
+      }
+    }
+    if (jumped === 'fine' && info.jump === 'fine') break
+    if (info.repeatEnd && !jumped && pass < info.repeatEnd) {
+      pass++
+      i = start
+      continue
+    }
+    if (info.repeatEnd) {
+      // later endings of the same section still need the pass count
+      if (!M[i + 1]?.volta) {
+        start = i + 1
+        pass = 1
+      }
+    } else if (info.volta && !M[i + 1]?.volta) {
+      start = i + 1
+      pass = 1
+    }
+    if (info.jump && !jumped && /^(dc|ds)/.test(info.jump)) {
+      const target = info.jump.startsWith('ds') ? M.findIndex((x) => x.jump === 'segno') : 0
+      jumped = info.jump.endsWith('Fine') ? 'fine' : info.jump.endsWith('Coda') ? 'coda' : 'plain'
+      i = Math.max(0, target)
+      start = i
+      pass = 1
+      continue
+    }
+    i++
+  }
+  return out
+}
+const voltaMax = (s: Score, i: number) => {
+  let k = i
+  while (k > 0 && s.measures[k - 1].volta) k--
+  let max = 1
+  while (s.measures[k]?.volta) max = Math.max(max, ...s.measures[k++].volta!)
+  return max
+}
+
+const DYN = { ppp: 0.25, pp: 0.35, p: 0.47, mp: 0.58, mf: 0.7, f: 0.82, ff: 0.92, fff: 1 }
+
+/** Swing: moves off-beat eighths. `x` is a position in ticks from the start of the bar. */
+const swung = (x: number, ratio: number) => {
+  if (ratio <= 0.5) return x
+  const b = Math.floor(x / PPQ) * PPQ
+  const f = (x - b) / PPQ
+  return b + PPQ * (f < 0.5 ? f * 2 * ratio : ratio + (f - 0.5) * 2 * (1 - ratio))
+}
+
+export function buildTimeline(s: Score): Timeline {
+  const order = playOrder(s)
+  const out: Timeline = { notes: [], slots: [], beats: [], cues: [], duration: 0 }
+  let t = 0
+  let tick = 0
+  let bpm = 100
+  const tempoOf = s.measures.map((x) => (bpm = x.tempo ?? bpm))
+  for (const m of order) {
+    const meter = meterAt(s, m)
+    const len = measureLen(s, m)
+    // tempo marks count the beat unit: dotted quarters in compound time
+    const spt = 60 / tempoOf[m] / (isCompound(meter) ? PPQ * 1.5 : PPQ)
+    out.slots.push({ m, t, dur: len * spt, tick, len })
+    const beat = beatTicks(meter)
+    const off = measureOffset(s, m)
+    for (let b = Math.ceil(off / beat) * beat; b < off + len; b += beat) out.beats.push({ t: t + (b - off) * spt, strong: b === 0 })
+    t += len * spt
+    tick += len
+  }
+  out.duration = t
+
+  const swing = (m: number) => (isCompound(meterAt(s, m)) ? 0.5 : s.settings.swing)
+  s.parts.forEach((p, part) => {
+    p.clefs.forEach((_, staff) => {
+      for (let voice = 0; voice < 4; voice++) {
+        let level = DYN.mf
+        const ringing = new Map<number, PlayNote>()
+        const events: { t: number; end: number; m: number; ev: Score['parts'][0]['measures'][0]['staves'][0][0][0]; tick: number }[] = []
+        for (const sl of out.slots) {
+          const v = p.measures[sl.m].staves[staff]?.[voice]
+          if (!v?.length) continue
+          const spt = sl.dur / sl.len
+          const off = measureOffset(s, sl.m)
+          let x = 0
+          for (const ev of v) {
+            const d = evTicks(ev, sl.len)
+            const sw = ev.tuplet ? 0.5 : swing(sl.m)
+            events.push({ ev, m: sl.m, tick: x, t: sl.t + (swung(x + off, sw) - off) * spt, end: sl.t + (swung(x + d + off, sw) - off) * spt })
+            x += d
+          }
+        }
+        events.forEach(({ ev, t, end, m, tick }, i) => {
+          out.cues.push({ t, m, tick })
+          if (ev.dyn) level = DYN[ev.dyn]
+          if (!ev.notes.length) return ringing.clear()
+          const next = events[i + 1]
+          let vel = level
+          let dur = end - t
+          if (ev.artics?.includes('acc')) vel = Math.min(1, vel + 0.15)
+          if (ev.artics?.includes('marc')) vel = Math.min(1, vel + 0.22)
+          const hold = ev.artics?.includes('fermata') ? dur * 0.6 : 0
+          const played = ev.artics?.includes('stacc') ? dur * 0.5 : ev.artics?.includes('ten') ? dur : dur * 0.96
+          ev.graces?.forEach((g, gi, all) => g.notes.forEach((n) => out.notes.push({ t: Math.max(0, t - 0.08 * (all.length - gi)), dur: 0.08, midi: midiOf(n) + p.transpose.chrom, vel: vel * 0.85, part, id: ev.id })))
+          const seen = new Set<number>()
+          for (const n of ev.notes) {
+            const midi = p.percussion ? drumOf(n).midi : midiOf(n) + p.transpose.chrom
+            if (seen.has(midi)) continue
+            seen.add(midi)
+            const tiedOn = n.tie && next && next.ev.notes.some((x) => midiOf(x) === midiOf(n))
+            const prev = ringing.get(midi)
+            const cont = prev && Math.abs(prev.t + prev.dur - t) < 1e-6
+            if (cont) prev.dur = tiedOn ? end - prev.t : t + played + hold - prev.t
+            const pn = cont ? prev : { t, dur: tiedOn ? dur : played + hold, midi, vel, part, id: ev.id }
+            if (!cont) out.notes.push(pn)
+            if (tiedOn) ringing.set(midi, pn)
+            else ringing.delete(midi)
+          }
+          for (const k of [...ringing.keys()]) if (!seen.has(k)) ringing.delete(k)
+        })
+      }
+    })
+  })
+
+  // chord accompaniment from the first part that has symbols
+  const cp = s.parts.findIndex((p) => p.measures.some((m) => m.chords.length))
+  if (cp >= 0 && s.settings.chordPlayback !== 'off') {
+    const tr = s.parts[cp].transpose
+    const list: { t: number; notes: number[]; m: number }[] = []
+    for (const sl of out.slots) for (const c of s.parts[cp].measures[sl.m].chords) list.push({ t: sl.t + (c.tick * sl.dur) / sl.len, notes: chordMidi(transposeChord(c, tr.dia, tr.chrom)), m: sl.m })
+    list.forEach((c, i) => {
+      const end = list[i + 1]?.t ?? out.duration
+      const strum = (t: number, until: number, vel: number, notes: number[]) =>
+        notes.forEach((midi, k) => t + k * 0.012 < until && out.notes.push({ t: t + k * 0.012, dur: until - t - k * 0.012, midi, vel, part: -1 }))
+      if (s.settings.chordPlayback === 'sustain') return strum(c.t, end - 0.02, 0.5, c.notes)
+      const hits = [{ t: c.t, strong: true }, ...out.beats.filter((b) => b.t > c.t + 0.05 && b.t < end - 0.05)]
+      hits.forEach((h, k) => strum(h.t, (hits[k + 1]?.t ?? end) - 0.02, k === 0 || h.strong ? 0.52 : 0.38, k === 0 || h.strong ? c.notes : c.notes.slice(1)))
+    })
+  }
+  out.notes.sort((a, b) => a.t - b.t)
+  out.cues.sort((a, b) => a.t - b.t)
+  return out
+}
+/** Playback time of a written position (its first occurrence at or after `from`). */
+export function timeOf(tl: Timeline, m: number, tick: number, from = 0): number | undefined {
+  const sl = tl.slots.find((x) => x.m === m && x.t + x.dur > from) ?? tl.slots.find((x) => x.m === m)
+  return sl && sl.t + (tick / sl.len) * sl.dur
+}

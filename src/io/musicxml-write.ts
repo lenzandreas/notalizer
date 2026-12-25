@@ -1,0 +1,179 @@
+/** Score → MusicXML 4.0 partwise. This is also Notalizer's save format. */
+import { qualityOf, voicingFor } from '../model/chords'
+import { evTicks } from '../model/duration'
+import { drumOf, keyAlter, midiOf, writtenFifths } from '../model/pitch'
+import { keyAt, measureLen, meterAt } from '../model/score'
+import { PPQ, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score } from '../model/types'
+import { esc, JUMP_TEXT } from './mei'
+
+const TYPE: Record<number, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th' }
+const CLEF: Record<ClefName, string> = {
+  G: '<sign>G</sign><line>2</line>',
+  F: '<sign>F</sign><line>4</line>',
+  C: '<sign>C</sign><line>3</line>',
+  T: '<sign>C</sign><line>4</line>',
+  G8vb: '<sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change>',
+  perc: '<sign>percussion</sign>',
+}
+const ACC: Record<string, string> = { '-2': 'flat-flat', '-1': 'flat', '0': 'natural', '1': 'sharp', '2': 'double-sharp' }
+const tag = (n: string, v: string | number | undefined, attr = '') => (v === undefined || v === '' ? '' : `<${n}${attr}>${typeof v === 'string' ? esc(v) : v}</${n}>`)
+
+export function toMusicXml(s: Score): string {
+  const st = s.settings
+  const misc = Object.entries({ diagrams: st.diagrams, capo: st.capo, tuning: st.tuning, staffSize: st.staffSize, measureNumbers: st.measureNumbers, chordPlayback: st.chordPlayback, chordProgram: st.chordProgram, swing: st.swing, paper: st.paper, subtitle: s.subtitle })
+    .filter(([, v]) => v !== '')
+    .map(([k, v]) => `<miscellaneous-field name="notalizer-${k}">${esc(String(v))}</miscellaneous-field>`)
+    .join('')
+  const list = s.parts
+    .map((p, i) => {
+      const id = `P${i + 1}`
+      const ch = p.percussion ? 10 : (i % 15) + (i % 15 >= 9 ? 2 : 1)
+      const mix = `<volume>${Math.round(p.volume * 100)}</volume><pan>${Math.round(p.pan * 90)}</pan>`
+      const drums = p.percussion ? drumsUsed(p) : []
+      const inst = drums.length ? drums.map((d) => `<score-instrument id="${id}-I${d.midi}"><instrument-name>${d.name}</instrument-name></score-instrument>`).join('') : `<score-instrument id="${id}-I1"><instrument-name>${esc(p.name)}</instrument-name></score-instrument>`
+      const midi = drums.length
+        ? drums.map((d) => `<midi-instrument id="${id}-I${d.midi}"><midi-channel>10</midi-channel><midi-program>1</midi-program><midi-unpitched>${d.midi + 1}</midi-unpitched>${mix}</midi-instrument>`).join('')
+        : `<midi-instrument id="${id}-I1"><midi-channel>${ch}</midi-channel><midi-program>${p.program + 1}</midi-program>${mix}</midi-instrument>`
+      return `<score-part id="${id}"><part-name>${esc(p.name)}</part-name><part-abbreviation>${esc(p.abbr)}</part-abbreviation>${inst}${midi}</score-part>`
+    })
+    .join('')
+  const parts = s.parts.map((p, i) => `<part id="P${i + 1}">${s.measures.map((_, m) => measure(s, p, i, m)).join('\n')}</part>`).join('\n')
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0"><work>${tag('work-title', s.title)}</work><identification>${tag('creator', s.composer, ' type="composer"')}${tag('creator', s.lyricist, ' type="lyricist"')}${tag('rights', s.copyright)}<encoding><software>Notalizer</software></encoding><miscellaneous>${misc}</miscellaneous></identification>
+<part-list>${list}</part-list>
+${parts}
+</score-partwise>
+`
+}
+const drumsUsed = (p: Part) => {
+  const m = new Map<number, ReturnType<typeof drumOf>>()
+  for (const pm of p.measures) for (const st of pm.staves) for (const v of st) for (const e of v) for (const n of e.notes) m.set(drumOf(n).midi, drumOf(n))
+  return [...m.values()]
+}
+
+function measure(s: Score, p: Part, pi: number, m: number): string {
+  const info = s.measures[m]
+  const pm = p.measures[m]
+  const len = measureLen(s, m)
+  const out: string[] = []
+  if (m > 0 && info.break && pi === 0) out.push(`<print new-${info.break}="yes"/>`)
+  if (info.repeatStart || (info.volta && !(s.measures[m - 1]?.volta?.join() === info.volta.join() && !s.measures[m - 1].repeatEnd)))
+    out.push(`<barline location="left">${info.repeatStart ? '<bar-style>heavy-light</bar-style>' : ''}${info.volta ? `<ending number="${info.volta.join(',')}" type="start"/>` : ''}${info.repeatStart ? '<repeat direction="forward"/>' : ''}</barline>`)
+
+  const clefs = p.clefs.map((c, i) => (m === 0 ? (pm.clefs?.[i] ?? c) : pm.clefs?.[i]))
+  let attr = m === 0 ? `<divisions>${PPQ}</divisions>` : ''
+  if (info.key) {
+    const k = p.percussion ? 0 : writtenFifths(info.key.fifths, p.transpose)
+    attr += `<key><fifths>${k}</fifths><mode>${info.key.minor ? 'minor' : 'major'}</mode></key>`
+  }
+  if (info.meter) attr += `<time><beats>${info.meter.beats}</beats><beat-type>${info.meter.unit}</beat-type></time>`
+  if (m === 0 && p.clefs.length > 1) attr += `<staves>${p.clefs.length}</staves>`
+  clefs.forEach((c, i) => c && (attr += `<clef${p.clefs.length > 1 ? ` number="${i + 1}"` : ''}>${CLEF[c]}</clef>`))
+  if (m === 0 && p.transpose.chrom) {
+    const oct = Math.trunc(p.transpose.chrom / 12)
+    attr += `<transpose><diatonic>${p.transpose.dia - 7 * oct}</diatonic><chromatic>${p.transpose.chrom - 12 * oct}</chromatic>${oct ? `<octave-change>${oct}</octave-change>` : ''}</transpose>`
+  }
+  if (attr) out.push(`<attributes>${attr}</attributes>`)
+  if (pi === 0) {
+    if (info.tempo) {
+      const mt = meterAt(s, m)
+      const dotted = mt.unit >= 8 && mt.beats % 3 === 0 && mt.beats > 3
+      out.push(`<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit>${dotted ? '<beat-unit-dot/>' : ''}<per-minute>${info.tempo}</per-minute></metronome></direction-type><sound tempo="${dotted ? info.tempo * 1.5 : info.tempo}"/></direction>`)
+    }
+    if (info.section) out.push(`<direction placement="above"><direction-type><rehearsal>${esc(info.section)}</rehearsal></direction-type></direction>`)
+    if (info.jump === 'segno' || info.jump === 'coda') out.push(`<direction placement="above"><direction-type><${info.jump}/></direction-type><sound ${info.jump}="${info.jump}"/></direction>`)
+  }
+
+  const chords = [...pm.chords]
+  let pos = 0
+  const move = (to: number) => {
+    if (to < pos) out.push(`<backup><duration>${pos - to}</duration></backup>`)
+    if (to > pos) out.push(`<forward><duration>${to - pos}</duration></forward>`)
+    pos = to
+  }
+  pm.staves.forEach((voices, si) =>
+    voices.forEach((v, vi) => {
+      if (!v.length) return
+      move(0)
+      v.forEach((e, i) => {
+        const d = evTicks(e, len)
+        if (si === 0 && vi === 0) while (chords.length && chords[0].tick < pos + d) out.push(harmony(s, chords[0], chords.shift()!.tick - pos))
+        out.push(event(s, p, pi, e, d, si, vi, m, v[i - 1], v[i + 1], i))
+        pos += d
+      })
+    }),
+  )
+  if (pi === 0 && info.jump && info.jump !== 'segno' && info.jump !== 'coda') {
+    const snd = info.jump === 'fine' ? 'fine="yes"' : info.jump === 'toCoda' ? 'tocoda="coda"' : info.jump.startsWith('dc') ? 'dacapo="yes"' : 'dalsegno="segno"'
+    out.push(`<direction placement="above"><direction-type><words>${JUMP_TEXT[info.jump]}</words></direction-type><sound ${snd}/></direction>`)
+  }
+  const lastOfVolta = info.volta && (info.repeatEnd || s.measures[m + 1]?.volta?.join() !== info.volta.join())
+  if (info.repeatEnd || info.barline || lastOfVolta)
+    out.push(`<barline location="right">${info.repeatEnd || info.barline === 'final' ? '<bar-style>light-heavy</bar-style>' : info.barline ? '<bar-style>light-light</bar-style>' : ''}${lastOfVolta ? `<ending number="${info.volta!.join(',')}" type="${info.repeatEnd ? 'stop' : 'discontinue'}"/>` : ''}${info.repeatEnd ? `<repeat direction="backward"${info.repeatEnd > 2 ? ` times="${info.repeatEnd}"` : ''}/>` : ''}</barline>`)
+  const no = s.measures[0].length ? m : m + 1
+  return `<measure number="${no}"${info.length ? ' implicit="yes"' : ''}>${out.join('\n')}</measure>`
+}
+
+function harmony(s: Score, c: ChordSym, offset: number): string {
+  const q = qualityOf(c.kind)
+  const p = (n: string, x: { step: string; alter: number }) => `<${n}><${n}-step>${x.step}</${n}-step>${x.alter ? `<${n}-alter>${x.alter}</${n}-alter>` : ''}</${n}>`
+  const v = c.voicing ?? (s.settings.diagrams === 'inline' ? voicingFor(c, s.settings.tuning) : undefined)
+  let frame = ''
+  if (v) {
+    const hi = Math.max(...v.frets)
+    const lo = Math.min(...v.frets.filter((f) => f > 0), 99)
+    const base = hi <= 4 ? 1 : lo
+    const n = v.frets.length
+    frame = `<frame><frame-strings>${n}</frame-strings><frame-frets>${Math.max(4, hi - base + 1)}</frame-frets>${base > 1 ? `<first-fret>${base}</first-fret>` : ''}${v.frets.map((f, i) => (f < 0 ? '' : `<frame-note><string>${n - i}</string><fret>${f}</fret></frame-note>`)).join('')}</frame>`
+  }
+  return `<harmony${c.voicing ? '' : v ? ' print-frame="yes"' : ''}>${p('root', c.root)}<kind text="${esc(c.kind)}">${q?.xml ?? 'other'}</kind>${c.bass ? p('bass', c.bass) : ''}${frame}${offset ? `<offset>${offset}</offset>` : ''}</harmony>`
+}
+
+function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: number, voice: number, m: number, prev: Ev | undefined, next: Ev | undefined, i: number): string {
+  const v = `<voice>${staff * 4 + voice + 1}</voice>`
+  const stf = p.clefs.length > 1 ? `<staff>${staff + 1}</staff>` : ''
+  let pre = ''
+  if (e.dyn) pre += `<direction placement="below"><direction-type><dynamics><${e.dyn}/></dynamics></direction-type>${v}${stf}</direction>`
+  if (e.text) pre += `<direction placement="above"><direction-type><words font-style="italic">${esc(e.text)}</words></direction-type>${v}${stf}</direction>`
+  for (const sp of p.spans) if (sp.kind !== 'slur' && sp.start === e.id) pre += `<direction placement="below"><direction-type><wedge type="${sp.kind === 'cresc' ? 'crescendo' : 'diminuendo'}" number="1"/></direction-type>${v}${stf}</direction>`
+  const post = p.spans.some((sp) => sp.kind !== 'slur' && sp.end === e.id) ? `<direction placement="below"><direction-type><wedge type="stop" number="1"/></direction-type>${v}${stf}</direction>` : ''
+
+  const type = e.full ? '' : `<type>${TYPE[e.dur.base]}</type>${'<dot/>'.repeat(e.dur.dots)}`
+  const tup = e.tuplet
+  const tm = tup ? `<time-modification><actual-notes>${tup.num}</actual-notes><normal-notes>${tup.den}</normal-notes></time-modification>` : ''
+  const tupN = tup ? `${prev?.tuplet?.id !== tup.id ? '<tuplet type="start" bracket="yes"/>' : ''}${next?.tuplet?.id !== tup.id ? '<tuplet type="stop"/>' : ''}` : ''
+  const artics = e.artics ?? []
+  const artMap = { stacc: '<staccato/>', ten: '<tenuto/>', acc: '<accent/>', marc: '<strong-accent/>' } as Record<string, string>
+  const art = artics.filter((a) => a !== 'fermata').map((a) => artMap[a]).join('')
+  const slurs = p.spans
+    .filter((x) => x.kind === 'slur')
+    .map((x, k) => (x.start === e.id ? `<slur type="start" number="${(k % 6) + 1}"/>` : x.end === e.id ? `<slur type="stop" number="${(k % 6) + 1}"/>` : ''))
+    .join('')
+  if (!e.notes.length) {
+    const nt = tupN + (artics.includes('fermata') ? '<fermata/>' : '')
+    return `${pre}<note><rest${e.full ? ' measure="yes"' : ''}/><duration>${ticks}</duration>${v}${type}${tm}${stf}${nt ? `<notations>${nt}</notations>` : ''}</note>${post}`
+  }
+  const before = prev ?? (i === 0 && m > 0 ? s.parts[pi].measures[m - 1].staves[staff]?.[voice]?.at(-1) : undefined)
+  const tiedIn = (n: Note) => !!before?.notes.some((x) => x.tie && midiOf(x) === midiOf(n))
+  const pitch = (n: Note) =>
+    p.percussion ? `<unpitched><display-step>${n.step}</display-step><display-octave>${n.octave}</display-octave></unpitched>` : `<pitch><step>${n.step}</step>${n.alter ? `<alter>${n.alter}</alter>` : ''}<octave>${n.octave}</octave></pitch>`
+  const inst = (n: Note) => (p.percussion ? `<instrument id="P${pi + 1}-I${drumOf(n).midi}"/>` : '')
+  const head = (n: Note) => (p.percussion && drumOf(n).x ? '<notehead>x</notehead>' : '')
+  const beam = e.beam ? `<?notalizer beam-${e.beam}?>` : ''
+  const graces = (e.graces ?? [])
+    .map((g) => g.notes.map((n, k) => `<note><grace${g.slash ? ' slash="yes"' : ''}/>${k ? '<chord/>' : ''}${pitch(n)}${inst(n)}${v}<type>${TYPE[g.base]}</type>${stf}</note>`).join(''))
+    .join('')
+  const notes = e.notes
+    .map((n, k) => {
+      const inn = tiedIn(n)
+      const nt = `${inn ? '<tied type="stop"/>' : ''}${n.tie ? '<tied type="start"/>' : ''}${k === 0 ? slurs + tupN + (art ? `<articulations>${art}</articulations>` : '') + (artics.includes('fermata') ? '<fermata/>' : '') : ''}`
+      const ly = k === 0 ? (e.lyrics ?? []).map((l, vi) => (l ? `<lyric number="${vi + 1}"><syllabic>${l.syl}</syllabic><text>${esc(l.text)}</text></lyric>` : '')).join('') : ''
+      const acc = `<accidental>${ACC[n.alter]}</accidental>`
+      return `<note>${k ? '<chord/>' : ''}${pitch(n)}<duration>${ticks}</duration>${inn ? '<tie type="stop"/>' : ''}${n.tie ? '<tie type="start"/>' : ''}${inst(n)}${v}${type}${!p.percussion && needsAcc(s, pi, m, n) ? acc : ''}${tm}${head(n)}${stf}${nt ? `<notations>${nt}</notations>` : ''}${ly}</note>`
+    })
+    .join('')
+  return pre + beam + graces + notes + post
+}
+/** Accidentals foreign to the key; the rest follows from the key signature. */
+const needsAcc = (s: Score, pi: number, m: number, n: Note) => n.alter !== keyAlter(writtenFifths(keyAt(s, m).fifths, s.parts[pi].transpose), n.step)

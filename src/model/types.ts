@@ -1,0 +1,153 @@
+/** Ticks per quarter note. Divisible by 2^5, 3^2, 5 and 7 so common tuplets stay exact integers. */
+export const PPQ = 10080
+
+export type Step = 'C' | 'D' | 'E' | 'F' | 'G' | 'A' | 'B'
+export interface Pitch {
+  step: Step
+  /** -2..2 semitones */
+  alter: number
+  octave: number
+}
+/** 1 = whole, 2 = half, 4 = quarter … 64 */
+export type Base = 1 | 2 | 4 | 8 | 16 | 32 | 64
+export interface Dur {
+  base: Base
+  dots: number
+}
+export interface Note extends Pitch {
+  id: string
+  /** Tied to the next note of the same pitch in this voice. */
+  tie?: boolean
+}
+export type SylType = 'single' | 'begin' | 'middle' | 'end'
+export interface Syllable {
+  text: string
+  syl: SylType
+}
+export type Artic = 'stacc' | 'ten' | 'acc' | 'marc' | 'fermata'
+export type Dynamic = 'ppp' | 'pp' | 'p' | 'mp' | 'mf' | 'f' | 'ff' | 'fff'
+export interface Tuplet {
+  id: string
+  num: number
+  den: number
+}
+export interface Grace {
+  id: string
+  notes: Note[]
+  base: Base
+  slash: boolean
+}
+/** A note, chord (several notes) or rest (no notes). */
+export interface Ev {
+  id: string
+  dur: Dur
+  notes: Note[]
+  /** Whole-measure rest; its length is the measure length whatever `dur` says. */
+  full?: boolean
+  tuplet?: Tuplet
+  lyrics?: (Syllable | null)[]
+  artics?: Artic[]
+  dyn?: Dynamic
+  text?: string
+  graces?: Grace[]
+  /** Manual beaming relative to the previous event. */
+  beam?: 'break' | 'join'
+}
+export type Voicing = {
+  /** Lowest string first; -1 = muted, 0 = open. Absolute frets. */
+  frets: number[]
+  fingers?: number[]
+}
+export interface ChordSym {
+  id: string
+  tick: number
+  root: { step: Step; alter: number }
+  /** Quality suffix as displayed, e.g. "", "m7", "maj7", "sus4". */
+  kind: string
+  bass?: { step: Step; alter: number }
+  voicing?: Voicing
+}
+export type ClefName = 'G' | 'F' | 'C' | 'T' | 'G8vb' | 'perc'
+export interface PartMeasure {
+  /** voices[staff][voice] → events. Voice 0 is always complete; others may be empty. */
+  staves: Ev[][][]
+  chords: ChordSym[]
+  /** Clef change at the start of this measure, per staff. */
+  clefs?: (ClefName | null)[]
+}
+export interface Span {
+  id: string
+  /** Event ids */
+  start: string
+  end: string
+  kind: 'slur' | 'cresc' | 'dim'
+}
+export interface Part {
+  id: string
+  name: string
+  abbr: string
+  /** General MIDI program 0..127 */
+  program: number
+  percussion?: boolean
+  volume: number
+  pan: number
+  mute?: boolean
+  solo?: boolean
+  /** Written → sounding, e.g. Bb trumpet {dia:-1, chrom:-2}. */
+  transpose: { dia: number; chrom: number }
+  clefs: ClefName[]
+  spans: Span[]
+  measures: PartMeasure[]
+}
+export interface Meter {
+  beats: number
+  unit: number
+}
+export type Jump = 'segno' | 'coda' | 'toCoda' | 'fine' | 'dc' | 'ds' | 'dcFine' | 'dsFine' | 'dcCoda' | 'dsCoda'
+export interface MeasureInfo {
+  id: string
+  meter?: Meter
+  /** Key signature change: sharps > 0, flats < 0 (concert pitch). */
+  key?: { fifths: number; minor?: boolean }
+  tempo?: number
+  /** Actual length in ticks when it differs from the meter (pickup). */
+  length?: number
+  repeatStart?: boolean
+  /** Total number of times the section is played. */
+  repeatEnd?: number
+  volta?: number[]
+  section?: string
+  barline?: 'double' | 'final'
+  break?: 'system' | 'page'
+  jump?: Jump
+}
+export interface ScoreSettings {
+  /** 'none' | above each chord | only once at the top */
+  diagrams: 'none' | 'inline' | 'top'
+  capo: number
+  tuning: 'guitar' | 'ukulele'
+  staffSize: number
+  measureNumbers: boolean
+  chordPlayback: 'off' | 'sustain' | 'strum'
+  chordProgram: number
+  /** Shuffle feel, 0.5 straight … 0.67 triplet swing */
+  swing: number
+  paper: 'a4' | 'letter'
+}
+export interface Score {
+  title: string
+  subtitle: string
+  composer: string
+  lyricist: string
+  copyright: string
+  settings: ScoreSettings
+  measures: MeasureInfo[]
+  parts: Part[]
+}
+
+/** Location of an event slot. */
+export interface Loc {
+  part: number
+  staff: number
+  voice: number
+}
