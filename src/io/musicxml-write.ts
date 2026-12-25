@@ -20,7 +20,7 @@ const tag = (n: string, v: string | number | undefined, attr = '') => (v === und
 
 export function toMusicXml(s: Score): string {
   const st = s.settings
-  const misc = Object.entries({ diagrams: st.diagrams, capo: st.capo, tuning: st.tuning, staffSize: st.staffSize, measureNumbers: st.measureNumbers, chordPlayback: st.chordPlayback, chordProgram: st.chordProgram, swing: st.swing, paper: st.paper, subtitle: s.subtitle })
+  const misc = Object.entries({ diagrams: st.diagrams, capo: st.capo, tuning: st.tuning, staffSize: st.staffSize, measureNumbers: st.measureNumbers, chordPlayback: st.chordPlayback, chordProgram: st.chordProgram, swing: st.swing, paper: st.paper, barsPerLine: st.barsPerLine, subtitle: s.subtitle })
     .filter(([, v]) => v !== '')
     .map(([k, v]) => `<miscellaneous-field name="notalizer-${k}">${esc(String(v))}</miscellaneous-field>`)
     .join('')

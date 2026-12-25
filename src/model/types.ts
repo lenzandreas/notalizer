@@ -133,6 +133,8 @@ export interface ScoreSettings {
   /** Shuffle feel, 0.5 straight … 0.67 triplet swing */
   swing: number
   paper: 'a4' | 'letter'
+  /** 0 lets the program choose */
+  barsPerLine: number
 }
 export interface Score {
   title: string

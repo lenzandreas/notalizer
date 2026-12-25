@@ -2,6 +2,8 @@
 import createVerovioModule from 'verovio/wasm'
 import { VerovioToolkit } from 'verovio/esm'
 import { capoChord, chordLabel, TUNINGS, voicingFor } from '../model/chords'
+import { keyAt, measureLen } from '../model/score'
+import { chooseLines } from './lines'
 import type { ChordSym, Score } from '../model/types'
 import { esc, toMei } from '../io/mei'
 import { fretDiagram } from './fretdiagram'
@@ -20,6 +22,8 @@ export interface Engraving {
   /** Page size in mm */
   width: number
   height: number
+  /** One page of any height */
+  continuous?: boolean
 }
 export const PAPER = { a4: { width: 210, height: 297 }, letter: { width: 216, height: 279 } }
 
@@ -38,37 +42,103 @@ export async function engrave(s: Score, o: EngraveOptions = {}): Promise<Engravi
   const innerWidth = (width * 10 - 2 * margin) * k * 10
   const perRow = Math.max(1, Math.floor(innerWidth / TOP_CELL))
   const rows = Math.ceil(topList.length / perRow)
-  t.setOptions({
+  const mei = { parts: o.parts, diagrams: inline, topSpace: rows && rows * TOP_LINES + 1 }
+  const common = {
+    scale: 40,
+    svgViewBox: true,
+    svgHtml5: false,
+    lyricSize: 4.2,
+    lyricTopMinMargin: 3,
+    smuflTextFont: 'none',
+    condense: 'none',
+    justifyVertically: false,
+  } as const
+  // first pass: everything on one line, to learn how wide each measure wants to be
+  t.setOptions({ ...common, breaks: 'none', header: 'none', footer: 'none', adjustPageWidth: true, adjustPageHeight: true, pageMarginLeft: 0, pageMarginRight: 0 })
+  t.loadData(toMei(s, { ...mei, breaks: new Map() }))
+  const { widths, indent } = measureWidths(t.renderToSVG(1), s.measures.length)
+  // chord names do not push notes apart in Verovio, so bars with several of them get more room
+  s.parts.forEach((p, i) => {
+    if (o.parts && !o.parts.includes(i)) return
+    p.measures.forEach((pm, m) => {
+      const len = measureLen(s, m)
+      const need = Math.max(0, ...pm.chords.map((c, j) => (Math.max(inline ? 1000 : 0, chordLabel(capoChord(c, s.settings.capo)).length * 230 + 200) * len) / ((pm.chords[j + 1]?.tick ?? len) - c.tick || len)))
+      widths[m] = Math.max(widths[m], need)
+    })
+  })
+  const staves = s.parts.reduce((a, p, i) => a + (!o.parts || o.parts.includes(i) ? p.clefs.length : 0), 0)
+  const prefix = 700 + Math.abs(keyAt(s, 0).fifths) * 180
+  const breaks = new Map<number, 'system' | 'page'>(chooseLines(s, widths, innerWidth - indent * 0.6, prefix, staves).map((m) => [m, 'system']))
+  const layout = {
+    ...common,
+    adjustPageWidth: false,
     pageWidth: Math.round(width * 10 * k),
     pageHeight: o.continuous ? 60000 : Math.round(paper.height * 10 * k),
     pageMarginLeft: Math.round(margin * k),
     pageMarginRight: Math.round(margin * k),
     pageMarginTop: Math.round((o.continuous ? 60 : 110) * k),
     pageMarginBottom: Math.round((o.continuous ? 60 : 110) * k),
-    scale: 40,
-    breaks: s.measures.some((m) => m.break) ? 'line' : 'auto',
+    breaks: 'line',
     header: 'auto',
     footer: s.copyright ? 'always' : 'none',
     adjustPageHeight: !!o.continuous,
-    svgViewBox: true,
-    svgHtml5: false,
     spacingSystem: 8,
     spacingStaff: 9,
-    lyricSize: 4.2,
-    lyricTopMinMargin: 3,
-    justifyVertically: false,
-    condense: 'none',
-    smuflTextFont: 'none',
+  } as const
+  t.setOptions(layout)
+  t.loadData(toMei(s, { ...mei, breaks }))
+  let svgs = Array.from({ length: t.getPageCount() }, (_, i) => t.renderToSVG(i + 1))
+  if (!o.continuous && s.measures.some((m, i) => i && m.break === 'page')) {
+    const pageInner = (paper.height * 10 - 220) * k * 10
+    choosePages(s, svgs, breaks, pageInner)
+    t.setOptions({ ...layout, breaks: 'encoded' })
+    t.loadData(toMei(s, { ...mei, breaks }))
+    svgs = Array.from({ length: t.getPageCount() }, (_, i) => t.renderToSVG(i + 1))
+  }
+  const pages = svgs.map((svg, i) => finish(svg, s, inline, i === 0 ? topList : [], perRow, innerWidth))
+  return { pages, width, height: paper.height, continuous: o.continuous }
+}
+const STAFF = /<g [^>]*id="st-(\d+)-(\d+)-(\d+)"[^>]*>\s*<path d="M(-?\d+) (-?\d+) L(-?\d+)/g
+
+function measureWidths(svg: string, n: number) {
+  const widths = Array<number>(n).fill(0)
+  let indent = 0
+  for (const [, m, , , a, , b] of svg.matchAll(STAFF)) {
+    widths[+m] = Math.max(widths[+m], +b - +a)
+    if (+m === 0) indent = +a
+  }
+  return { widths, indent }
+}
+/** Turns line breaks into page breaks where the user asked for one or the page is full. */
+function choosePages(s: Score, svgs: string[], breaks: Map<number, 'system' | 'page'>, room: number) {
+  const starts = [0, ...breaks.keys()]
+  // vertical position of every line, and its distance to the next one
+  const at = new Map<number, { page: number; y: number; bottom: number }>()
+  svgs.forEach((svg, page) => {
+    for (const [, m, , , , y] of svg.matchAll(STAFF)) {
+      const e = at.get(+m) ?? { page, y: Infinity, bottom: 0 }
+      at.set(+m, { page, y: Math.min(e.y, +y), bottom: Math.max(e.bottom, +y + 720) })
+    }
   })
-  t.loadData(toMei(s, { parts: o.parts, diagrams: inline, topSpace: rows && rows * TOP_LINES + 1 }))
-  const pages: string[] = []
-  const n = t.getPageCount()
-  for (let i = 1; i <= n; i++) pages.push(finish(t.renderToSVG(i), s, inline, i === 1 ? topList : [], perRow, innerWidth))
-  return { pages, width, height: paper.height }
+  const pitch = starts.map((m, i) => {
+    const a = at.get(m)!
+    const b = at.get(starts[i + 1])
+    return b && b.page === a.page ? b.y - a.y : a.bottom - a.y + 1700
+  })
+  let y = at.get(0)!.y
+  starts.forEach((m, i) => {
+    const own = at.get(m)!.bottom - at.get(m)!.y
+    if (i && (s.measures[m].break === 'page' || y + own + 600 > room)) {
+      breaks.set(m, 'page')
+      y = 900
+    }
+    y += pitch[i]
+  })
 }
 /** Cell width and text lines per row of the chord overview, in SVG units. */
 const TOP_CELL = 1500
 const TOP_LINES = 4
+const TOP_GRID = 140
 
 export function usedChords(s: Score, parts?: number[]) {
   const out = new Map<string, { label: string; chord: ChordSym }>()
@@ -95,7 +165,7 @@ function finish(svg: string, s: Score, inline: boolean, top: { label: string; ch
     svg = svg.replace(/<g id="fd-([^"]+)"[^>]*>[\s\S]*?<text x="(-?[\d.]+)" y="(-?[\d.]+)"[\s\S]*?<\/text>\s*<\/g>/g, (_all, id: string, x: string, y: string) => {
       const c = chords.get(id)
       const v = c && voicingFor(c, s.settings.tuning, s.settings.capo)
-      return v ? `<g id="fd-${id}" class="fret">${fretDiagram(v, +x + 40, +y - 120, 105)}</g>` : ''
+      return v ? `<g id="fd-${id}" class="fret">${fretDiagram(v, +x + 40, +y - 120, 118)}</g>` : ''
     })
   }
   if (top.length) {
@@ -108,8 +178,8 @@ function finish(svg: string, s: Score, inline: boolean, top: { label: string; ch
         const x = (i % perRow) * TOP_CELL + 200
         const y = y0 + Math.floor(i / perRow) * TOP_LINES * 386
         const v = voicingFor(chord, s.settings.tuning, s.settings.capo)
-        const name = `<text x="${x + ((strings - 1) * 105) / 2}" y="${y}" text-anchor="middle" font-size="380px" font-family="Notalizer Text">${esc(chordLabel(capoChord(chord, s.settings.capo)))}</text>`
-        return `<g class="fret overview" data-chord="${chord.id}">${name}${v ? fretDiagram(v, x, y + 300, 105) : ''}</g>`
+        const name = `<text x="${x + ((strings - 1) * TOP_GRID) / 2}" y="${y}" text-anchor="middle" font-size="380px" font-family="Notalizer Text">${esc(chordLabel(capoChord(chord, s.settings.capo)))}</text>`
+        return `<g class="fret overview" data-chord="${chord.id}">${name}${v ? fretDiagram(v, x, y + 310, TOP_GRID) : ''}</g>`
       })
       const capo = s.settings.capo ? `<text x="${inner}" y="${y0}" text-anchor="end" font-size="340px" font-family="Notalizer Text">Capo ${s.settings.capo}</text>` : ''
       return open + body + boxes.join('') + capo + '</g>'

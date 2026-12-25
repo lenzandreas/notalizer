@@ -1,0 +1,146 @@
+/** Opening and exporting files. Heavy modules load on demand. */
+import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate'
+import type { Score } from '../model/types'
+import { engraveAsync, textToMei } from '../render/client'
+import { fromMei, fromMuseScore } from './foreign'
+import { fromMidi, toMidi } from './midi'
+import { fromMusicXml } from './musicxml-read'
+import { toMusicXml } from './musicxml-write'
+import { toChordPro } from './text'
+import { toMei } from './mei'
+
+export const SCORE_TYPES = '.musicxml,.xml,.mxl,.mid,.midi,.kar,.mscz,.mscx,.mei,.abc,.krn,.pdf,.png,.jpg,.jpeg,.webp'
+export const AUDIO_TYPES = 'audio/*,video/mp4,video/webm,.mp3,.m4a,.wav,.ogg,.flac'
+export const isAudio = (f: File) => /^(audio|video)\//.test(f.type) || /\.(mp3|m4a|aac|wav|ogg|opus|flac|mp4|webm)$/i.test(f.name)
+
+export interface Opened {
+  score: Score
+  /** Shown to the user, e.g. how reliable a recognised PDF is */
+  note?: string
+}
+export async function openFile(f: File, progress: (x: number, text: string) => void = () => {}): Promise<Opened> {
+  const ext = f.name.split('.').pop()?.toLowerCase() ?? ''
+  const data = new Uint8Array(await f.arrayBuffer())
+  const text = () => {
+    if (data[0] === 0xff && data[1] === 0xfe) return new TextDecoder('utf-16le').decode(data)
+    if (data[0] === 0xfe && data[1] === 0xff) return new TextDecoder('utf-16be').decode(data)
+    return new TextDecoder().decode(data)
+  }
+  const name = f.name.replace(/\.[^.]+$/, '')
+  const titled = (o: Opened): Opened => {
+    if (!o.score.title) o.score.title = name
+    return o
+  }
+  if (data[0] === 0x50 && data[1] === 0x4b) {
+    const files = unzipSync(data, { filter: (x) => /\.(xml|musicxml|mscx)$/i.test(x.name) })
+    const ms = Object.keys(files).find((k) => k.endsWith('.mscx') && !k.includes('/')) ?? Object.keys(files).find((k) => k.endsWith('.mscx'))
+    if (ms) return titled({ score: fromMuseScore(strFromU8(files[ms])) })
+    const root = files['META-INF/container.xml'] && /full-path="([^"]+)"/.exec(strFromU8(files['META-INF/container.xml']))?.[1]
+    const xml = (root && files[root]) || files[Object.keys(files).find((k) => !k.startsWith('META-INF')) ?? '']
+    if (!xml) throw new Error('This archive contains no score.')
+    return titled({ score: fromMusicXml(strFromU8(xml)) })
+  }
+  if (strFromU8(data.subarray(0, 4)) === 'MThd' || ext === 'mid' || ext === 'midi') return titled({ score: fromMidi(data), note: 'Imported from MIDI. Note values were rounded to a readable grid.' })
+  if (strFromU8(data.subarray(0, 1024)).includes('%PDF')) {
+    const { readPdf } = await import('../omr/pdf')
+    return titled(await readPdf(data, progress))
+  }
+  if (/^(png|jpe?g|webp)$/.test(ext) || f.type.startsWith('image/')) {
+    const { readImage } = await import('../omr/pdf')
+    return titled(await readImage(f, progress))
+  }
+  const t = text()
+  if (t.includes('<museScore')) return titled({ score: fromMuseScore(t) })
+  if (t.includes('<score-partwise') || t.includes('<score-timewise')) return titled({ score: fromMusicXml(t) })
+  if (/<(mei|music)[\s>]/.test(t)) return titled({ score: fromMei(t) })
+  if (/^X:\s*\d/m.test(t) || ext === 'abc' || ext === 'krn' || t.includes('**kern')) return titled({ score: fromMei(await textToMei(t)) })
+  throw new Error(`Files of type ".${ext}" cannot be opened. Try MusicXML, MIDI, MuseScore, ABC or PDF.`)
+}
+
+const safe = (s: Score) => (s.title || 'Untitled').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Untitled'
+export function download(data: BlobPart, name: string, type: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([data], { type }))
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 30_000)
+}
+
+export type Format = 'pdf' | 'musicxml' | 'mxl' | 'midi' | 'mp3' | 'wav' | 'svg' | 'png' | 'chordpro' | 'mei'
+export const FORMATS: { id: Format; name: string; about: string; parts?: boolean }[] = [
+  { id: 'pdf', name: 'PDF', about: 'For printing and sharing. Opens again here without loss.', parts: true },
+  { id: 'musicxml', name: 'MusicXML', about: 'The full score, for MuseScore, Sibelius, Finale, Dorico and others.' },
+  { id: 'mxl', name: 'Compressed MusicXML', about: 'The same content in a smaller file.' },
+  { id: 'midi', name: 'MIDI', about: 'Notes for music software and keyboards.' },
+  { id: 'mp3', name: 'MP3', about: 'A recording with your mixer settings.' },
+  { id: 'wav', name: 'WAV', about: 'The recording in full quality.' },
+  { id: 'png', name: 'PNG', about: 'One picture per page.', parts: true },
+  { id: 'svg', name: 'SVG', about: 'Vector pictures for web and layout.', parts: true },
+  { id: 'chordpro', name: 'ChordPro', about: 'Lyrics with chords, for songbook apps.' },
+  { id: 'mei', name: 'MEI', about: 'For music research tools.' },
+]
+const zipOr = (files: Record<string, Uint8Array>, base: string, type: string) => {
+  const names = Object.keys(files)
+  if (names.length === 1) download(files[names[0]] as BlobPart, names[0], type)
+  else download(zipSync(files) as BlobPart, `${base}.zip`, 'application/zip')
+}
+
+export async function exportScore(s: Score, format: Format, o: { parts?: number[]; range?: [number, number] } = {}, progress: (x: number) => void = () => {}) {
+  const base = safe(s) + (o.parts?.length === 1 && s.parts.length > 1 ? ` - ${s.parts[o.parts[0]].name}` : '')
+  switch (format) {
+    case 'musicxml':
+      return download(toMusicXml(s), `${base}.musicxml`, 'application/vnd.recordare.musicxml+xml')
+    case 'mxl': {
+      const container = `<?xml version="1.0" encoding="UTF-8"?><container><rootfiles><rootfile full-path="score.musicxml" media-type="application/vnd.recordare.musicxml+xml"/></rootfiles></container>`
+      return download(zipSync({ mimetype: [strToU8('application/vnd.recordare.musicxml'), { level: 0 }], 'META-INF/container.xml': strToU8(container), 'score.musicxml': strToU8(toMusicXml(s)) }) as BlobPart, `${base}.mxl`, 'application/vnd.recordare.musicxml')
+    }
+    case 'midi':
+      return download(toMidi(s) as BlobPart, `${base}.mid`, 'audio/midi')
+    case 'chordpro':
+      return download(toChordPro(s), `${base}.cho`, 'text/plain')
+    case 'mei':
+      return download(toMei(s), `${base}.mei`, 'application/xml')
+    case 'pdf': {
+      const { toPdf } = await import('./pdf-write')
+      return download((await toPdf(s, o.parts, progress)) as BlobPart, `${base}.pdf`, 'application/pdf')
+    }
+    case 'svg':
+    case 'png': {
+      const e = await engraveAsync(s, { parts: o.parts, forExport: true })
+      const { embedFonts } = await import('./pdf-write')
+      const files: Record<string, Uint8Array> = {}
+      for (let i = 0; i < e.pages.length; i++) {
+        const svg = await embedFonts(e.pages[i], e.width, e.height)
+        const n = `${base}${e.pages.length > 1 ? ` ${i + 1}` : ''}.${format}`
+        files[n] = format === 'svg' ? strToU8(svg) : await rasterise(svg, e.width, e.height)
+        progress((i + 1) / e.pages.length)
+      }
+      return zipOr(files, base, format === 'svg' ? 'image/svg+xml' : 'image/png')
+    }
+    case 'mp3':
+    case 'wav': {
+      const { audioFile } = await import('../audio/export')
+      return download((await audioFile(s, format, progress)) as BlobPart, `${base}.${format}`, format === 'mp3' ? 'audio/mpeg' : 'audio/wav')
+    }
+  }
+}
+async function rasterise(svg: string, w: number, h: number): Promise<Uint8Array> {
+  const img = new Image()
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+  try {
+    img.src = url
+    await img.decode()
+    const c = document.createElement('canvas')
+    const k = 200 / 25.4
+    c.width = Math.round(w * k)
+    c.height = Math.round(h * k)
+    const g = c.getContext('2d')!
+    g.fillStyle = '#fff'
+    g.fillRect(0, 0, c.width, c.height)
+    g.drawImage(img, 0, 0, c.width, c.height)
+    const b = await new Promise<Blob>((ok, no) => c.toBlob((x) => (x ? ok(x) : no(new Error('The picture could not be created.'))), 'image/png'))
+    return new Uint8Array(await b.arrayBuffer())
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}

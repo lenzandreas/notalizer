@@ -1,0 +1,141 @@
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { X } from 'lucide-react'
+
+export function Btn({ on, tip, className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean; tip?: string }) {
+  return <button type="button" className={`btn ${className}`} aria-pressed={on} title={tip} aria-label={tip && typeof p.children !== 'string' ? tip.replace(/ \(.*\)$/, '') : undefined} {...p} />
+}
+export function Field({ label, children, row }: { label: string; children: ReactNode; row?: boolean }) {
+  return (
+    <label className={row ? 'field row' : 'field'}>
+      <span>{label}</span>
+      {children}
+    </label>
+  )
+}
+export function Switch({ label, on, set }: { label: string; on: boolean; set: (x: boolean) => void }) {
+  return (
+    <label className="field row switch">
+      <span>{label}</span>
+      <input type="checkbox" role="switch" checked={on} onChange={(e) => set(e.target.checked)} />
+    </label>
+  )
+}
+/** Text input that writes through immediately but keeps odd intermediate values local. */
+export function Num({ value, set, min, max, step = 1, label }: { value: number; set: (n: number) => void; min: number; max: number; step?: number; label: string }) {
+  const [t, setT] = useState(String(value))
+  useEffect(() => setT(String(value)), [value])
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      aria-label={label}
+      min={min}
+      max={max}
+      step={step}
+      value={t}
+      onChange={(e) => {
+        setT(e.target.value)
+        const n = Number(e.target.value)
+        if (e.target.value && n >= min && n <= max) set(n)
+      }}
+      onBlur={() => setT(String(value))}
+    />
+  )
+}
+export function Seg<T extends string | number>({ value, set, items, label }: { value: T; set: (x: T) => void; items: [T, string][]; label: string }) {
+  const name = useId()
+  return (
+    <div className="seg" role="radiogroup" aria-label={label}>
+      {items.map(([v, l]) => (
+        <label key={v}>
+          <input type="radio" name={name} checked={v === value} onChange={() => set(v)} />
+          <span>{l}</span>
+        </label>
+      ))}
+    </div>
+  )
+}
+/** Button with a small menu of further buttons. */
+export function Menu({ tip, face, children, disabled }: { tip: string; face: ReactNode; children: ReactNode; disabled?: boolean }) {
+  const [at, setAt] = useState<{ x: number; y: number }>()
+  const ref = useRef<HTMLDivElement>(null)
+  const btn = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!at) return
+    const el = ref.current!
+    const r = el.getBoundingClientRect()
+    if (r.right > innerWidth - 8) el.style.left = `${Math.max(8, innerWidth - r.width - 8)}px`
+    const off = (e: PointerEvent) => !el.contains(e.target as Node) && !btn.current!.contains(e.target as Node) && setAt(undefined)
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      setAt(undefined)
+      btn.current?.focus()
+    }
+    addEventListener('pointerdown', off, true)
+    addEventListener('keydown', key, true)
+    return () => {
+      removeEventListener('pointerdown', off, true)
+      removeEventListener('keydown', key, true)
+    }
+  }, [at])
+  return (
+    <>
+      <button
+        ref={btn}
+        type="button"
+        className="btn"
+        title={tip}
+        aria-label={tip}
+        aria-expanded={!!at}
+        disabled={disabled}
+        onClick={() => {
+          const r = btn.current!.getBoundingClientRect()
+          setAt(at ? undefined : { x: r.left, y: r.bottom + 6 })
+        }}
+      >
+        {face}
+      </button>
+      {at && (
+        <div ref={ref} className="menu" style={{ left: at.x, top: at.y }} onClick={() => setAt(undefined)}>
+          {children}
+        </div>
+      )}
+    </>
+  )
+}
+export function Modal({ title, close, children, wide, foot }: { title: string; close: () => void; children: ReactNode; wide?: boolean; foot?: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = ref.current!
+    const wanted = d.contains(document.activeElement) ? (document.activeElement as HTMLElement) : d.querySelector<HTMLElement>('.sheet')!
+    if (!d.open) d.showModal()
+    wanted.focus()
+    return () => d.close()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      className={wide ? 'modal wide' : 'modal'}
+      aria-label={title}
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return
+        e.preventDefault()
+        close()
+      }}
+      onPointerDown={(e) => e.target === e.currentTarget && close()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <div className="sheet" tabIndex={-1}>
+        <header>
+          <h2>{title}</h2>
+          <Btn tip="Close" onClick={close}>
+            <X />
+          </Btn>
+        </header>
+        <div className="body">{children}</div>
+        {foot && <footer>{foot}</footer>}
+      </div>
+    </dialog>
+  )
+}

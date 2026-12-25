@@ -1,0 +1,11 @@
+{
+  "name": "Notalizer",
+  "short_name": "Notalizer",
+  "description": "Write, hear and extract lead sheets in the browser.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef1f2",
+  "theme_color": "#0d6470",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

@@ -1,0 +1,93 @@
+/** Where things are on the engraved pages, in CSS pixels relative to the pages container (unzoomed). */
+import type { Score } from '../model/types'
+
+export interface Box {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+export interface StaffBox {
+  m: number
+  part: number
+  staff: number
+  x: number
+  w: number
+  top: number
+  /** Distance between two staff lines */
+  gap: number
+  page: number
+}
+export interface Geometry {
+  staves: StaffBox[]
+  /** Boxes by event, note, chord id */
+  items: Map<string, Box>
+}
+export function measureGeometry(root: HTMLElement, zoom: number): Geometry {
+  const o = root.getBoundingClientRect()
+  const box = (e: Element): Box => {
+    const r = e.getBoundingClientRect()
+    return { x: (r.left - o.left) / zoom, y: (r.top - o.top) / zoom, w: r.width / zoom, h: r.height / zoom }
+  }
+  const staves: StaffBox[] = []
+  const items = new Map<string, Box>()
+  root.querySelectorAll<HTMLElement>('.page').forEach((pg, page) => {
+    pg.querySelectorAll('g.staff').forEach((g) => {
+      const k = /^st-(\d+)-(\d+)-(\d+)$/.exec(g.id)
+      const lines = [...g.children].filter((c) => c.localName === 'path')
+      if (!k || lines.length < 5) return
+      const a = box(lines[0])
+      const b = box(lines[4])
+      const top = a.y + a.h / 2
+      staves.push({ m: +k[1], part: +k[2], staff: +k[3], x: a.x, w: a.w, top, gap: (b.y + b.h / 2 - top) / 4, page })
+    })
+    pg.querySelectorAll('g.chord, g.rest, g.mRest, g.note, g.harm, g.fret').forEach((g) => {
+      if (!g.id) return
+      const head = g.classList.contains('note') ? (g.querySelector('.notehead') ?? g) : g
+      items.set(g.id, box(head))
+    })
+  })
+  return { staves, items }
+}
+/** Staff nearest to a point, preferring the measure that contains it. */
+export function staffAt(g: Geometry, x: number, y: number): StaffBox | undefined {
+  let best: StaffBox | undefined
+  let cost = Infinity
+  for (const s of g.staves) {
+    const dx = x < s.x ? s.x - x : x > s.x + s.w ? x - s.x - s.w : 0
+    const mid = s.top + 2 * s.gap
+    const dy = Math.max(0, Math.abs(y - mid) - 2 * s.gap)
+    const c = dy + dx * 3
+    if (c < cost) {
+      cost = c
+      best = s
+    }
+  }
+  return best && cost < best.gap * 9 ? best : undefined
+}
+/** Horizontal position of a tick, interpolated between the engraved events of the measure. */
+export function xOfTick(g: Geometry, s: Score, sb: StaffBox, tick: number, len: number, ticksOf: (e: Score['parts'][0]['measures'][0]['staves'][0][0][0]) => number): number {
+  const pts: [number, number][] = []
+  const pm = s.parts[sb.part]?.measures[sb.m]
+  for (const v of pm?.staves[sb.staff] ?? []) {
+    let t = 0
+    for (const e of v) {
+      const b = g.items.get(e.id)
+      if (b && !e.full) pts.push([t, b.x])
+      else if (b) pts.push([0, sb.x + Math.min(sb.w * 0.2, sb.gap * 3)])
+      t += ticksOf(e)
+    }
+  }
+  pts.sort((a, b) => a[0] - b[0])
+  if (!pts.length) return sb.x + (tick / len) * sb.w
+  let a = pts[0]
+  let b: [number, number] = [len, sb.x + sb.w]
+  for (const p of pts) {
+    if (p[0] <= tick) a = p
+    else {
+      b = p
+      break
+    }
+  }
+  return a[1] + ((tick - a[0]) / (b[0] - a[0] || 1)) * (b[1] - a[1])
+}

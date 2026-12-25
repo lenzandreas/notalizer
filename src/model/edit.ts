@@ -845,3 +845,8 @@ export function pitchForLetter(s: Score, l: Loc, m: number, tick: number, letter
   }
   return best
 }
+/** Empties the first slot of a freshly made tuplet without dissolving it. */
+export function clearInTuplet(s: Score, id: string) {
+  const f = findEvent(s, id)
+  if (f?.ev.tuplet) f.ev.notes = []
+}

@@ -1,0 +1,79 @@
+import { Minus, Pause, Play, Plus, Repeat, SkipBack, Timer, LoaderCircle, WrapText } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { player } from '../audio/player'
+import { Btn } from './bits'
+import { toggleLoop } from './shortcuts'
+import * as S from './store'
+import { useStore } from './store'
+
+const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+export function Transport() {
+  const s = useStore((x) => x)
+  return (
+    <footer className="transport" aria-label="Playback">
+      <Btn tip="Back to the start (Shift+Space)" onClick={S.stop}>
+        <SkipBack />
+      </Btn>
+      <Btn tip={s.playing ? 'Pause (Space)' : 'Play (Space)'} className="play" onClick={() => void S.togglePlay()}>
+        {s.loading !== undefined ? <LoaderCircle className="spin" /> : s.playing ? <Pause /> : <Play />}
+      </Btn>
+      <Progress />
+      <label className="speed" title="Playback speed">
+        <input type="range" min={0.25} max={1.5} step={0.05} value={s.speed} aria-label="Playback speed" onChange={(e) => S.practice({ speed: Number(e.target.value) })} onDoubleClick={() => S.practice({ speed: 1 })} />
+        <output>{Math.round(s.speed * 100)}%</output>
+      </label>
+      <Btn tip="Loop the selected bars (P)" on={!!s.loop} className="labelled" onClick={toggleLoop}>
+        <Repeat />
+        {s.loop && <span className="wide-only">{s.loop[0] === s.loop[1] ? `Bar ${s.loop[0] + 1}` : `${s.loop[0] + 1}–${s.loop[1] + 1}`}</span>}
+      </Btn>
+      <Btn tip="Metronome (M)" on={s.metronome} onClick={() => S.practice({ metronome: !s.metronome })}>
+        <Timer />
+      </Btn>
+      <Btn tip={s.flow ? 'Show paper pages' : 'Fit the lines to the window'} on={s.flow} onClick={() => S.setFlow(!s.flow)}>
+        <WrapText />
+      </Btn>
+      <span className="zoom">
+        <Btn tip="Smaller (Ctrl −)" onClick={() => S.setZoom(s.zoom / 1.15)}>
+          <Minus />
+        </Btn>
+        <button type="button" className="btn labelled roomy" title="Original size" onClick={() => S.setZoom(1)}>
+          {Math.round(s.zoom * 100)}%
+        </button>
+        <Btn tip="Larger (Ctrl +)" onClick={() => S.setZoom(s.zoom * 1.15)}>
+          <Plus />
+        </Btn>
+      </span>
+    </footer>
+  )
+}
+function Progress() {
+  const score = useStore((s) => s.score)
+  const loading = useStore((s) => s.loading)
+  const bar = useRef<HTMLInputElement>(null)
+  const text = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    player.setScore(score)
+    let raf = 0
+    let last = -1
+    const tick = () => {
+      raf = requestAnimationFrame(tick)
+      const tl = player.timeline
+      const p = player.position()
+      if (!tl || !bar.current || !text.current || Math.abs(p - last) < 0.03) return
+      last = p
+      bar.current.max = String(tl.duration)
+      bar.current.value = String(p)
+      const sl = tl.slots.find((q) => p < q.t + q.dur - 1e-6) ?? tl.slots.at(-1)
+      text.current.textContent = `Bar ${(sl?.m ?? 0) + 1} · ${clock(p)} / ${clock(tl.duration)}`
+    }
+    tick()
+    return () => cancelAnimationFrame(raf)
+  }, [score])
+  return (
+    <div className="progress">
+      <input ref={bar} type="range" min={0} step={0.01} defaultValue={0} aria-label="Position" onChange={(e) => player.seek(Number(e.target.value))} />
+      <span ref={text} hidden={loading !== undefined} />
+      {loading !== undefined && <span>Loading instruments {Math.round(loading * 100)}%</span>}
+    </div>
+  )
+}

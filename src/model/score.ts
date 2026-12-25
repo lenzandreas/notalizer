@@ -61,12 +61,13 @@ export const DEFAULT_SETTINGS: ScoreSettings = {
   diagrams: 'top',
   capo: 0,
   tuning: 'guitar',
-  staffSize: 95,
+  staffSize: 110,
   measureNumbers: true,
   chordPlayback: 'strum',
   chordProgram: 25,
   swing: 0.5,
   paper: 'a4',
+  barsPerLine: 0,
 }
 
 export const fullRest = (): Ev => ({ id: uid(), dur: { base: 1, dots: 0 }, notes: [], full: true })

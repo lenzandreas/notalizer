@@ -29,6 +29,8 @@ export interface MeiOptions {
   diagrams?: boolean
   /** Empty text lines reserved below the header, for the chord overview. */
   topSpace?: number
+  /** Line and page breaks by measure, replacing those of the score */
+  breaks?: Map<number, 'system' | 'page'>
 }
 export const staffId = (m: number, part: number, staff: number) => `st-${m}-${part}-${staff}`
 
@@ -62,7 +64,8 @@ function measure(s: Score, m: number, parts: number[], staffNo: Map<string, numb
   const unitTicks = (PPQ * 4) / meter.unit
   const stamp = (tick: number) => +(tick / unitTicks + 1).toFixed(4)
   let pre = ''
-  if (m > 0 && info.break) pre += info.break === 'page' ? '<pb/>' : '<sb/>'
+  const brk = o.breaks ? o.breaks.get(m) : info.break
+  if (m > 0 && brk) pre += brk === 'page' ? '<pb/>' : '<sb/>'
   if (m > 0 && (info.key || info.meter)) {
     const meterAttr = info.meter ? ` meter.count="${meter.beats}" meter.unit="${meter.unit}"` : ''
     const keyDefs = info.key
@@ -91,7 +94,7 @@ function measure(s: Score, m: number, parts: number[], staffNo: Map<string, numb
     const no = staffNo.get(`${pi}.0`)!
     for (const c of p.measures[m].chords) {
       const label = chordLabel(capoChord(c, order === 0 || !p.transpose.chrom ? s.settings.capo : 0))
-      ctl.push(`<harm xml:id="${c.id}" staff="${no}" tstamp="${stamp(c.tick)}" place="above">${esc(label)}</harm>`)
+      ctl.push(`<harm xml:id="${c.id}" staff="${no}" tstamp="${stamp(c.tick)}" place="above"><rend fontsize="118%">${esc(label)}</rend></harm>`)
       if (o.diagrams) ctl.push(`<dir type="fret" xml:id="fd-${c.id}" staff="${no}" tstamp="${stamp(c.tick)}" place="above">${Array(DIAGRAM_LINES).fill('\u00a0').join('<lb/>')}</dir>`)
     }
     for (const sp of p.spans) {
