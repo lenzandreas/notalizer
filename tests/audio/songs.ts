@@ -68,5 +68,6 @@ export const SONGS: Record<string, () => Score> = {
   'pop-band': () => arrange(pop(), 'band', 52),
   'joy-band': () => arrange(joy(), 'band', 40),
   'grace-band': () => arrange(amazingGrace(), 'band', 64),
+  'grace-voice': () => arrange(amazingGrace(), 'duo'),
 }
 export const bpmOf = (s: Score) => tempoAt(s, 0)

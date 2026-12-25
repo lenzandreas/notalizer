@@ -51,7 +51,7 @@ export function analyse(a: Activations, flux: { all: Float32Array; low: Float32A
 
 export function toRaw(an: Analysis, o: TranscribeOptions = {}): RawScore {
   const raw = an.notes.map((n) => beatAt(an.beats.times, n.t))
-  const pos = metricGrid(raw)
+  const pos = metricGrid(raw, an.notes.map((n, i) => raw[i] - beatAt(an.beats.times, n.t - n.soft)))
   const first = Math.min(...pos, ...an.chords.map((c) => c.from))
   if (!an.notes.length) throw new Error('No melody was found in this recording.')
   const origin = an.bar.phase + Math.floor((first - an.bar.phase) / an.bar.beats) * an.bar.beats
@@ -83,7 +83,7 @@ export function transcribeHum(a: Activations, flux: { all: Float32Array }, o: Hu
   const path = melodyPath(a, { range: [36, 96] })
   const notes = melodyNotes(path, a, onsetEnvelope(a, flux.all)).filter((n) => n.t > o.start - 0.3)
   const beat = (t: number) => ((t - o.start) * o.bpm) / 60
-  const pos = metricGrid(notes.map((n) => beat(n.t)))
+  const pos = metricGrid(notes.map((n) => beat(n.t)), notes.map((n) => (n.soft * o.bpm) / 60))
   return notes.map((n, i) => ({ start: Math.max(0, pos[i]) * PPQ, len: Math.max(PPQ / 4, (beat(n.end) - pos[i]) * PPQ), midi: n.midi }))
 }
 
@@ -95,15 +95,18 @@ export function transcribe(a: Activations, flux: { all: Float32Array; low: Float
 
 /**
  * Places note starts (in beats) on the metric grid. Detected attacks come late rather than early, and strong
- * positions are likelier than weak ones, so a plain rounding would produce needless syncopation.
+ * positions are likelier than weak ones, so a plain rounding would produce needless syncopation. `soft` tells by how
+ * much each start may lie earlier.
  */
-export function metricGrid(raw: number[]): number[] {
+export function metricGrid(raw: number[], soft: number[] = []): number[] {
   const frac = (x: number) => x - Math.floor(x)
   // typical lateness: the shift that lines up best with eighth notes
   let bias = 0
   let best = Infinity
+  const sharp = raw.filter((_, i) => !soft[i])
+  const sure = sharp.length > raw.length * 0.3 ? sharp : raw
   for (let b = -0.08; b <= 0.24; b += 0.02) {
-    const e = raw.reduce((s, p) => s + Math.min(0.12, Math.abs((p - b) * 2 - Math.round((p - b) * 2)) / 2), 0) / raw.length + Math.abs(b) * 0.12
+    const e = sure.reduce((s, p) => s + Math.min(0.12, Math.abs((p - b) * 2 - Math.round((p - b) * 2)) / 2), 0) / sure.length + Math.abs(b) * 0.12
     if (e < best) {
       best = e
       bias = b
@@ -122,7 +125,8 @@ export function metricGrid(raw: number[]): number[] {
       cands.forEach((c, k) => {
         const g = base + c
         if (g <= prev + 0.12) return
-        const d = x - g
+        const late = x - g
+        const d = late > 0 ? Math.max(0, late - (soft[i] ?? 0)) : late
         const trip = k === 2 || k === 4
         const v = (d / (d > 0 ? 0.13 : 0.09)) ** 2 + weight[k] - (trip && neighbourTriplet ? 0.75 : 0)
         if (v < cost) {

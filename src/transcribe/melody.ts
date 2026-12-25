@@ -7,9 +7,13 @@ export interface MelodyNote {
   end: number
   midi: number
   vel: number
+  /** Seconds by which the note may have begun earlier, because its sound swells slowly */
+  soft: number
 }
 /** Tuned on the arranged songs in tests/audio. */
 export const TUNING = { above: 0.3, slope: 0.006, rest: 0.55, change: 1.4, leap: 0.13, onoff: 2.4, ghost: 2.5, ghostCut: 0.85, split: 1.05 }
+
+export const SOFT = { level: 0.85, more: 0.06 }
 
 export interface MelodyOptions {
   /** Lowest and highest MIDI pitch considered */
@@ -131,7 +135,7 @@ export function melodyNotes(path: Int16Array, a: Activations, env: Float32Array)
       for (let i = 0; i + 1 < cuts.length; i++) {
         let v = 0
         for (let k = cuts[i]; k < cuts[i + 1]; k++) v += a.notes[k * 88 + m - 21]
-        out.push({ t: cuts[i] * a.dt, end: cuts[i + 1] * a.dt, midi: m, vel: v / (cuts[i + 1] - cuts[i]) })
+        out.push({ t: cuts[i] * a.dt, end: cuts[i + 1] * a.dt, midi: m, vel: v / (cuts[i + 1] - cuts[i]), soft: 0 })
       }
     }
     t = e
@@ -150,7 +154,14 @@ export function melodyNotes(path: Int16Array, a: Activations, env: Float32Array)
         at = k
       }
     }
-    if (at >= k0) return
+    if (at >= k0) {
+      let top = 0
+      for (let k = k0; k < Math.min(k0 + 0.25 / a.dt, n.end / a.dt); k++) top = Math.max(top, lev(k, n.midi))
+      let k = k0
+      while (k > k0 - 0.2 / a.dt && lev(k, n.midi) > top * 0.2 && Math.min(lev(k - 1, n.midi), lev(k - 2, n.midi), lev(k - 3, n.midi)) < lev(k, n.midi)) k--
+      n.soft = lev(k0, n.midi) < top * SOFT.level ? (k0 - k) * a.dt + SOFT.more : 0
+      return
+    }
     const t = Math.max(at * a.dt, prev ? prev.t + 0.06 : 0)
     if (prev && prev.end > t) prev.end = t
     n.t = t
