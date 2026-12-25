@@ -1,0 +1,50 @@
+/** What the readers for vector PDFs and for scans hand to the reconstruction. Page units, y pointing down. */
+import type { Rings } from './shape'
+
+export interface Segment {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+  /** Thickness */
+  w: number
+}
+/** A filled outline that is not a plain line. */
+export interface Blob {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+  /** Coverage grid, computed on demand */
+  grid: () => Float32Array
+  rings?: Rings
+  /** Outline contains curves */
+  curved: boolean
+  /** Height of the glyph's origin, when it comes from a font */
+  base?: number
+}
+export interface Word {
+  text: string
+  x0: number
+  x1: number
+  /** Baseline */
+  y: number
+  size: number
+  bold: boolean
+  italic: boolean
+  /** Pieces it was drawn in */
+  runs?: { text: string; x0: number; x1: number }[]
+}
+export interface PageArt {
+  width: number
+  height: number
+  /** Horizontal and vertical lines */
+  h: Segment[]
+  v: Segment[]
+  /** Slanted or thick lines: beams, hairpins */
+  slants: Segment[]
+  blobs: Blob[]
+  words: Word[]
+  /** From a scan, so tolerances must be wider */
+  raster?: boolean
+}

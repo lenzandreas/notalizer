@@ -74,7 +74,7 @@ export const writtenFifths = (fifths: number, t: { chrom: number; dia: number })
 /** Diatonic position (diaOf) of the middle staff line. */
 export const CLEF_MID: Record<ClefName, number> = {
   G: 4 * 7 + 6, // B4
-  G8vb: 4 * 7 + 6, // written pitch; sounding octave comes from the part transposition
+  G8vb: 3 * 7 + 6, // B3: this clef states the sounding octave itself
   F: 3 * 7 + 1, // D3
   C: 4 * 7, // C4
   T: 3 * 7 + 5, // A3
