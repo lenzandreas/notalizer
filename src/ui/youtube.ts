@@ -42,7 +42,6 @@ export class Video {
     } catch {
       return
     }
-    clearInterval(this.hello)
     if (d.event === 'onError') this.info.error = Number(d.info)
     if (d.event === 'onStateChange') this.info.state = Number(d.info)
     if ((d.event === 'infoDelivery' || d.event === 'initialDelivery') && d.info) {
@@ -52,6 +51,7 @@ export class Video {
       if (i.playerState !== undefined) this.info.state = i.playerState
       if (i.videoData?.title) this.info.title = i.videoData.title
     }
+    if (this.info.title || this.info.error) clearInterval(this.hello)
     this.onInfo()
   }
   command(func: 'playVideo' | 'pauseVideo' | 'seekTo' | 'setPlaybackRate' | 'unMute' | 'setVolume', args: unknown[] = []) {

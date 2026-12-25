@@ -27,7 +27,14 @@ export function SongDialog() {
   const listener = useRef<Listener>(undefined)
   const run = useRef(0)
   const video = videoId(link)
-  useEffect(() => () => (run.current++, listener.current?.close()), [])
+  useEffect(
+    () => () => {
+      run.current++
+      listener.current?.close()
+      listener.current = undefined
+    },
+    [],
+  )
 
   const analyse = async (rec: Recording | undefined, o: TranscribeOptions, title: string) => {
     const mine = ++run.current
@@ -68,10 +75,7 @@ export function SongDialog() {
   }
   const given = useRef(S.get().songFile)
   useEffect(() => {
-    const f = given.current
-    given.current = undefined
-    if (f) void file(f)
-    // the file is handed over once
+    if (given.current) void file(given.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const change = (o: Partial<TranscribeOptions>) => {

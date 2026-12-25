@@ -30,7 +30,7 @@ export function Transport() {
       <Btn tip="Metronome (M)" on={s.metronome} onClick={() => S.practice({ metronome: !s.metronome })}>
         <Timer />
       </Btn>
-      <Btn tip={s.flow ? 'Show paper pages' : 'Fit the lines to the window'} on={s.flow} onClick={() => S.setFlow(!s.flow)}>
+      <Btn tip={s.flow ? 'Show paper pages' : 'Fit the lines to the window'} on={s.flow} className="roomy" onClick={() => S.setFlow(!s.flow)}>
         <WrapText />
       </Btn>
       <span className="zoom">
