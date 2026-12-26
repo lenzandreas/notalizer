@@ -83,13 +83,12 @@ function sweep(groups: Written[], len: number): Voiced | undefined {
   return { voices: voices.map((v) => lay(v.list, Math.max(len, 1), true)), ok: fits, used: Math.min(end, len), want: end }
 }
 /** `want` is the length that the values add up to; `ref` are notes of other staves whose positions are known. */
-export function makeMeasureVoice(groups: Written[], len: number, ref: Written[] = [], sure = false): Voiced {
+export function makeMeasureVoice(groups: Written[], len: number, ref: Written[] = []): Voiced {
   const first = simpleVoices(groups, len, ref)
   if (first.ok || groups.filter((g) => g.heads.length).length < 2) return first
   const at = groups.map((g) => g.at)
   const second = sweep(groups, len)
-  // a drawing may also tell that the bar has another length
-  if (second && (second.ok || (sure && second.want > len))) return second
+  if (second?.ok) return second
   groups.forEach((g, i) => (g.at = at[i]))
   return first
 }
@@ -170,12 +169,12 @@ export function likelyMeter(bars: Written[][]): Meter | undefined {
   const best = fits.reduce((a, b) => (b.n > a.n ? b : a))
   if (played.length < 4 || best.n < played.length * 0.25 || best.n < fits[0].n * 1.3) return
   if (best.meter.beats !== 3 || best.meter.unit !== 4) return best.meter
-  // three quarters or twice three eighths: where notes begin tells
+  // three quarters or twice three eighths: where notes and beams begin tells
   let halves = 0
   for (const g of played) {
     const copy = g.map((q) => ({ ...q }))
     if (!makeMeasureVoice(copy, 3 * PPQ).ok) continue
-    const on = (x: number) => copy.some((q) => q.at === x * PPQ)
+    const on = (x: number) => copy.some((q, i) => q.at === x * PPQ && (!q.beam || copy[i - 1]?.beam !== q.beam))
     halves += +on(1.5) - (+on(1) + +on(2)) / 2
   }
   return halves > 0 ? { beats: 6, unit: 8 } : best.meter

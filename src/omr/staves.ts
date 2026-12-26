@@ -31,7 +31,7 @@ export function findStaves(art: PageArt): Staff[] {
   const segs = art.h.filter((s) => s.x1 - s.x0 > 8).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)
   const rows: { y: number; list: Segment[] }[] = []
   for (const s of segs) {
-    const r = rows.findLast((q) => near(q.y, s.y0, art.raster ? 1.2 : 0.35))
+    const r = rows.findLast((q) => near(q.y, s.y0, 0.35))
     if (r) r.list.push(s)
     else rows.push({ y: s.y0, list: [s] })
   }
@@ -53,7 +53,7 @@ export function findStaves(art: PageArt): Staff[] {
     for (const b of same) {
       const gap = b.y - a.y
       if (gap < 2 || gap > 25) continue
-      const five = [a, ...[1, 2, 3, 4].map((k) => same.find((l) => near(l.y, a.y + k * gap, Math.max(0.25, gap * (art.raster ? 0.08 + 0.05 * k : 0.12)))))]
+      const five = [a, ...[1, 2, 3, 4].map((k) => same.find((l) => near(l.y, a.y + k * gap, Math.max(0.25, gap * (0.08 + 0.05 * k)))))]
       if (five.some((l) => !l)) continue
       five.forEach((l) => used.add(l!))
       const y = five.map((l) => l!.y)
@@ -84,7 +84,7 @@ export function findBars(art: PageArt, sys: System, heads: { x0: number; x1: num
   const s0 = sys.staves[0].s
   const cover = (st: Staff) =>
     art.v.filter((v) => {
-      const t = st.s * (art.raster ? 0.45 : 0.3)
+      const t = st.s * 0.45
       if (v.x0 < st.x0 - t || v.x0 > st.x1 + st.s * 0.6 || v.y0 > st.lines[0] + t || v.y1 < st.lines[4] - t) return false
       // a stem has a notehead next to it and usually sticks out on one side only
       const own = near(v.y0, st.lines[0], t) && near(v.y1, st.lines[4], t)
