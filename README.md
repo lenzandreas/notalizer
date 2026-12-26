@@ -16,9 +16,9 @@ MusicXML is the native format. Exported PDFs carry the MusicXML inside, so they 
 
 ## Limits
 
-- Transcription of recordings is a draft. In ten real pop songs that were not used for tuning, about 64 % of the melody notes were right with the voice separated and 35 % without; `tests/audio/real.ts` measures this. Separating the voice needs about 2 GB of memory and one to three times the length of the song, so it is off by default on phones. Of the bass about 77 % is right, and about 84 % of the notes of the lead instrument are really played then; the second voice is rough. Choirs are much weaker. Lyrics are not transcribed.
+- Transcription of recordings is a draft. In ten real pop songs that were not used for tuning, about 64 % of the melody notes were right with the voice separated and 35 % without; `tests/audio/real.ts` measures this. Separating the voice needs about 2 GB of memory and one to three times the length of the song, so it is off by default on phones. Leaving octaves aside, about 77 % of the bass is right, and about 84 % of the notes of the lead instrument are really played then by some instrument; the second voice is rough. Choirs are much weaker. Lyrics are not transcribed.
 - Recording a YouTube video takes as long as the video. Recording it directly needs Chrome or Edge on a computer. Videos whose owners forbid embedding cannot be used. Transcribe only what you are allowed to.
-- PDFs made by notation software are read from their drawing. In 110 PDFs of MuseScore users with one or two staves, 98 % of the notes were right. Large ensembles and staves with one line are weaker. Scans are read by image recognition and need about 300 dpi: check them against the original. Handwriting is not supported.
+- PDFs made by notation software are read from their drawing. In 194 PDFs of MuseScore users with one or two staves, 97 % of the notes were right. Large ensembles and staves with one line are weaker. Scans are read by image recognition and need about 300 dpi: check them against the original. Handwriting is not supported.
 - The browser may clear its storage. Export scores you want to keep.
 
 ## Development
