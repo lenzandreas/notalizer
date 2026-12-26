@@ -308,7 +308,7 @@ export function reconstruct(pages: Page[]): Recognised {
     // chord names are claimed first, so that they are not mistaken for lyrics of the line above
     const chordRows = systems.map((sys, si) => {
       const rows = findChords(page, sys, si ? systems[si - 1].staves[systems[si - 1].staves.length - 1].lines[4] : -Infinity)
-      if (rows.length || art.raster) return rows
+      if (rows.length) return rows
       // some scores print them lower down
       const ends = [...sys.staves.slice(1).map((st) => st.lines[0]), Math.min(sys.staves[sys.staves.length - 1].lines[4] + sys.staves[0].s * 14, (systems[si + 1]?.staves[0].lines[0] ?? Infinity) - sys.staves[0].s * 6)]
       for (const [k, st] of sys.staves.entries()) {
@@ -397,7 +397,7 @@ export function reconstruct(pages: Page[]): Recognised {
         const signs = atStart ? Math.max(x0, ...data.flatMap((d) => d.syms.filter((q) => CLEFS[q.cls] || /^(sharp|flat|natural|common|cut|d\d)$/.test(q.cls)).map((q) => q.x1))) : x0
         const narrow = x1 - signs < st0.s * (atStart ? 4 : 5)
         // only a chord symbol, the rests were left out
-        const named = !art.raster && chordRows[si].some((w) => w.x0 > x0 - st0.s && w.x0 < x1 - st0.s)
+        const named = chordRows[si].some((w) => w.x0 > x0 - st0.s && w.x0 < x1 - st0.s)
         if (empty && !named && (narrow || edge === edges[edges.length - 1])) {
           if (edge.startRepeat) pendingRepeat = true
           passOn()
@@ -438,7 +438,7 @@ export function reconstruct(pages: Page[]): Recognised {
         const evs = bars.slice(first).flatMap((b) => b.groups[k])
         linkCurves(mine[k].curves, evs, st, k, ties, slurs)
         const text = art.words.filter((w) => w.y > st.lines[4] + st.s * 0.8 && w.size > 0 && w.y < (k + 1 < n ? sys.staves[k + 1].lines[0] - st.s * 0.5 : Math.min(st.lines[4] + st.s * 22, below - st.s * 1.5)) && w.x1 > st.x0 && w.x0 < st.x1)
-        carry[k] = readLyrics(text, dashes(page, st, text), evs, st, lyricsOf, carry[k] ?? [], art.raster)
+        carry[k] = readLyrics(text, dashes(page, st, text), evs, st, lyricsOf, carry[k] ?? [])
       })
       for (const w of chordRows[si]) placeChord(w, bars.slice(first), st0.s)
       sysNo++
@@ -841,29 +841,28 @@ function dashes(page: Page, st: Staff, words: Word[]): Word[] {
   return [...page.art.h.filter((h) => h.x1 - h.x0 > s * 0.2 && h.y0 > st.lines[4]).flatMap((h) => at(h.x0, h.x1, h.y0)), ...[...page.syms, ...page.other, ...(page.art.marks ?? [])].filter((b) => b.y0 > st.lines[4] && b.y1 - b.y0 < s * 0.4 && b.x1 - b.x0 > (b.y1 - b.y0) * 1.8).flatMap((b) => at(b.x0, b.x1, (b.y0 + b.y1) / 2))]
 }
 /** Syllables below a staff; each belongs to the note above it. */
-function readLyrics(words: Word[], dash: Word[], evs: Group[], st: Staff, out: Map<Group, ({ text: string; syl: SylType } | null)[]>, open: boolean[], raster = false): boolean[] {
+function readLyrics(words: Word[], dash: Word[], evs: Group[], st: Staff, out: Map<Group, ({ text: string; syl: SylType } | null)[]>, open: boolean[]): boolean[] {
   const notes = evs.filter((g) => g.heads.length)
   if (!notes.length) return open
   const rows: Word[][] = []
-  for (const w of words.filter((q) => q.size > 0 && !(q.italic && raster)).sort((a, b) => a.y - b.y || a.x0 - b.x0)) {
+  for (const w of words.filter((q) => q.size > 0).sort((a, b) => a.y - b.y || a.x0 - b.x0)) {
     const r = rows.find((q) => near(q[0].y, w.y, w.size * 0.25))
     if (r) r.push(w)
     else rows.push([w])
   }
   // texts of two voices printed on top of each other are two lines
-  if (!raster)
-    for (const r of [...rows]) {
-      r.sort((a, b) => a.x0 - b.x0)
-      const under: Word[] = []
-      let p: Word | undefined
-      for (const w of [...r]) {
-        if (p && p.x1 - w.x0 > Math.min(p.x1 - p.x0, w.x1 - w.x0) * 0.3 && /\p{L}/u.test(w.text) && /\p{L}/u.test(p.text)) {
-          under.push(w)
-          r.splice(r.indexOf(w), 1)
-        } else p = w
-      }
-      if (under.length) rows.push(under)
+  for (const r of [...rows]) {
+    r.sort((a, b) => a.x0 - b.x0)
+    const under: Word[] = []
+    let p: Word | undefined
+    for (const w of [...r]) {
+      if (p && p.x1 - w.x0 > Math.min(p.x1 - p.x0, w.x1 - w.x0) * 0.3 && /\p{L}/u.test(w.text) && /\p{L}/u.test(p.text)) {
+        under.push(w)
+        r.splice(r.indexOf(w), 1)
+      } else p = w
     }
+    if (under.length) rows.push(under)
+  }
   let verse = 0
   for (const r of rows) {
     r.sort((a, b) => a.x0 - b.x0)
@@ -873,21 +872,21 @@ function readLyrics(words: Word[], dash: Word[], evs: Group[], st: Staff, out: M
     if (real.some((w) => /^\d/.test(w.text)) && !real.some((w) => /\p{L}{2}/u.test(w.text))) continue
     // a lyric line follows the notes
     const fits = real.filter((w) => notes.some((g) => near(g.xc, (w.x0 + w.x1) / 2, st.s * 2.2) || near(g.x, w.x0, st.s * 1.5)))
-    if (fits.length < real.length * 0.6 || (real.length < (raster ? 2 : 4) && notes.length > 6 && !out.size) || (real.length < 2 && notes.length > 3 && !out.size)) continue
+    if (fits.length < real.length * 0.6 || (real.length < 4 && notes.length > 6 && !out.size) || (real.length < 2 && notes.length > 3 && !out.size)) continue
     // syllables are centred on their notes or begin with them; other text meets the notes by chance
     const exact = real.filter((w) => notes.some((g) => near(g.xc, (w.x0 + w.x1) / 2, st.s * 0.55) || near(g.x, w.x0, st.s * 0.45)))
-    if (!raster && real.length > 2 && exact.length < real.length * 0.45) continue
+    if (real.length > 2 && exact.length < real.length * 0.45) continue
     // every other verse may be in italics, but so are playing instructions
     if (r.filter((w) => w.italic).length > r.length / 2 && (real.length < 4 || exact.length < real.length * 0.7)) continue
     if (/public domain|copyright|©|all rights|https?:|www\./i.test(real.map((w) => w.text).join(' '))) continue
     // chord names below the staff
-    if (!raster && real.length > 2 && real.filter((w) => /^[A-H]/.test(w.text) && parseChord(w.text)).length > real.length * 0.7) continue
+    if (real.length > 2 && real.filter((w) => /^[A-H]/.test(w.text) && parseChord(w.text)).length > real.length * 0.7) continue
     let prev: { text: string; syl: SylType } | undefined
     for (const w of [...r]) {
       // syllables printed without a gap, one per note
       if (!w.runs || w.runs.length < 2 || /^[-–\d]/.test(w.text)) continue
       const own = w.runs.map((q) => notes.reduce((a, g) => (Math.abs(g.xc - (q.x0 + q.x1) / 2) < Math.abs(a.xc - (q.x0 + q.x1) / 2) ? g : a)))
-      if (own.some((g, i) => i && g.xc - own[i - 1].xc < st.s * (raster ? 1.8 : 1)) || (!raster && own.some((g, i) => Math.abs(g.xc - (w.runs![i].x0 + w.runs![i].x1) / 2) > st.s * 2))) continue
+      if (own.some((g, i) => i && g.xc - own[i - 1].xc < st.s) || own.some((g, i) => Math.abs(g.xc - (w.runs![i].x0 + w.runs![i].x1) / 2) > st.s * 2)) continue
       r.splice(r.indexOf(w), 1, ...w.runs.flatMap((q, i) => [{ ...w, ...q, runs: undefined }, ...(i + 1 < w.runs!.length && !/[^\p{L}\p{N}]$/u.test(q.text) && w.runs![i + 1].x0 - q.x1 < w.size * 0.09 ? [{ ...w, text: '-', x0: q.x1, x1: q.x1, runs: undefined }] : [])]))
     }
     r.push(...dash.filter((d) => near(d.y, r[0].y, r[0].size * 0.25)))

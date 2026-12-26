@@ -10,7 +10,6 @@ import type { PageArt } from './page'
 import { analysePage, reconstruct, type Recognised } from './reconstruct'
 import { Scanner } from './scanner'
 import { Matcher } from './shape'
-import { findStaves } from './staves'
 import { isMusicPdf, readVector } from './vector'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -77,8 +76,8 @@ export async function readImage(f: File, progress: Progress): Promise<Opened> {
   g.drawImage(img, 0, 0, c.width, c.height)
   const scanner = new Scanner()
   const r = await scanner.read(g.getImageData(0, 0, c.width, c.height), (x) => progress(x / 2, 'Reading the picture')).finally(() => scanner.close())
-  // five pixels from line to line are too few to tell the symbols apart
-  const coarse = !!r && (findStaves(r)[0]?.s ?? 99) / k < 8
+  // six pixels from line to line are needed to tell the symbols apart
+  const coarse = !!r && r.space! / k < 6
   return finish(r ? [r] : [], true, progress, coarse)
 }
 async function finish(arts: PageArt[], scanned: boolean, progress: Progress, coarse = false): Promise<Opened> {

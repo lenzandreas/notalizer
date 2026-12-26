@@ -59,7 +59,7 @@ export interface PageArt {
   /** Ties and slurs that are already known */
   curves?: Curve[]
   words: Word[]
-  /** From a scan, so tolerances must be wider */
+  /** From a scan, where a beam may look like a line and bars may be read wrongly */
   raster?: boolean
   /** Distance of the staff lines, if already known */
   space?: number
