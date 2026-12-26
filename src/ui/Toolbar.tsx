@@ -143,10 +143,24 @@ export function NoteBar() {
         <b>Am7</b>
         <span>Chord</span>
       </Btn>
-      <Btn tip="Lyrics (L)" className="labelled" onClick={() => S.startLyrics()}>
-        <TypeOutline />
-        <span>Lyrics</span>
-      </Btn>
+      <Menu
+        labelled
+        tip="Lyrics"
+        face={
+          <>
+            <TypeOutline />
+            <span>Lyrics</span>
+            <ChevronDown className="small" />
+          </>
+        }
+      >
+        <button type="button" onClick={() => S.set({ dialog: 'lyrics' })}>
+          Paste or type a text… <kbd>Shift L</kbd>
+        </button>
+        <button type="button" onClick={() => S.startLyrics()}>
+          Type note by note <kbd>L</kbd>
+        </button>
+      </Menu>
     </div>
   )
 }

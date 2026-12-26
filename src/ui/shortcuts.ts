@@ -38,6 +38,7 @@ export const HELP: [string, [string, string][]][] = [
   ['Chords, words, playback', [
     ['K', 'Chord symbol at the selection'],
     ['L', 'Lyrics from the selected note'],
+    ['Shift + L', 'Lyrics from a text'],
     ['Space', 'Play or pause'],
     ['Shift + Space', 'Play from the start'],
     ['P', 'Loop the selected bars'],
@@ -147,7 +148,7 @@ export function onKey(e: KeyboardEvent) {
     case 'k':
       return done(), S.startChord()
     case 'l':
-      return done(), S.startLyrics()
+      return done(), e.shiftKey ? S.set({ dialog: 'lyrics' }) : S.startLyrics()
     case 'm':
       return S.practice({ metronome: !s.metronome })
     case 'p':

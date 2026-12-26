@@ -1,11 +1,12 @@
-import { ArrowDownToLine, ArrowUpToLine, Copy, Guitar, Headphones, ListMusic, Plus, SlidersHorizontal, SquarePen, Trash2, Volume2, VolumeX, X, Gauge, Eye } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, Copy, Guitar, Headphones, ListMusic, Plus, SlidersHorizontal, SquarePen, Trash2, Volume2, VolumeX, X, Gauge, Eye } from 'lucide-react'
 import { player } from '../audio/player'
 import { capoChord, chordLabel, parseChord, QUALITIES, TUNINGS, voicingFor, voicings } from '../model/chords'
 import { beatTicks, meterTicks } from '../model/duration'
 import * as E from '../model/edit'
+import { shiftWords, versesOf } from '../model/lyrics'
 import { DRUMS, keyName, pitchLabel, transposition } from '../model/pitch'
 import { barName, clefAt, findChord, INSTRUMENTS, keyAt, meterAt, tempoAt } from '../model/score'
-import type { ChordSym, ClefName, Jump, MeasureInfo, ScoreSettings, Step } from '../model/types'
+import type { ChordSym, ClefName, Jump, Loc, MeasureInfo, ScoreSettings, Step } from '../model/types'
 import { fretDiagram } from '../render/fretdiagram'
 import { Btn, Field, Num, Seg, Switch } from './bits'
 import * as S from './store'
@@ -111,6 +112,36 @@ export function MeterSelect({ value, set, none }: { value?: string; set: (m?: { 
   )
 }
 
+/** The syllables of the selected note, to move them and those after them */
+function Words({ id, pos }: { id: string; pos: Loc }) {
+  const score = useStore((s) => s.score)
+  const ev = S.findEvent(score, id)?.ev
+  const verses = versesOf(score, pos)
+  if (!ev || !verses) return null
+  const move = (verse: number, dir: 1 | -1) => {
+    let ok = false
+    S.edit((d) => void (ok = shiftWords(d, pos, id, verse, dir)))
+    if (!ok) S.toast(dir > 0 ? (ev.lyrics?.[verse] ? 'There is no free note after these words.' : 'This note has no word of its own.') : 'The note before already has a word.')
+  }
+  return (
+    <div className="words" role="group" aria-label="Move the words">
+      <span>Words from here on</span>
+      {Array.from({ length: verses }, (_, v) => (
+        <div className="line" key={v}>
+          <button type="button" className="word" onClick={() => S.startLyrics(v)} title="Change this syllable">
+            {verses > 1 && <small>{v + 1}.</small>} {ev.lyrics?.[v]?.text || '–'}
+          </button>
+          <Btn tip="One note earlier" onClick={() => move(v, -1)}>
+            <ArrowLeft />
+          </Btn>
+          <Btn tip="One note later" onClick={() => move(v, 1)}>
+            <ArrowRight />
+          </Btn>
+        </div>
+      ))}
+    </div>
+  )
+}
 function EditPanel() {
   const s = useStore((x) => x)
   const { score } = s
@@ -152,6 +183,7 @@ function EditPanel() {
           <Field label="Text above">
             <input value={f.ev.text ?? ''} placeholder="rit., dolce, …" onChange={(e) => S.edit((d) => void (S.findEvent(d, f.ev.id)!.ev.text = e.target.value || undefined), { key: 'text' })} />
           </Field>
+          {f.ev.notes.length > 0 && <Words id={f.ev.id} pos={f.pos} />}
         </section>
       )}
       <section>
@@ -341,7 +373,7 @@ function ScorePanel() {
           Transpose, shift, change note values…
         </Btn>
         <Btn className="labelled fill" onClick={() => S.set({ dialog: 'lyrics' })}>
-          Paste lyrics…
+          Lyrics from a text…
         </Btn>
       </section>
     </>

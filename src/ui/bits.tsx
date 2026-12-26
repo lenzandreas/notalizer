@@ -56,7 +56,7 @@ export function Seg<T extends string | number>({ value, set, items, label }: { v
   )
 }
 /** Button with a small menu of further buttons. */
-export function Menu({ tip, face, children, disabled }: { tip: string; face: ReactNode; children: ReactNode; disabled?: boolean }) {
+export function Menu({ tip, face, children, disabled, labelled }: { tip: string; face: ReactNode; children: ReactNode; disabled?: boolean; labelled?: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number }>()
   const ref = useRef<HTMLDivElement>(null)
   const btn = useRef<HTMLButtonElement>(null)
@@ -84,7 +84,7 @@ export function Menu({ tip, face, children, disabled }: { tip: string; face: Rea
       <button
         ref={btn}
         type="button"
-        className="btn"
+        className={labelled ? 'btn labelled' : 'btn'}
         title={tip}
         aria-label={tip}
         aria-expanded={!!at}

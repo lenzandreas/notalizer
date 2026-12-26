@@ -269,40 +269,6 @@ export function HelpDialog() {
   )
 }
 
-export function LyricsDialog() {
-  const [text, setText] = useState('')
-  const [verse, setVerse] = useState(0)
-  const start = S.selEvent()
-  const apply = () => {
-    let left = 0
-    S.edit((d) => {
-      const ev = start?.ev.id ?? d.parts[0].measures.flatMap((m) => m.staves[0][0]).find((e) => e.notes.length)?.id
-      if (ev) left = E.pasteLyrics(d, ev, verse, text)
-    })
-    close()
-    if (left) S.toast(`${left} syllables did not fit on the remaining notes.`)
-  }
-  return (
-    <Modal
-      title="Paste lyrics"
-      close={close}
-      foot={
-        <Btn className="primary" disabled={!text.trim()} onClick={apply}>
-          Place under the notes
-        </Btn>
-      }
-    >
-      <Field label={start ? 'Words, from the selected note on' : 'Words, from the first note on'}>
-        <textarea autoFocus rows={8} value={text} placeholder={'A-ma-zing _ _ grace, how sweet the sound'} onChange={(e) => setText(e.target.value)} />
-      </Field>
-      <p className="tip">Split words with hyphens. An underscore holds the syllable for one more note.</p>
-      <Field label="Verse" row>
-        <Num label="Verse" min={1} max={8} value={verse + 1} set={(v) => setVerse(v - 1)} />
-      </Field>
-    </Modal>
-  )
-}
-
 export function TransposeDialog() {
   const s = useStore((x) => x)
   const key = keyAt(s.score, 0)

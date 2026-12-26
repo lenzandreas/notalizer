@@ -410,32 +410,6 @@ export function setLyric(s: Score, evId: string, verse: number, syl: Syllable | 
   if (ly.length) e.lyrics = ly
   else delete e.lyrics
 }
-/** Distributes a text ("Hel-lo world _ yes") over the notes from an event on; `_` holds a syllable. */
-export function pasteLyrics(s: Score, evId: string, verse: number, text: string): number {
-  const f = findEvent(s, evId)
-  if (!f) return 0
-  const syls: (Syllable | null)[] = []
-  for (const w of text.split(/\s+/).filter(Boolean)) {
-    if (/^_+$/.test(w)) {
-      for (const _ of w) syls.push(null)
-      continue
-    }
-    const parts = w.split('-').filter(Boolean)
-    parts.forEach((t, i) => syls.push({ text: t, syl: parts.length === 1 ? 'single' : i === 0 ? 'begin' : i === parts.length - 1 ? 'end' : 'middle' }))
-  }
-  let k = 0
-  let started = false
-  let tied: number[] = []
-  for (const { ev } of iterVoice(s, f.pos, f.pos.m)) {
-    if (ev.id === f.ev.id) started = true
-    const cont = ev.notes.length > 0 && ev.notes.every((n) => tied.includes(midiOf(n)))
-    tied = ev.notes.filter((n) => n.tie).map(midiOf)
-    if (!started || !ev.notes.length || cont) continue
-    if (k >= syls.length) break
-    setLyric(s, ev.id, verse, syls[k++])
-  }
-  return syls.length - k
-}
 export function putChord(s: Score, part: number, m: number, tick: number, c: Omit<ChordSym, 'id' | 'tick'> | null): string | undefined {
   const pm = s.parts[part].measures[m]
   const old = pm.chords.find((x) => x.tick === tick)
