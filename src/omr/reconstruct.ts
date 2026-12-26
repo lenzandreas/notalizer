@@ -1,7 +1,7 @@
 /** Turns the drawing of a score back into music. */
 import { parseChord } from '../model/chords'
 import { durTicks } from '../model/duration'
-import { makeMeasureVoice, type Written } from './rhythm'
+import { likelyMeter, makeMeasureVoice, type Written } from './rhythm'
 import { CLEF_MID, diaOf, keyAlter, midiOf, pitchFromDia } from '../model/pitch'
 import { DEFAULT_SETTINGS, emptyMeasure, INSTRUMENTS, newPart, uid, validate, type Instrument } from '../model/score'
 import type { Artic, Base, ClefName, Dynamic, Ev, Jump, MeasureInfo, Meter, Note, Part, Score, SylType } from '../model/types'
@@ -449,7 +449,7 @@ export function reconstruct(pages: Page[]): Recognised {
       sysNo++
     })
   })
-  return assemble({ raster: pages.some((p) => p.art.raster), bars, count, braces, names, heading, ties, slurs, tempoAt, lyricsOf, meter0: bars.find((b) => b.meter)?.meter ?? meter })
+  return assemble({ raster: pages.some((p) => p.art.raster), bars, count, braces, names, heading, ties, slurs, tempoAt, lyricsOf, meter0: bars.find((b) => b.meter)?.meter ?? likelyMeter(bars.flatMap((b) => b.groups)) ?? meter })
 }
 
 /** Between two staves, the ledger lines tell where a note belongs. */

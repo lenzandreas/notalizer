@@ -35,19 +35,17 @@ export function levelPage(img: Pixels): Level | undefined {
   let bits = binarize(grey, img.width, img.height)
   let m = metrics(bits)
   if (!m) return
-  let lines = findLines(bits, m)
-  if (!lines.length) return
-  const tilt = median(lines.map((l) => (l.mid[l.x1 - 2] - l.mid[l.x0 + 2]) / (l.x1 - l.x0 - 4)))
-  if (Math.abs(tilt) > 0.0015) {
+  const tilt = tiltOf(cutStrips(bits, m), bits.h)
+  if (Math.abs(tilt) > 0.0006) {
     grey = shear(grey, bits.w, bits.h, tilt)
     bits = binarize(grey, bits.w, bits.h)
     m = metrics(bits) ?? m
-    lines = findLines(bits, m)
-    if (!lines.length) return
   }
+  const lines = findLines(bits, m, cutStrips(bits, m))
+  if (!lines.length) return
   grey = straighten(grey, bits.w, bits.h, lines)
   bits = binarize(grey, bits.w, bits.h)
-  return { w: bits.w, h: bits.h, grey, ...m, staves: lines.map((l) => ({ x0: l.x0, x1: l.x1, lines: exact(bits, l, m!.s) })) }
+  return { w: bits.w, h: bits.h, grey, ...m, staves: lines.map((l) => ({ x0: l.x0, x1: l.x1, lines: exact(bits, l, m.s) })) }
 }
 /** Line heights: the darkest rows near the expected places */
 function exact(b: Bits, l: Line5, s: number): number[] {
@@ -116,70 +114,162 @@ function metrics(b: Bits): Metrics | undefined {
   return { s: s.v, t: Math.max(1, peak(black, 1).v) }
 }
 
-/** Follows groups of five equidistant lines across the page. */
-function findLines(b: Bits, { s, t }: Metrics): Line5[] {
-  const max = t * 1.8 + 1.5
-  const step = Math.max(2, Math.round(s / 4))
-  const tracks: { pts: [number, number][]; y: number; x: number }[] = []
-  for (let x = 0; x < b.w; x += step) {
-    const ys: number[] = []
-    let y = 0
-    while (y < b.h) {
-      if (!b.d[y * b.w + x]) {
-        y++
-        continue
+/** The page cut into upright strips: how much of each row in a strip belongs to thin horizontal lines, 0..1 */
+interface Strips {
+  size: number
+  list: Float32Array[]
+}
+function cutStrips(b: Bits, { s, t }: Metrics): Strips {
+  const size = Math.max(8, Math.round(s * 3))
+  const list = Array.from({ length: Math.floor(b.w / size) }, () => new Float32Array(b.h))
+  list.forEach((row, k) => {
+    for (let x = k * size; x < (k + 1) * size; x++)
+      for (let y = 0; y < b.h; y++) {
+        if (!b.d[y * b.w + x]) continue
+        const a = y
+        while (y < b.h && b.d[y * b.w + x]) y++
+        // heads, beams and letters are thicker than lines
+        if (y - a <= t * 2 + 2) row[(a + y - 1) >> 1] += 1 / size
       }
-      const a = y
-      while (y < b.h && b.d[y * b.w + x]) y++
-      if (y - a <= max) ys.push((a + y - 1) / 2)
+  })
+  // ragged lines are spread over neighbouring rows
+  return { size, list: list.map((r) => r.map((v, y) => Math.min(1, v + (r[y - 1] ?? 0) + (r[y + 1] ?? 0)))) }
+}
+/** The slope at which the lines of all strips add up best */
+function tiltOf({ size, list }: Strips, h: number): number {
+  const sharpness = (k: number) => {
+    let all = 0
+    for (let y = 0; y < h; y += 1) {
+      let row = 0
+      for (let i = 0; i < list.length; i++) row += list[i][Math.round(y + k * (i - list.length / 2) * size)] ?? 0
+      all += row * row
     }
-    const hit = (v: number) => ys.some((q) => Math.abs(q - v) < 1.2 + s * 0.05)
-    for (let i = 0; i < ys.length; i++) {
-      const y0 = ys[i]
-      // five in a row, with nothing at the sixth place above or below
-      let n = 1
-      let last = y0
-      const list = [y0]
-      while (n < 6) {
-        const nx = ys.find((q) => Math.abs(q - last - s) < 1.2 + s * 0.08)
-        if (nx === undefined) break
-        list.push((last = nx))
-        n++
-      }
-      if (n !== 5 || hit(y0 - s)) continue
-      const mid = list.reduce((a, q) => a + q, 0) / 5
-      const tr = tracks.find((q) => Math.abs(q.y - mid) < 1.5 + (x - q.x) * 0.03 && x - q.x < s * 30)
-      if (tr) {
-        tr.pts.push([x, mid])
-        tr.y = mid
-        tr.x = x
-      } else tracks.push({ pts: [[x, mid]], y: mid, x })
-    }
+    return all
   }
+  const best = (from: number, to: number, step: number) => {
+    let top = { k: 0, v: 0 }
+    for (let k = from; k <= to; k += step) {
+      const v = sharpness(k)
+      if (v > top.v) top = { k, v }
+    }
+    return top.k
+  }
+  const rough = best(-0.05, 0.05, 0.002)
+  return best(rough - 0.002, rough + 0.002, 0.0004)
+}
+/**
+ * Finds staves by the comb of five lines at equal distances. Notes may hide the lines of a strip, so each staff is followed
+ * along the path that shows the comb best in all strips together.
+ */
+function findLines(b: Bits, m: Metrics, { size, list }: Strips): Line5[] {
+  const { s } = m
+  const teeth = [-2, -1, 0, 1, 2].map((k) => ({ at: k * s, play: 1 + Math.round(Math.abs(k) * s * 0.03) }))
+  const gaps = teeth.slice(1).map((q) => ({ ...q, at: q.at - s / 2 }))
+  const combs = list.map((r) =>
+    Float32Array.from({ length: b.h }, (_, y) => {
+      const mean = (places: typeof teeth) =>
+        places.reduce((a, { at, play }) => {
+          const c = Math.round(y + at)
+          let top = 0
+          for (let q = c - play; q <= c + play; q++) if (r[q] > top) top = r[q]
+          return a + Math.min(0.8, top)
+        }, 0) / places.length
+      const on = mean(teeth)
+      // grain and letters are as dark between the lines as on them
+      return on > 0.1 ? on - mean(gaps) : 0
+    }),
+  )
+  // a level page may still be bent by this much
+  const bend = Math.round(s * 0.9)
+  const total = new Float32Array(b.h)
+  for (const c of combs) for (let y = 0; y < b.h; y++) total[y] += Math.max(...c.subarray(Math.max(0, y - (bend >> 1)), y + (bend >> 1) + 1))
   const out: Line5[] = []
-  for (const tr of tracks.filter((q) => q.x - q.pts[0][0] > s * 8 && q.pts.length > ((q.x - q.pts[0][0]) / step) * 0.33).sort((a, c) => a.y - c.y)) {
-    const p = tr.pts.map((q, i) => [q[0], median(tr.pts.slice(Math.max(0, i - 4), i + 5).map((v) => v[1]))])
-    const mid = new Float32Array(b.w)
-    let k = 0
-    for (let x = 0; x < b.w; x++) {
-      while (k + 2 < p.length && p[k + 1][0] < x) k++
-      const [xa, ya] = p[k]
-      const [xb, yb] = p[Math.min(k + 1, p.length - 1)]
-      mid[x] = x <= xa ? ya : x >= xb ? yb : ya + ((yb - ya) * (x - xa)) / (xb - xa)
+  const rows = Array.from(total, (v, y) => ({ v, y })).filter((q) => q.v * size > s * 2.5 && q.y > 2 * s && q.y < b.h - 2 * s).sort((p, q) => q.v - p.v)
+  const taken: number[] = []
+  for (const { y } of rows) {
+    if (taken.some((q) => Math.abs(q - y) < s * 4.6)) continue
+    taken.push(y)
+    const path = follow(combs, y, bend, Math.max(1, Math.round(s * 0.1)))
+    const height = (x: number) => {
+      const p = Math.max(0, Math.min(path.length - 1, x / size - 0.5))
+      const i = Math.floor(p)
+      return path[i] + ((path[i + 1] ?? path[i]) - path[i]) * (p - i)
     }
-    // the ends: as far as the lines go on
-    const on = (x: number) => [-2, -1, 0, 1, 2].filter((i) => [-1, 0, 1].some((d) => b.d[Math.round(mid[x] + i * s + d) * b.w + x])).length >= 4
-    let x0 = p[0][0]
-    let x1 = p[p.length - 1][0]
-    while (x0 > 0 && on(x0 - 1)) x0--
-    while (x1 < b.w - 1 && on(x1 + 1)) x1++
-    const twin = out.find((o) => Math.abs(o.mid[Math.min(x1, Math.max(x0, o.x0))] - mid[Math.min(x1, Math.max(x0, o.x0))]) < s && Math.min(o.x1, x1) - Math.max(o.x0, x0) > -s * 4)
-    if (twin) {
-      twin.x0 = Math.min(twin.x0, x0)
-      twin.x1 = Math.max(twin.x1, x1)
-    } else out.push({ x0, x1, mid })
+    const shown = path.map((q, i) => combs[i][q])
+    // a staff ends where nothing of it shows for a while, for example before a coda
+    let from = -1
+    let last = -1
+    let blank = 0
+    const add = () => {
+      if (from < 0) return
+      const e = ends(b, s, height, from * size, (last + 1) * size)
+      if (e.x1 - e.x0 >= s * 10) out.push({ ...e, mid: Float32Array.from({ length: b.w }, (_, x) => height(x)) })
+    }
+    shown.forEach((v, i) => {
+      if (v < 0.06) blank++
+      if (v < 0.25) return
+      if (from >= 0 && blank > 3) {
+        add()
+        from = i
+      }
+      if (from < 0) from = i
+      last = i
+      blank = 0
+    })
+    add()
   }
-  return out
+  // found later means seen less clearly: what crosses a clearer staff is not one, nor are short examples in the middle of a line
+  const margin = median(out.map((l) => l.x0))
+  const widest = Math.max(...out.map((l) => l.x1 - l.x0))
+  const real = out.filter((l, i) => !(l.x1 - l.x0 < widest * 0.5 && l.x0 > margin + widest * 0.1 && !out.some((o) => o !== l && o.x1 < l.x0 && Math.abs(o.mid[o.x1] - l.mid[l.x0]) < s)) && !out.slice(0, i).some((o) => Math.min(o.x1, l.x1) > Math.max(o.x0, l.x0) && Math.abs(o.mid[(Math.max(o.x0, l.x0) + Math.min(o.x1, l.x1)) >> 1] - l.mid[(Math.max(o.x0, l.x0) + Math.min(o.x1, l.x1)) >> 1]) < s * 4.6))
+  return real.sort((p, q) => p.mid[p.x0] - q.mid[q.x0] || p.x0 - q.x0)
+}
+/** The best way through all strips that starts near a row and never jumps */
+function follow(combs: Float32Array[], y: number, bend: number, jump: number): number[] {
+  const n = 2 * bend + 1
+  let sum = new Float32Array(n)
+  const back: Int16Array[] = []
+  for (const c of combs) {
+    const next = new Float32Array(n)
+    const from = new Int16Array(n)
+    for (let i = 0; i < n; i++) {
+      let top = -Infinity
+      for (let k = Math.max(0, i - jump); k <= Math.min(n - 1, i + jump); k++) {
+        const v = sum[k] - Math.abs(k - i) * 0.02
+        if (v > top) [top, from[i]] = [v, k]
+      }
+      next[i] = top + (c[y - bend + i] ?? 0)
+    }
+    sum = next
+    back.push(from)
+  }
+  let i = sum.indexOf(Math.max(...sum))
+  const path: number[] = []
+  for (let k = combs.length - 1; k >= 0; k--) {
+    path[k] = Math.max(0, y - bend + i)
+    i = back[k][i]
+  }
+  return path
+}
+/** The exact ends of a staff: as far as at least three of its lines go on */
+function ends(b: Bits, s: number, height: (x: number) => number, x0: number, x1: number): { x0: number; x1: number } {
+  const step = Math.max(3, Math.round(s / 4))
+  const on = (x: number) =>
+    [-2, -1, 0, 1, 2].filter((k) => {
+      let n = 0
+      for (let i = 0; i < step; i++) {
+        const c = Math.round(height(x + i) + k * s)
+        if (b.d[(c - 1) * b.w + x + i] || b.d[c * b.w + x + i] || b.d[(c + 1) * b.w + x + i]) n++
+      }
+      return n > step * 0.6
+    }).length >= 3
+  x0 = Math.max(0, x0)
+  x1 = Math.min(b.w - 1, x1)
+  while (x0 < x1 && !on(x0)) x0 += step
+  while (x1 > x0 && !on(x1 - step)) x1 -= step
+  while (x0 >= step && on(x0 - step)) x0 -= step
+  while (x1 + step < b.w && on(x1)) x1 += step
+  return { x0, x1 }
 }
 function shear(g: Uint8Array, w: number, h: number, k: number): Uint8Array {
   // small rotations are two shears

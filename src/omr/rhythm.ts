@@ -1,6 +1,6 @@
 /** Arranges the notes of one bar in voices that add up. */
 import { durTicks, exactDur, splitTicks } from '../model/duration'
-import { PPQ, type Base, type Dynamic, type Grace, type Tuplet } from '../model/types'
+import { PPQ, type Base, type Dynamic, type Grace, type Meter, type Tuplet } from '../model/types'
 import type { Segment } from './page'
 
 export interface Written {
@@ -152,6 +152,29 @@ function simpleVoices(groups: Written[], len: number, ref: Written[]): Voiced {
   // the first voice must be complete
   if (!upper.length) return { voices: [va], ok: false, used: sum(a), want: sum(a) }
   return { voices, ok: Math.abs(sum(a) - len) < 2 && sum(b) <= len + 1, used: Math.max(sum(a), sum(b)), want: Math.max(sum(a), sum(b)) }
+}
+const METERS: Meter[] = [[4, 4], [3, 4], [2, 4], [6, 8], [3, 8], [12, 8], [9, 8]].map(([beats, unit]) => ({ beats, unit }))
+/** The metre in which most bars add up, for pages from the middle of a piece that do not tell it */
+export function likelyMeter(bars: Written[][]): Meter | undefined {
+  const played = bars.filter((g) => g.filter((q) => q.heads.length).length > 1)
+  const fits = METERS.map((meter) => {
+    const len = (PPQ * 4 * meter.beats) / meter.unit
+    const n = played.reduce((a, g) => {
+      const copy = g.map((q) => ({ ...q }))
+      const { ok } = makeMeasureVoice(copy, len)
+      // triplets that nobody has marked speak against it
+      return a + (!ok ? 0 : copy.some((q, i) => q.tup && !g[i].tup) ? 0.4 : 1)
+    }, 0)
+    return { meter, n }
+  })
+  const best = fits.reduce((a, b) => (b.n > a.n ? b : a))
+  if (played.length < 4 || best.n < played.length * 0.25 || best.n < fits[0].n * 1.3) return
+  if (best.meter.beats !== 3 || best.meter.unit !== 4) return best.meter
+  // three quarters or twice three eighths: the beams tell
+  const eighths = new Map<Segment, number>()
+  for (const q of played.flat()) if (q.beam && q.base === 8) eighths.set(q.beam, (eighths.get(q.beam) ?? 0) + 1)
+  const count = (k: number) => [...eighths.values()].filter((v) => v === k).length
+  return count(3) > count(2) + count(4) + count(6) ? { beats: 6, unit: 8 } : best.meter
 }
 /** Triplets are often printed without a number after the first ones. */
 function fitTuplets(list: Written[], len: number) {
