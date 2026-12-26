@@ -95,7 +95,10 @@ export function findBars(art: PageArt, sys: System, heads: { x0: number; x1: num
       return !heads.some((h) => v.x0 > h.x0 - st.s * 0.25 && v.x0 < h.x1 + st.s * 0.25 && h.y > v.y0 - st.s * 0.6 && h.y < v.y1 + st.s * 0.6 && (Math.abs(v.x0 - h.x0) < st.s * 0.3 || Math.abs(v.x0 - h.x1) < st.s * 0.3) && v.w < st.s * 0.35)
     })
   const lists = sys.staves.map(cover)
-  const xs = lists[0].filter((v) => lists.every((l) => l.some((q) => near(q.x0, v.x0, s0 * 0.4)))).sort((a, b) => a.x0 - b.x0)
+  // in a large system, one staff in three may hide it
+  const enough = lists.length - Math.floor(lists.length / 3)
+  const shown = (l: Segment[], v: Segment) => l.some((q) => near(q.x0, v.x0, s0 * 0.4))
+  const xs = lists.flatMap((l, i) => l.filter((v) => !lists.slice(0, i).some((q) => shown(q, v)) && lists.filter((q) => shown(q, v)).length >= enough)).sort((a, b) => a.x0 - b.x0)
   const groups: Segment[][] = []
   for (const v of xs) {
     const g = groups[groups.length - 1]

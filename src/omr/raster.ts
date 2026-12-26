@@ -293,8 +293,10 @@ function ends(thin: Float32Array, w: number, s: number, height: (x: number) => n
   const on = (x: number) => lines(x).filter((v) => v > usual * 0.4).length >= 3
   while (x0 < x1 && !on(x0)) x0 += step
   while (x1 > x0 && !on(x1 - step)) x1 -= step
-  while (x0 >= step && on(x0 - step)) x0 -= step
-  while (x1 + step < w && on(x1)) x1 += step
+  // a clef may hide the lines for a little way
+  const REACH = Math.round((s * 2.5) / step)
+  for (let i = 1; i <= REACH && x0 >= i * step; i++) if (on(x0 - i * step)) [x0, i] = [x0 - i * step, 0]
+  for (let i = 0; i < REACH && x1 + (i + 1) * step < w; i++) if (on(x1 + i * step)) [x1, i] = [x1 + (i + 1) * step, -1]
   return { x0, x1 }
 }
 function shear(g: Uint8Array, w: number, h: number, k: number): Uint8Array {
