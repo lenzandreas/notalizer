@@ -1,11 +1,13 @@
 /** Audio analysis → draft lead sheet. Pure computation; the network runs separately. */
+import { chordPcs } from '../model/chords'
 import { buildScore, estimateKey, octaveFit, type RawNote, type RawScore } from '../model/quantize'
 import { INSTRUMENTS } from '../model/score'
 import { PPQ, type Score } from '../model/types'
 import { beatChroma, chromaNovelty, detectChords, type ChordSpan } from './harmony'
 import { melodyNotes, melodyPath, type MelodyNote } from './melody'
 import type { Activations } from './pitchmodel'
-import { beatAt, findBars, onsetEnvelope, trackBeats, type Beats } from './rhythm'
+import { beatAt, findBars, onsetEnvelope, pulseBars, pulseBeats, trackBeats, type Beats, type Pulse } from './rhythm'
+import { detuning, keyScale, meantPitches, tuned, voiceNotes, type Curve } from './voice'
 
 export interface TranscribeOptions {
   title?: string
@@ -24,12 +26,33 @@ export interface Analysis {
   chords: ChordSpan[]
 }
 
-export function analyse(a: Activations, flux: { all: Float32Array; low: Float32Array }, o: TranscribeOptions = {}): Analysis {
+/** What the further networks have found out; everything works without them, but less well */
+export interface Clues {
+  pulse?: Pulse
+  /** The singing voice by itself */
+  voice?: { curve: Curve; attack: Float32Array; act: Activations }
+}
+/** Strength of a pitch class in the strongest octave, averaged between two times */
+function presence(a: Activations) {
+  return (from: number, to: number, pc: number) => {
+    const i = Math.max(0, Math.floor(from / a.dt))
+    const j = Math.min(a.T, Math.max(i + 1, Math.floor(to / a.dt)))
+    let best = 0
+    for (let k = (pc + 3) % 12; k < 88; k += 12) {
+      let s = 0
+      for (let t = i; t < j; t++) s += a.notes[t * 88 + k]
+      best = Math.max(best, s / (j - i))
+    }
+    return best
+  }
+}
+export function analyse(a: Activations, flux: { all: Float32Array; low: Float32Array }, o: TranscribeOptions = {}, clues: Clues = {}): Analysis {
   const env = onsetEnvelope(a, flux.all)
-  const beats = trackBeats(env, a.dt, o.bpm)
+  const pulse = clues.pulse
+  const beats = (pulse && pulseBeats(pulse, o.bpm)) || trackBeats(env, a.dt, o.bpm)
   const range: [number, number] = o.range === 'high' ? [60, 96] : o.range === 'low' ? [40, 72] : [50, 88]
   const path = melodyPath(a, { range })
-  const notes = melodyNotes(path, a, env)
+  let notes = melodyNotes(path, a, env)
   const { chroma, bass } = beatChroma(a, beats.times, path)
   const hist = Array<number>(12).fill(0)
   for (const c of chroma) c.forEach((v, i) => (hist[i] += v))
@@ -44,9 +67,24 @@ export function analyse(a: Activations, flux: { all: Float32Array; low: Float32A
   })
   // recognised chord changes are the best evidence for bar lines
   for (const c of detectChords(chroma, bass, key.fifths, () => 1).slice(1)) nov[c.from] += 0.8
-  const bar = findBars(accent, nov, o.beatsPerBar === 3 ? [3] : o.beatsPerBar === 4 ? [4] : [4, 3])
-  const chords = o.chords === false ? [] : detectChords(chroma, bass, key.fifths, (b) => (((b - bar.phase) % bar.beats) + bar.beats) % bar.beats)
-  return { beats, bar, key, notes, chords }
+  const sizes = o.beatsPerBar === 3 ? [3] : o.beatsPerBar === 4 ? [4] : [4, 3]
+  const bar = pulse ? pulseBars(pulse, beats.times, sizes) : findBars(accent, nov, sizes)
+  const chords = detectChords(chroma, bass, key.fifths, (b) => (((b - bar.phase) % bar.beats) + bar.beats) % bar.beats)
+  if (clues.voice) {
+    const { attack, act } = clues.voice
+    let { curve } = clues.voice
+    if (o.range === 'high' || o.range === 'low') curve = { ...curve, sure: curve.sure.map((v, i) => (curve.pitch[i] > range[0] - 1 && curve.pitch[i] < range[1] + 1 ? v : 0)) }
+    const detune = detuning(voiceNotes(curve, attack))
+    const scale = keyScale(detune, key.fifths)
+    const spans = chords.map((c) => ({ from: beats.times[c.from], to: beats.times[c.to] ?? Infinity, pcs: chordPcs(c).map((p) => p % 12) }))
+    notes = meantPitches(
+      tuned(voiceNotes(curve, attack, scale), detune),
+      curve,
+      { scale, voice: presence(act), all: presence(a), chordAt: (t) => spans.find((c) => c.from <= t && t < c.to)?.pcs ?? [] },
+      attack,
+    )
+  }
+  return { beats, bar, key, notes, chords: o.chords === false ? [] : chords }
 }
 
 export function toRaw(an: Analysis, o: TranscribeOptions = {}): RawScore {
@@ -79,16 +117,16 @@ export interface HumOptions {
   fifths: number
 }
 /** Notes of a hummed or sung line recorded against a metronome, in ticks from beat 1. */
-export function transcribeHum(a: Activations, flux: { all: Float32Array }, o: HumOptions): RawNote[] {
-  const path = melodyPath(a, { range: [36, 96] })
-  const notes = melodyNotes(path, a, onsetEnvelope(a, flux.all)).filter((n) => n.t > o.start - 0.3)
+export function transcribeHum(curve: Curve, attack: Float32Array, o: HumOptions): RawNote[] {
+  const free = voiceNotes(curve, attack).filter((n) => n.end - n.t > 0.05 && n.t > o.start - 0.3)
+  const notes = tuned(free)
   const beat = (t: number) => ((t - o.start) * o.bpm) / 60
-  const pos = metricGrid(notes.map((n) => beat(n.t)), notes.map((n) => (n.soft * o.bpm) / 60))
+  const pos = metricGrid(notes.map((n) => beat(n.t)))
   return notes.map((n, i) => ({ start: Math.max(0, pos[i]) * PPQ, len: Math.max(PPQ / 4, (beat(n.end) - pos[i]) * PPQ), midi: n.midi }))
 }
 
-export function transcribe(a: Activations, flux: { all: Float32Array; low: Float32Array }, o: TranscribeOptions = {}): Score {
-  const s = buildScore(toRaw(analyse(a, flux, o), o))
+export function transcribe(a: Activations, flux: { all: Float32Array; low: Float32Array }, o: TranscribeOptions = {}, clues: Clues = {}): Score {
+  const s = buildScore(toRaw(analyse(a, flux, o, clues), o))
   s.settings.diagrams = 'top'
   return s
 }
@@ -98,7 +136,17 @@ export function transcribe(a: Activations, flux: { all: Float32Array; low: Float
  * positions are likelier than weak ones, so a plain rounding would produce needless syncopation. `soft` tells by how
  * much each start may lie earlier.
  */
-export function metricGrid(raw: number[], soft: number[] = []): number[] {
+export function metricGrid(raw: number[], soft: number[] = [], feels = FEELS): number[] {
+  // most songs are either straight or swung throughout
+  return feels.map((w) => placeOn(raw, soft, w)).reduce((a, b) => (b.cost < a.cost ? b : a)).out
+}
+/** Cost of a start on the beat, 1/4, 1/3, 1/2, 2/3 and 3/4 after it; `all` is charged per note for the feel itself */
+export const FEELS = [
+  { w: [0, 0.55, 0.75, 0.15, 0.75, 0.5], all: 0 },
+  { w: [0, 0.4, 2, 0.15, 2, 0.35], all: -0.05 },
+  { w: [0, 2, 0.5, 1.2, 0.1, 2], all: 0.05 },
+]
+function placeOn(raw: number[], soft: number[], feel: (typeof FEELS)[number]): { out: number[]; cost: number } {
   const frac = (x: number) => x - Math.floor(x)
   // typical lateness: the shift that lines up best with eighth notes
   let bias = 0
@@ -113,7 +161,8 @@ export function metricGrid(raw: number[], soft: number[] = []): number[] {
     }
   }
   const cands = [0, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4]
-  const weight = [0, 0.55, 0.75, 0.15, 0.75, 0.5]
+  const weight = feel.w
+  let total = 0
   const out: number[] = []
   raw.forEach((p, i) => {
     const x = p - bias
@@ -135,6 +184,7 @@ export function metricGrid(raw: number[], soft: number[] = []): number[] {
         }
       })
     out.push(sel)
+    total += Math.min(4, cost) + feel.all
   })
-  return out
+  return { out, cost: total }
 }

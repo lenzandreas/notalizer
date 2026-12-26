@@ -16,8 +16,8 @@ const offline = (): Plugin => ({
   name: 'offline',
   apply: 'build',
   generateBundle(_, bundle) {
-    // the text recognition is only stored once it has been used
-    const files = Object.keys(bundle).filter((f) => !/tesseract/.test(f))
+    // the text recognition and the audio analysis are only stored once they have been used
+    const files = Object.keys(bundle).filter((f) => !/tesseract|ort-wasm/.test(f))
     const hash = createHash('sha256').update(files.join()).update(fs.readFileSync('src/sw.js')).digest('hex').slice(0, 12)
     this.emitFile({ type: 'asset', fileName: 'sw.js', source: `const VERSION = '${hash}'\nconst FILES = ${JSON.stringify(files)}\n${fs.readFileSync('src/sw.js', 'utf8')}` })
   },

@@ -1,4 +1,4 @@
-/** Scores the transcription of the test songs against the truth. Usage: tsx evaluate.ts <cache> [filter] [-v] */
+/** Scores the transcription of the test songs against the truth. Usage: tsx evaluate.ts <cache> [filter] [-v] [-a: with the further networks] */
 import fs from 'node:fs'
 import { chordPcs, chordLabel } from '../../src/model/chords'
 import { buildTimeline } from '../../src/model/timeline'
@@ -8,6 +8,7 @@ import { midiOf, pitchLabel } from '../../src/model/pitch'
 import { fluxes } from '../../src/transcribe/dsp'
 import { HOP, RATE, type Activations } from '../../src/transcribe/pitchmodel'
 import { analyse, transcribe } from '../../src/transcribe/transcribe'
+import { clues } from './real'
 import { bpmOf, SONGS } from './songs'
 
 const [cache, filter = ''] = process.argv.slice(2)
@@ -29,7 +30,8 @@ for (const [name, make] of Object.entries(SONGS)) {
   const tl = buildTimeline(truth)
   const ref = tl.notes.filter((x) => x.part === 0)
   const flux = fluxes(L.map((x, i) => (x + R[i]) / 2), RATE, HOP)
-  const an = analyse(a, flux)
+  const more = process.argv.includes('-a') && fs.existsSync(`${cache}/${name}.pulse`) ? clues(cache, name, fs.existsSync(`${cache}/${name}.v.notes`) ? 'vb' : 'b') : {}
+  const an = analyse(a, flux, {}, more)
   const used = new Set<number>()
   let hit = 0
   for (const r of ref) {
@@ -54,7 +56,7 @@ for (const [name, make] of Object.entries(SONGS)) {
     tot++
     if (c && chordPcs(c).slice(0, 3).join() === chordPcs(rc).slice(0, 3).join()) ok++
   }
-  const s = transcribe(a, flux)
+  const s = transcribe(a, flux, {}, more)
   const errs = validate(s)
   // notation: share of written notes whose position and pitch class are exactly right
   const written = (x: typeof s) => {

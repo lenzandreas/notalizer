@@ -1,4 +1,5 @@
 /** Tempo, beats and bar lines. */
+import { median } from './dsp'
 import type { Activations } from './pitchmodel'
 
 export interface Beats {
@@ -174,4 +175,48 @@ export function findBars(accent: number[], change: number[], allow: number[] = [
       if (v > best.s) best = { beats, phase, s: v }
     }
   return best
+}
+
+/** Beat and bar-line evidence from the beat network, in logits */
+export interface Pulse {
+  /** Seconds per frame */
+  dt: number
+  beat: Float32Array
+  down: Float32Array
+}
+const sigmoid = (x: number) => 1 / (1 + Math.exp(-x))
+/** A gapless beat grid through the beats the network is sure about. */
+export function pulseBeats(p: Pulse, hint?: number): Beats | undefined {
+  const at: number[] = []
+  const b = p.beat
+  for (let t = 1; t < b.length - 1; t++) if (b[t] > 0 && b[t] >= Math.max(b[t - 1], b[t - 2] ?? -9, b[t - 3] ?? -9) && b[t] > Math.max(b[t + 1], b[t + 2] ?? -9, b[t + 3] ?? -9)) at.push(t)
+  if (at.length < 8) return
+  const gaps = at.slice(1).map((t, i) => (t - at[i]) * p.dt)
+  const found = 60 / median(gaps)
+  // nobody writes a song down this slowly
+  const slow = found < 60
+  const grid = trackBeats(b.map(sigmoid), p.dt, hint && hint / found > 1.7 ? hint / 2 : (hint ?? found))
+  // beats in between are drawn, not searched: the network says there are none
+  if (!(hint ? hint / found > 1.7 : slow)) return grid
+  const x = grid.times
+  return { ...grid, bpm: grid.bpm * 2, times: x.flatMap((t, i) => (i + 1 < x.length ? [t, (t + x[i + 1]) / 2] : [t])) }
+}
+/** Metre and first bar line from the network's bar lines. */
+export function pulseBars(p: Pulse, times: number[], sizes: number[]): { beats: number; phase: number } {
+  const w = times.map((t) => {
+    let v = 0
+    for (let k = Math.round(t / p.dt) - 3; k <= Math.round(t / p.dt) + 3; k++) v = Math.max(v, sigmoid(p.down[k] ?? -9))
+    return v
+  })
+  let best = { beats: sizes[0], phase: 0, s: -Infinity }
+  const mean = w.reduce((x, y) => x + y, 0) / (w.length || 1)
+  for (const beats of sizes)
+    for (let phase = 0; phase < beats; phase++) {
+      let s = 0
+      w.forEach((v, i) => (s += (i - phase) % beats === 0 && i >= phase ? v - mean : 0))
+      // the same evidence spread over fewer bar lines is worth more
+      s /= Math.sqrt(w.length / beats)
+      if (s > best.s) best = { beats, phase, s }
+    }
+  return { beats: best.beats, phase: best.phase }
 }

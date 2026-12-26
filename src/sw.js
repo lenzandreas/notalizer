@@ -31,10 +31,16 @@ self.addEventListener('fetch', (e) => {
   if (request.method === 'POST' && url.href.split(/[?#]/)[0] === HOME + 'share') return void e.respondWith(shared(request))
   if (request.method !== 'GET' || !url.href.startsWith(HOME) || request.headers.has('range')) return
   const path = url.href.slice(HOME.length).split(/[?#]/)[0]
-  if (path === '' || path === 'index.html') return void e.respondWith(caches.match(HOME, { cacheName: APP }).then((r) => r ?? fetch(request)))
-  if (path.startsWith('assets/')) return void e.respondWith(stored(request, APP))
+  if (path === '' || path === 'index.html') return void e.respondWith(caches.match(HOME, { cacheName: APP }).then((r) => (r ? isolated(r) : fetch(request))))
+  if (path.startsWith('assets/')) return void e.respondWith(stored(request, APP).then((r) => (/\.m?js$/.test(path) ? isolated(r) : r)))
   if (/^(sounds|models|fonts|ocr)\//.test(path)) e.respondWith(stored(request, DATA, e))
 })
+/** Lets the audio analysis use several threads, in browsers that know this header. Embedded pages such as YouTube are not affected. */
+function isolated(r) {
+  const headers = new Headers(r.headers)
+  headers.set('Document-Isolation-Policy', 'isolate-and-credentialless')
+  return new Response(r.body, { status: r.status, statusText: r.statusText, headers })
+}
 async function shared(request) {
   try {
     const form = await request.formData()

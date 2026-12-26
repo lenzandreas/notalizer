@@ -84,7 +84,7 @@ let state: State = {
   rest: false,
   voice: 0,
   panel: typeof innerWidth === 'number' && innerWidth < 900 ? null : 'edit',
-  dialog: 'start',
+  dialog: reopened() ?? 'start',
   toasts: [],
   zoom: Number(saved('zoom')) || 1,
   dark: saved('dark') ? saved('dark') === '1' : typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches,
@@ -678,3 +678,18 @@ export function setDark(dark: boolean) {
   }
 }
 
+
+/**
+ * Several threads are only available once the service worker serves the page (it adds a header this host cannot send).
+ * On the first visit it does not yet, so the page is loaded again, unless something would be lost.
+ */
+export function isolate(reopen: Dialog) {
+  if (crossOriginIsolated || !navigator.serviceWorker?.controller || past.length || future.length || sessionStorage.getItem('nz-again')) return
+  sessionStorage.setItem('nz-again', reopen ?? '')
+  void flush().then(() => location.reload())
+}
+export function reopened(): Dialog | undefined {
+  const d = sessionStorage.getItem('nz-again')
+  if (d) sessionStorage.setItem('nz-again', '')
+  return (d || undefined) as Dialog | undefined
+}

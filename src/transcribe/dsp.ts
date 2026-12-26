@@ -34,6 +34,61 @@ export function fft(re: Float64Array, im: Float64Array) {
     }
   }
 }
+/** Spectrum (bins 0..N/2) of N real numbers, through a transform of half the length. */
+export function realFft(x: Float64Array): { re: Float64Array; im: Float64Array } {
+  const N = x.length
+  const H = N / 2
+  const a = new Float64Array(H)
+  const b = new Float64Array(H)
+  for (let i = 0; i < H; i++) {
+    a[i] = x[2 * i]
+    b[i] = x[2 * i + 1]
+  }
+  fft(a, b)
+  const re = new Float64Array(H + 1)
+  const im = new Float64Array(H + 1)
+  for (let k = 0; k <= H; k++) {
+    const i = k % H
+    const j = (H - k) % H
+    const er = (a[i] + a[j]) / 2
+    const ei = (b[i] - b[j]) / 2
+    const or = (b[i] + b[j]) / 2
+    const oi = (a[j] - a[i]) / 2
+    const c = Math.cos((2 * Math.PI * k) / N)
+    const s = -Math.sin((2 * Math.PI * k) / N)
+    re[k] = er + or * c - oi * s
+    im[k] = ei + or * s + oi * c
+  }
+  return { re, im }
+}
+/** The N real numbers of a spectrum with bins 0..N/2. */
+export function realIfft(re: Float64Array, im: Float64Array): Float64Array {
+  const H = re.length - 1
+  const N = 2 * H
+  const a = new Float64Array(H)
+  const b = new Float64Array(H)
+  for (let k = 0; k < H; k++) {
+    const j = H - k
+    const er = (re[k] + re[j]) / 2
+    const ei = (im[k] - im[j]) / 2
+    const xr = (re[k] - re[j]) / 2
+    const xi = (im[k] + im[j]) / 2
+    const c = Math.cos((2 * Math.PI * k) / N)
+    const s = Math.sin((2 * Math.PI * k) / N)
+    const or = xr * c - xi * s
+    const oi = xr * s + xi * c
+    // conjugated, because only the forward transform exists
+    a[k] = er - oi
+    b[k] = -(ei + or)
+  }
+  fft(a, b)
+  const out = new Float64Array(N)
+  for (let i = 0; i < H; i++) {
+    out[2 * i] = a[i] / H
+    out[2 * i + 1] = -b[i] / H
+  }
+  return out
+}
 export function hann(n: number) {
   return Float64Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n))
 }

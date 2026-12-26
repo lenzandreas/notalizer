@@ -11,6 +11,7 @@ import * as S from '../store'
 import { embedUrl, Video, videoId } from '../youtube'
 import { close, pickFile } from './Basics'
 
+const PHONE = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent)
 type Stage = 'pick' | 'video' | 'work' | 'done'
 const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 
@@ -25,6 +26,7 @@ export function SongDialog() {
   const [opt, setOpt] = useState<TranscribeOptions>({ beatsPerBar: 'auto', range: 'auto', chords: true, triplets: true })
   const [score, setScore] = useState<Score>()
   const [over, setOver] = useState(false)
+  const [voice, setVoice] = useState(!PHONE)
   const listener = useRef<Listener>(undefined)
   const run = useRef(0)
   const video = videoId(link)
@@ -37,14 +39,14 @@ export function SongDialog() {
     [],
   )
 
-  const analyse = async (rec: Recording | undefined, o: TranscribeOptions, title: string) => {
+  const analyse = async (rec: Recording | undefined, o: TranscribeOptions, title: string, sung = voice) => {
     const mine = ++run.current
     setError('')
     if (rec) setStage('work')
     else setWork({ x: 0, text: 'Listening again' })
     try {
       listener.current ??= new Listener()
-      const r = await listener.current.song(rec, { ...o, title }, (x, text) => mine === run.current && setWork({ x, text }))
+      const r = await listener.current.song(rec, { ...o, title }, sung, (x, text) => mine === run.current && setWork({ x, text }))
       if (mine !== run.current) return
       setScore(r)
       setStage('done')
@@ -74,6 +76,10 @@ export function SongDialog() {
       setStage('pick')
     }
   }
+  useEffect(() => {
+    if (!given.current && !shared) S.isolate('song')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const given = useRef(S.get().songFile)
   useEffect(() => {
     if (given.current) void file(given.current)
@@ -84,6 +90,23 @@ export function SongDialog() {
     setOpt(n)
     if (stage === 'done') void analyse(undefined, n, name)
   }
+  const separate = (v: boolean) => {
+    setVoice(v)
+    if (stage === 'done') void analyse(undefined, opt, name, v)
+  }
+  const voiceField = (
+    <Field label="Singing">
+      <Seg
+        label="Singing"
+        value={voice ? 'yes' : 'no'}
+        set={(v) => separate(v === 'yes')}
+        items={[
+          ['yes', 'Separate the voice'],
+          ['no', 'As recorded'],
+        ]}
+      />
+    </Field>
+  )
   const again = stage === 'done' && work.x < 1
   const m = score?.measures[0]
   const notes = score?.parts[0].measures.reduce((a, x) => a + x.staves[0][0].filter((e) => e.notes.length).length, 0)
@@ -143,7 +166,9 @@ export function SongDialog() {
             <b>Choose an audio file or drop it here</b>
             <span>MP3, M4A, WAV, OGG, FLAC, or a video</span>
           </button>
+          {voiceField}
           <p className="tip">
+            {voice ? `Separating the voice makes songs with singing far more accurate. It takes about as long as the song${PHONE ? ', on a phone several times as long, and may need more memory than it has' : ' on a fast computer'}. ` : 'Without separating the voice you get a quick, rougher draft. This also suits music without singing. '}
             You get the melody with chord symbols as a draft to correct. A clear lead voice over a light accompaniment works best; dense mixes and choirs are harder. Only use recordings you are allowed to transcribe.
           </p>
         </>
@@ -176,6 +201,7 @@ export function SongDialog() {
             <Field label="Beats per bar">
               <Seg label="Beats per bar" value={opt.beatsPerBar === 'auto' ? m.meter!.beats : opt.beatsPerBar!} items={[[3, '3'], [4, '4']]} set={(v) => change({ beatsPerBar: v as 3 | 4 })} />
             </Field>
+            {voiceField}
             <Field label="Melody lies">
               <Seg label="Melody lies" value={opt.range!} items={[['auto', 'Anywhere'], ['high', 'High'], ['low', 'Low']]} set={(range) => change({ range })} />
             </Field>
