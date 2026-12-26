@@ -216,6 +216,10 @@ progress::-moz-progress-bar { background: var(--accent); }
 .sheet .btn.labelled:not(.primary) { border-color: var(--line); background: var(--raised); height: 38px; }
 .form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
 .form.dim { opacity: 0.55; }
+.picks { grid-column: 1 / -1; }
+.picks > div { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.picks label { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; cursor: pointer; }
+.picks input { width: 17px; height: 17px; accent-color: var(--accent); }
 .starts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .starts button { display: grid; justify-items: start; align-content: start; gap: 2px; text-align: left; border: 1px solid var(--line); background: var(--raised); border-radius: 12px; padding: 14px; }
 .starts button:hover { border-color: var(--accent); background: var(--wash); }

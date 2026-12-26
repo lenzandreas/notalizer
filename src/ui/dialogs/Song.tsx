@@ -107,6 +107,27 @@ export function SongDialog() {
       />
     </Field>
   )
+  const extras = opt.extras ?? []
+  const extraField = (
+    <div className="field picks" role="group" aria-label="Also write down">
+      <span>Also write down</span>
+      <div>
+        {(
+          [
+            ['second', 'Second voice (rough)'],
+            ['instrument', 'Lead instrument'],
+            ['bass', 'Bass'],
+          ] as const
+        ).map(([k, label]) => (
+          <label key={k}>
+            <input type="checkbox" checked={extras.includes(k)} onChange={(e) => change({ extras: e.target.checked ? [...extras, k] : extras.filter((x) => x !== k) })} />
+            {label}
+          </label>
+        ))}
+      </div>
+      {extras.length > 0 && !voice && <p className="tip">Choose “Separate the voice” for far better results. Without it, only the bass comes out usefully.</p>}
+    </div>
+  )
   const again = stage === 'done' && work.x < 1
   const m = score?.measures[0]
   const notes = score?.parts[0].measures.reduce((a, x) => a + x.staves[0][0].filter((e) => e.notes.length).length, 0)
@@ -167,6 +188,7 @@ export function SongDialog() {
             <span>MP3, M4A, WAV, OGG, FLAC, or a video</span>
           </button>
           {voiceField}
+          {extraField}
           <p className="tip">
             {voice ? `Separating the voice makes songs with singing far more accurate. ${PHONE ? 'On a phone it is very slow and may run out of memory; a computer does it better' : 'It takes one to three times as long as the song'}. ` : 'Without separating the voice you get a quick, rougher draft. This also suits music without singing. '}
             You get the melody with chord symbols as a draft to correct. A clear lead voice over a light accompaniment works best; dense mixes and choirs are harder. Only use recordings you are allowed to transcribe.
@@ -185,6 +207,7 @@ export function SongDialog() {
           <p className="found">
             <b>{name || 'Untitled'}</b>
             {notes} melody notes, {score.measures.length} bars, {keyName(m.key!.fifths, m.key!.minor)}, {m.meter!.beats}/{m.meter!.unit}, {m.tempo} beats per minute
+            {score.parts.length > 1 && `. Also: ${score.parts.slice(1).map((p) => p.name.toLowerCase()).join(', ')}`}
           </p>
           <div className={again ? 'form dim' : 'form'}>
             <Field label="Beats per minute">
@@ -202,6 +225,7 @@ export function SongDialog() {
               <Seg label="Beats per bar" value={opt.beatsPerBar === 'auto' ? m.meter!.beats : opt.beatsPerBar!} items={[[3, '3'], [4, '4']]} set={(v) => change({ beatsPerBar: v as 3 | 4 })} />
             </Field>
             {voiceField}
+            {extraField}
             <Field label="Melody lies">
               <Seg label="Melody lies" value={opt.range!} items={[['auto', 'Anywhere'], ['high', 'High'], ['low', 'Low']]} set={(range) => change({ range })} />
             </Field>

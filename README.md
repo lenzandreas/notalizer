@@ -4,21 +4,21 @@ Write, hear and extract lead sheets in the browser. There is no server and no ac
 
 ## What it does
 
-- **Lead sheet from a song.** Open an audio file (MP3, M4A, WAV, OGG, FLAC, MP4), or a video, or paste a YouTube link and let the page record its own tab while the video plays (on a phone: listen with the microphone, or open a screen recording). The singing voice is separated from the accompaniment first. You get the melody with chord symbols, key, metre and tempo as a draft to correct.
+- **Lead sheet from a song.** Open an audio file (MP3, M4A, WAV, OGG, FLAC, MP4), or a video, or paste a YouTube link and let the page record its own tab while the video plays (on a phone: listen with the microphone, or open a screen recording). The singing voice is separated from the accompaniment first. You get the melody with chord symbols, key, metre and tempo as a draft to correct, and if you like the bass, the leading instrument and a second voice as parts of their own.
 - **Sing or hum** a melody to a click and get it as notes, in a new score or at the selected bar.
 - **Import** PDF, MusicXML (also compressed), MuseScore, Guitar Pro, MIDI, ABC, and scans or photos of printed music.
 - **Edit** with mouse, keyboard, on-screen piano or touch: several instruments and voices, ties, slurs, tuplets, grace notes, articulations, dynamics, repeats, voltas, jumps, sections, lyrics in several verses, transposition, undo, copy and paste.
 - **Chords**: symbols above the staff, guitar diagrams with alternative fingerings, capo and tunings, chord playback.
 - **Listen and practise**: real instrument sounds, slower or faster without changing pitch, loops, count-in, metronome, mute, solo and volume per part.
-- **Export** PDF, MusicXML, MIDI, MP3, WAV, PNG, SVG, ChordPro, MEI, or print.
+- **Export** PDF, MuseScore, MusicXML, MIDI, MP3, WAV, PNG, SVG, ChordPro, MEI, or print.
 
 MusicXML is the native format. Exported PDFs carry the MusicXML inside, so they open again without loss.
 
 ## Limits
 
-- Transcription of recordings is a draft. In ten real pop songs that were not used for tuning, about 64 % of the melody notes were right with the voice separated and 35 % without; `tests/audio/real.ts` measures this. Separating the voice needs about 2 GB of memory and one to three times the length of the song, so it is off by default on phones. Choirs are much weaker. Lyrics are not transcribed.
+- Transcription of recordings is a draft. In ten real pop songs that were not used for tuning, about 64 % of the melody notes were right with the voice separated and 35 % without; `tests/audio/real.ts` measures this. Separating the voice needs about 2 GB of memory and one to three times the length of the song, so it is off by default on phones. Of the bass about 77 % is right, and about 84 % of the notes of the lead instrument are really played then; the second voice is rough. Choirs are much weaker. Lyrics are not transcribed.
 - Recording a YouTube video takes as long as the video. Recording it directly needs Chrome or Edge on a computer. Videos whose owners forbid embedding cannot be used. Transcribe only what you are allowed to.
-- PDFs made by notation software are read from their drawing and come out nearly complete. Scans are read by image recognition: check them against the original. Handwriting is not supported.
+- PDFs made by notation software are read from their drawing. In 110 PDFs of MuseScore users with one or two staves, 98 % of the notes were right. Large ensembles and staves with one line are weaker. Scans are read by image recognition and need about 300 dpi: check them against the original. Handwriting is not supported.
 - The browser may clear its storage. Export scores you want to keep.
 
 ## Development

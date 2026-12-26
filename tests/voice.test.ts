@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { expect, it } from 'vitest'
 import { fft, realFft, realIfft } from '../src/transcribe/dsp'
-import { findPulse, pitchCurve, singingVoice, type Runtime } from '../src/transcribe/nets'
+import { findPulse, pitchCurve, separate, type Runtime } from '../src/transcribe/nets'
 import { pulseBars, pulseBeats } from '../src/transcribe/rhythm'
 import { syllables, VOICE_RATE } from '../src/transcribe/syllables'
 import net from '../src/transcribe/syllables.json'
@@ -38,7 +38,7 @@ it('puts the pieces of a separated voice together without seams', async () => {
       }) as never,
     tensor: (d) => d as never,
   }
-  const y = await singingVoice(echo, x)
+  const [y] = await separate(echo, x, ['voice'])
   let worst = 0
   for (let i = 0; i < x.length; i++) worst = Math.max(worst, Math.abs(y[i] - x[i]))
   expect(worst).toBeLessThan(1e-3)

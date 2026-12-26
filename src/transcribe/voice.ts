@@ -158,3 +158,21 @@ export function meantPitches(notes: MelodyNote[], c: Curve, h: Harmony, attack: 
   }
   return out
 }
+/** A short run of notes that jumps by octaves and back is a slip of the pitch tracker, not a feat of the singer. */
+export function withoutSlips(notes: MelodyNote[]): MelodyNote[] {
+  const out = notes.map((n) => ({ ...n }))
+  for (let i = 0; i < out.length; i++)
+    for (const len of [1, 2]) {
+      const [p, q] = [out[i - 1], out[i + len]]
+      const run = out.slice(i, i + len)
+      if (!p || !q || run.length < len || run[run.length - 1].end - run[0].t > 1.2) continue
+      const base = (p.midi + q.midi) / 2
+      const mean = run.reduce((a, n) => a + n.midi, 0) / len
+      const oct = Math.round((mean - base) / 12)
+      const far = Math.min(Math.abs(run[0].midi - p.midi), Math.abs(run[len - 1].midi - q.midi))
+      if (!oct || far < 11 || Math.abs(p.midi - q.midi) > 9) continue
+      for (const n of run) n.midi -= 12 * oct
+      break
+    }
+  return out
+}

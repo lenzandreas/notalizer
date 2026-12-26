@@ -10,7 +10,7 @@ import type { RawNote } from '../model/quantize'
 import type { Score } from '../model/types'
 import { fluxes, resample } from './dsp'
 import { HOP, RATE, runPitchModel, type Activations } from './pitchmodel'
-import { findPulse, pitchCurve, singingVoice, type Runtime } from './nets'
+import { findPulse, pitchCurve, separate, type Runtime } from './nets'
 import { VOICE_RATE, syllables } from './syllables'
 import net from './syllables.json'
 import { transcribe, transcribeHum, type Clues, type HumOptions, type TranscribeOptions } from './transcribe'
@@ -20,7 +20,7 @@ export type Job = { audio?: Float32Array; rate: number; base: string } & ({ kind
 
 export type Result = Score | RawNote[]
 
-let last: { act: Activations; flux: ReturnType<typeof fluxes>; clues: Clues; audio: Float32Array; rate: number; heard?: boolean } | undefined
+let last: { act: Activations; flux: ReturnType<typeof fluxes>; clues: Clues; audio: Float32Array; rate: number; heard?: boolean; stems?: { bass: Float32Array; other: Float32Array } } | undefined
 let model: Promise<GraphModel> | undefined
 async function getModel(base: string) {
   setWasmPaths(base + 'models/')
@@ -68,23 +68,24 @@ async function attempt<T>(what: string, f: () => Promise<T>): Promise<T | undefi
     return
   }
 }
-/** The voice by itself, with its pitch and syllables; nothing when hardly anybody sings. */
-async function listenToVoice(r: Runtime, m: GraphModel, audio: Float32Array, rate: number, post: Post): Promise<Clues['voice']> {
+/** Takes the song apart and listens to the voice: its notes, pitch and syllables; no voice when hardly anybody sings. */
+async function listenToVoice(r: Runtime, m: GraphModel, audio: Float32Array, rate: number, post: Post): Promise<{ voice: Clues['voice']; stems: { bass: Float32Array; other: Float32Array } }> {
   post(0, 'Separating the singing voice')
   await r.open('voice')
   const t0 = performance.now()
-  const voice = await singingVoice(r, resample(audio, rate, 44100), (x) => {
+  const [voice, bass, other] = await separate(r, resample(audio, rate, 44100), ['voice', 'bass', 'other'], (x) => {
     const left = ((performance.now() - t0) / x - (performance.now() - t0)) / 60_000
     post(0.8 * x, `Separating the singing voice, ${left < 1 ? 'less than a minute' : `about ${Math.round(left) === 1 ? 'a minute' : `${Math.round(left)} minutes`}`} left`)
   })
+  const stems = { bass: resample(bass, 44100, RATE), other: resample(other, 44100, RATE) }
   const low = resample(voice, 44100, VOICE_RATE)
   const curve = await pitchCurve(r, low)
   const power = (x: Float32Array) => 10 * Math.log10(x.reduce((s, v) => s + v * v, 0) / x.length + 1e-9)
   const sung = curve.sure.reduce((n, v, i) => n + (v > 0.5 && curve.level[i] > -45 ? 1 : 0), 0) / curve.sure.length
-  if (sung < 0.2 || power(voice) < power(audio) - 16) return
+  if (sung < 0.2 || power(voice) < power(audio) - 16) return { voice: undefined, stems }
   const half = resample(voice, 44100, RATE)
   const act = await runPitchModel(m, half, (x) => post(0.8 + 0.2 * x, 'Listening to the voice'))
-  return { curve, act, attack: syllables(low, curve, net) }
+  return { voice: { curve, act, attack: syllables(low, curve, net), flux: fluxes(half, RATE, HOP).all }, stems }
 }
 
 self.onmessage = async (e: MessageEvent<Job>) => {
@@ -117,11 +118,25 @@ self.onmessage = async (e: MessageEvent<Job>) => {
     if (job.voice && !last.heard) {
       const { audio, rate } = last
       const from = job.audio ? 0.3 : 0.02
-      last.clues.voice = await attempt('The separation of the voice', async () => listenToVoice(r, await model!, audio, rate, (x, t) => post(from + (0.98 - from) * x, t)))
+      const heard = await attempt('The separation of the voice', async () => listenToVoice(r, await model!, audio, rate, (x, t) => post(from + (0.98 - from) * x, t)))
+      last.clues.voice = heard?.voice
+      last.stems = heard?.stems
       last.heard = true
     }
-    const { act, flux, clues } = last
-    self.postMessage({ result: transcribe(act, flux, job.options, job.voice ? clues : { ...clues, voice: undefined }) satisfies Result })
+    const { act, flux, clues, stems } = last
+    if (job.voice && stems) {
+      const wanted = ([['bass', 'bass'], ['instrument', 'other']] as const).filter(([extra, stem]) => job.options.extras?.includes(extra) && !clues[stem])
+      for (const [i, [extra, stem]] of wanted.entries())
+        clues[stem] = await attempt(extra, async () => {
+          const x = stems[stem]
+          // a silent source has no notes
+          const peak = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0)
+          if (peak < 0.01) return
+          const loud = x.map((v) => (v * 0.5) / peak)
+          return { act: await runPitchModel(await model!, loud, (q) => post((i + q) / wanted.length, `Listening to the ${extra}`)), flux: fluxes(loud, RATE, HOP).all }
+        })
+    }
+    self.postMessage({ result: transcribe(act, flux, job.options, job.voice ? clues : { ...clues, voice: undefined, bass: undefined, other: undefined }) satisfies Result })
   } catch (err) {
     model = undefined
     self.postMessage({ error: err instanceof Error ? err.message : String(err) })

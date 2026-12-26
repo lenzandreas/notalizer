@@ -109,8 +109,11 @@ export async function findPulse(r: Runtime, audio: Float32Array): Promise<Pulse>
   return out
 }
 
-/** The singing voice of a recording (mono, 44100 Hz). */
-export async function singingVoice(r: Runtime, x: Float32Array, progress: Progress = () => {}): Promise<Float32Array> {
+/** Order in which the network puts out its sources */
+const SOURCES = ['drums', 'bass', 'other', 'voice'] as const
+export type Source = (typeof SOURCES)[number]
+/** Takes a recording (mono, 44100 Hz) apart. The sources asked for come back in the same order. */
+export async function separate(r: Runtime, x: Float32Array, want: Source[], progress: Progress = () => {}): Promise<Float32Array[]> {
   const s = await r.open('voice')
   const [N, HOP, T, LEN] = [4096, 1024, 476, 485100]
   const F = N / 2 + 1
@@ -122,7 +125,7 @@ export async function singingVoice(r: Runtime, x: Float32Array, progress: Progre
   let dev = 0
   for (const v of x) dev += (v - mean) ** 2 / n
   dev = Math.sqrt(dev) + 1e-8
-  const out = new Float32Array(n)
+  const outs = want.map(() => new Float32Array(n))
   const count = Math.max(1, Math.ceil((n - LEN) / STEP) + 1)
   const unit = 1 / Math.sqrt(N)
   const buf = new Float64Array(N)
@@ -147,29 +150,31 @@ export async function singingVoice(r: Runtime, x: Float32Array, progress: Progre
     }
     const res = await s.run({ mix_spec: r.tensor(spec, [1, 4, F, T]) })
     const y = res.stems_spec.data as Float32Array
-    // sources: drums, bass, other, voice; each with real and imaginary part of two channels
-    const base = 12 * F * T
-    const sum = new Float64Array(total + N)
-    const re = new Float64Array(F)
-    const im = new Float64Array(F)
-    for (let t = 0; t < T; t++) {
-      for (let f = 0; f < F; f++) {
-        re[f] = (y[base + f * T + t] + y[base + (2 * F + f) * T + t]) / 2 / unit
-        im[f] = (y[base + (F + f) * T + t] + y[base + (3 * F + f) * T + t]) / 2 / unit
-      }
-      const z = realIfft(re, im)
-      for (let i = 0; i < N; i++) sum[t * HOP + i] += z[i]
-    }
-    res.stems_spec.dispose?.()
     const fade = LEN - STEP
-    for (let i = 0; i < len; i++) {
-      const k = i + N / 2
-      // without a window, frames simply add up as often as they overlap
-      const over = Math.min(T - 1, Math.floor(k / HOP)) - Math.max(0, Math.floor((k - N) / HOP) + 1) + 1
-      const w = Math.min(p > 0 && i < fade ? (i + 0.5) / fade : 1, p < count - 1 && i >= STEP ? (len - i - 0.5) / fade : 1)
-      out[a + i] += (sum[k] / over) * dev * w
-    }
+    want.forEach((name, which) => {
+      // every source has the real and the imaginary part of two channels
+      const base = SOURCES.indexOf(name) * 4 * F * T
+      const sum = new Float64Array(total + N)
+      const re = new Float64Array(F)
+      const im = new Float64Array(F)
+      for (let t = 0; t < T; t++) {
+        for (let f = 0; f < F; f++) {
+          re[f] = (y[base + f * T + t] + y[base + (2 * F + f) * T + t]) / 2 / unit
+          im[f] = (y[base + (F + f) * T + t] + y[base + (3 * F + f) * T + t]) / 2 / unit
+        }
+        const z = realIfft(re, im)
+        for (let i = 0; i < N; i++) sum[t * HOP + i] += z[i]
+      }
+      for (let i = 0; i < len; i++) {
+        const k = i + N / 2
+        // without a window, frames simply add up as often as they overlap
+        const over = Math.min(T - 1, Math.floor(k / HOP)) - Math.max(0, Math.floor((k - N) / HOP) + 1) + 1
+        const w = Math.min(p > 0 && i < fade ? (i + 0.5) / fade : 1, p < count - 1 && i >= STEP ? (len - i - 0.5) / fade : 1)
+        outs[which][a + i] += (sum[k] / over) * dev * w
+      }
+    })
+    res.stems_spec.dispose?.()
     progress((p + 1) / count)
   }
-  return out
+  return outs
 }

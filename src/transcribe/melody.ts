@@ -18,11 +18,15 @@ export const SOFT = { level: 0.85, more: 0.06 }
 export interface MelodyOptions {
   /** Lowest and highest MIDI pitch considered */
   range?: [number, number]
+  tuning?: Partial<typeof TUNING>
+  /** Notes that belong to somebody else */
+  skip?: (frame: number, midi: number) => boolean
 }
 
 /** Viterbi path through pitches (index = MIDI) with 0 = silence. */
 export function melodyPath(a: Activations, o: MelodyOptions = {}): Int16Array {
   const [lo, hi] = o.range ?? [50, 88]
+  const tuning = { ...TUNING, ...o.tuning }
   const P = hi - lo + 1
   const T = a.T
   // Loudness-like normalisation: compare against the typical strongest note
@@ -37,10 +41,10 @@ export function melodyPath(a: Activations, o: MelodyOptions = {}): Int16Array {
   const sal = (t: number, p: number) => {
     const i = t * 88 + p - 21
     let v = a.notes[i] / ref
-    if (v < 0.15) return 0
+    if (v < 0.15 || o.skip?.(t, p)) return 0
     // octave ghosts: an equally strong note an octave below usually is the real one
     const below = p - 12 >= 21 ? a.notes[i - 12] / ref : 0
-    if (below > v * TUNING.ghost) v *= TUNING.ghostCut
+    if (below > v * tuning.ghost) v *= tuning.ghostCut
     return Math.min(1.4, v)
   }
   // The melody is usually on top: penalise notes with strong neighbours above
@@ -49,11 +53,11 @@ export function melodyPath(a: Activations, o: MelodyOptions = {}): Int16Array {
     let above = 0
     for (let p = hi; p >= lo; p--) {
       const s = sal(t, p)
-      emit[t * P + p - lo] = s * (1 - TUNING.above * Math.min(1, above)) + (s > 0.3 ? TUNING.slope * (p - 60) : 0)
+      emit[t * P + p - lo] = s * (1 - tuning.above * Math.min(1, above)) + (s > 0.3 ? tuning.slope * (p - 60) : 0)
       above = Math.max(above, s)
     }
   }
-  const REST = TUNING.rest
+  const REST = tuning.rest
   const back = new Int16Array(T * (P + 1))
   let cur = new Float64Array(P + 1)
   for (let t = 0; t < T; t++) {
@@ -64,20 +68,20 @@ export function melodyPath(a: Activations, o: MelodyOptions = {}): Int16Array {
       let b = cur[s]
       let arg = s
       if (s === 0) {
-        if (cur[bi] - TUNING.onoff > b) {
-          b = cur[bi] - TUNING.onoff
+        if (cur[bi] - tuning.onoff > b) {
+          b = cur[bi] - tuning.onoff
           arg = bi
         }
       } else {
-        if (cur[0] - TUNING.onoff > b) {
-          b = cur[0] - TUNING.onoff
+        if (cur[0] - tuning.onoff > b) {
+          b = cur[0] - tuning.onoff
           arg = 0
         }
         // leaps cost more than steps
         for (let q = Math.max(1, s - 14); q <= Math.min(P, s + 14); q++) {
           const d = Math.abs(q - s)
           if (!d) continue
-          const c = cur[q] - TUNING.change - TUNING.leap * d
+          const c = cur[q] - tuning.change - tuning.leap * d
           if (c > b) {
             b = c
             arg = q
@@ -99,7 +103,7 @@ export function melodyPath(a: Activations, o: MelodyOptions = {}): Int16Array {
 }
 
 /** Splits the path into notes at pitch changes and fresh attacks. */
-export function melodyNotes(path: Int16Array, a: Activations, env: Float32Array): MelodyNote[] {
+export function melodyNotes(path: Int16Array, a: Activations, env: Float32Array, split = TUNING.split): MelodyNote[] {
   const T = path.length
   const on = (t: number, midi: number) => (t < 0 || t >= T ? 0 : a.onsets[t * 88 + midi - 21])
   const lev = (t: number, midi: number) => (t < 0 || t >= T ? 0 : a.notes[t * 88 + midi - 21])
@@ -129,7 +133,7 @@ export function melodyNotes(path: Int16Array, a: Activations, env: Float32Array)
         for (let d = 0; d <= R + 2; d++) rise = Math.max(rise, lev(k + d, m))
         const attack = Math.max(env[k - 2] ?? 0, env[k - 1] ?? 0, env[k] ?? 0, env[k + 1] ?? 0, env[k + 2] ?? 0)
         const evidence = (v - around) * 1.2 + (rise - dip) * 0.9 + Math.min(1, attack / 2.5) * 0.35
-        if (evidence > TUNING.split) cuts.push(k)
+        if (evidence > split) cuts.push(k)
       }
       cuts.push(e)
       for (let i = 0; i + 1 < cuts.length; i++) {

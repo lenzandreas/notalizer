@@ -70,7 +70,7 @@ export function clues(cache: string, name: string, which: string): Clues {
     const T = f.length / 3
     const curve = { dt: 0.016, pitch: f.slice(0, T), sure: f.slice(T, 2 * T), level: f.slice(2 * T) }
     const attack = syllables(rd(`${cache}/${name}.16k`), curve, net)
-    c.voice = { curve, attack, act: acts(`${cache}/${name}.v`) }
+    c.voice = { curve, attack, act: acts(`${cache}/${name}.v`), flux: fluxes(rd(`${cache}/${name}.v.audio`), RATE, HOP).all }
   }
   return c
 }

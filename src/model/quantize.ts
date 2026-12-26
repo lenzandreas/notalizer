@@ -111,6 +111,7 @@ export function histogram(notes: RawNote[]) {
 
 export interface RawTrack {
   name: string
+  abbr?: string
   instrument?: Instrument
   program?: number
   percussion?: boolean
@@ -142,6 +143,7 @@ export function buildScore(r: RawScore): Score {
     const inst = pickInstrument(t, snapped[i])
     const p = newPart(inst, s.measures.length)
     if (t.name) p.name = t.name
+    if (t.abbr) p.abbr = t.abbr
     if (t.program !== undefined && !t.percussion) p.program = t.program
     s.parts.push(p)
     const wf = writtenFifths(key.fifths, p.transpose)

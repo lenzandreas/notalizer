@@ -4,10 +4,11 @@ import { buildScore, estimateKey, octaveFit, type RawNote, type RawScore } from 
 import { INSTRUMENTS } from '../model/score'
 import { PPQ, type Score } from '../model/types'
 import { beatChroma, chromaNovelty, detectChords, type ChordSpan } from './harmony'
+import { bassLine, EXTRAS, instrumentLine, secondVoice, type Extra, type Stem } from './extras'
 import { melodyNotes, melodyPath, type MelodyNote } from './melody'
 import type { Activations } from './pitchmodel'
 import { beatAt, findBars, onsetEnvelope, pulseBars, pulseBeats, trackBeats, type Beats, type Pulse } from './rhythm'
-import { detuning, keyScale, meantPitches, tuned, voiceNotes, type Curve } from './voice'
+import { detuning, keyScale, meantPitches, tuned, voiceNotes, withoutSlips, type Curve } from './voice'
 
 export interface TranscribeOptions {
   title?: string
@@ -17,6 +18,8 @@ export interface TranscribeOptions {
   range?: 'auto' | 'high' | 'low'
   chords?: boolean
   triplets?: boolean
+  /** Further lines to write down as parts of their own */
+  extras?: Extra[]
 }
 export interface Analysis {
   beats: Beats
@@ -24,13 +27,17 @@ export interface Analysis {
   key: { fifths: number; minor: boolean }
   notes: MelodyNote[]
   chords: ChordSpan[]
+  lines: { kind: Extra; notes: MelodyNote[] }[]
 }
 
 /** What the further networks have found out; everything works without them, but less well */
 export interface Clues {
   pulse?: Pulse
   /** The singing voice by itself */
-  voice?: { curve: Curve; attack: Float32Array; act: Activations }
+  voice?: { curve: Curve; attack: Float32Array; act: Activations; flux: Float32Array }
+  /** Bass and the other instruments by themselves */
+  bass?: Stem
+  other?: Stem
 }
 /** Strength of a pitch class in the strongest octave, averaged between two times */
 function presence(a: Activations) {
@@ -77,16 +84,31 @@ export function analyse(a: Activations, flux: { all: Float32Array; low: Float32A
     const detune = detuning(voiceNotes(curve, attack))
     const scale = keyScale(detune, key.fifths)
     const spans = chords.map((c) => ({ from: beats.times[c.from], to: beats.times[c.to] ?? Infinity, pcs: chordPcs(c).map((p) => p % 12) }))
-    notes = meantPitches(
+    notes = withoutSlips(meantPitches(
       tuned(voiceNotes(curve, attack, scale), detune),
       curve,
       { scale, voice: presence(act), all: presence(a), chordAt: (t) => spans.find((c) => c.from <= t && t < c.to)?.pcs ?? [] },
       attack,
-    )
+    ))
   }
-  return { beats, bar, key, notes, chords: o.chords === false ? [] : chords }
+  return { beats, bar, key, notes, chords: o.chords === false ? [] : chords, lines: extraLines({ act: a, flux: flux.all }, notes, o.extras ?? [], clues) }
 }
 
+/** Without separated sources the whole recording has to do. */
+function extraLines(mix: Stem, lead: MelodyNote[], want: Extra[], clues: Clues): Analysis['lines'] {
+  const find: Record<Extra, () => MelodyNote[]> = {
+    second: () => secondVoice(clues.voice ?? mix, lead),
+    // without singing, the instrument in front is the melody itself
+    instrument: () => (clues.voice && clues.other ? instrumentLine(clues.other) : clues.voice ? [] : clues.other ? secondVoice(clues.other, lead) : []),
+    bass: () => bassLine(clues.bass ?? mix),
+  }
+  return EXTRAS.filter((k) => want.includes(k)).map((kind) => ({ kind, notes: find[kind]() })).filter((l) => l.notes.length > 3)
+}
+const PARTS: Record<Extra, { name: string; abbr: string; instrument: string }> = {
+  second: { name: 'Second voice', abbr: '2nd', instrument: 'Voice' },
+  instrument: { name: 'Instrument', abbr: 'Inst.', instrument: 'Melody' },
+  bass: { name: 'Bass', abbr: 'Bass', instrument: 'Bass Guitar' },
+}
 export function toRaw(an: Analysis, o: TranscribeOptions = {}): RawScore {
   const raw = an.notes.map((n) => beatAt(an.beats.times, n.t))
   const pos = metricGrid(raw, an.notes.map((n, i) => raw[i] - beatAt(an.beats.times, n.t - n.soft)))
@@ -94,18 +116,33 @@ export function toRaw(an: Analysis, o: TranscribeOptions = {}): RawScore {
   if (!an.notes.length) throw new Error('No melody was found in this recording.')
   const origin = an.bar.phase + Math.floor((first - an.bar.phase) / an.bar.beats) * an.bar.beats
   const at = (b: number) => (b - origin) * PPQ
-  const notes: RawNote[] = an.notes.map((n, i) => {
-    const s = at(pos[i])
-    return { start: Math.max(0, s), len: Math.max(PPQ / 8, at(beatAt(an.beats.times, n.end)) - s), midi: n.midi, vel: n.vel }
-  })
+  const timed = (list: MelodyNote[], pos: number[]): RawNote[] =>
+    list.map((n, i) => {
+      const s = at(pos[i])
+      return { start: Math.max(0, s), len: Math.max(PPQ / 8, at(beatAt(an.beats.times, n.end)) - s), midi: n.midi, vel: n.vel }
+    })
+  const notes = timed(an.notes, pos)
   const oct = octaveFit(notes)
   const chords = an.chords.map((c) => ({ root: c.root, kind: c.kind, bass: c.bass, at: Math.max(0, at(c.from)) }))
+  // the other lines fill the bars that the melody and its chords need, and do not add any
+  const bar = PPQ * an.bar.beats
+  const end = Math.ceil(Math.max(...notes.map((n) => n.start + n.len), ...chords.map((c) => c.at + PPQ)) / bar - 0.05) * bar
+  const lines = an.lines.map((l) => {
+    const list = l.notes.filter((n) => beatAt(an.beats.times, n.t) > origin - 0.2)
+    const raw = timed(list, metricGrid(list.map((n) => beatAt(an.beats.times, n.t))))
+    return {
+      name: PARTS[l.kind].name,
+      abbr: PARTS[l.kind].abbr,
+      instrument: INSTRUMENTS.find((i) => i.name === PARTS[l.kind].instrument),
+      notes: raw.filter((n) => n.start < end - PPQ / 8).map((n) => ({ ...n, len: Math.min(n.len, end - n.start), midi: n.midi + (l.kind === 'second' ? oct : 0) })),
+    }
+  })
   return {
     title: o.title,
     tempo: an.beats.bpm,
     meter: { beats: an.bar.beats, unit: 4 },
     key: an.key,
-    tracks: [{ name: 'Melody', instrument: INSTRUMENTS.find((i) => i.name === 'Voice'), notes: notes.map((n) => ({ ...n, midi: n.midi + oct })) }],
+    tracks: [{ name: 'Melody', instrument: INSTRUMENTS.find((i) => i.name === 'Voice'), notes: notes.map((n) => ({ ...n, midi: n.midi + oct })) }, ...lines.filter((l) => l.notes.length > 3)],
     chords,
     quant: { triplets: o.triplets ?? true, legato: PPQ / 2 },
   }
@@ -119,7 +156,7 @@ export interface HumOptions {
 /** Notes of a hummed or sung line recorded against a metronome, in ticks from beat 1. */
 export function transcribeHum(curve: Curve, attack: Float32Array, o: HumOptions): RawNote[] {
   const free = voiceNotes(curve, attack).filter((n) => n.end - n.t > 0.05 && n.t > o.start - 0.3)
-  const notes = tuned(free)
+  const notes = withoutSlips(tuned(free))
   const beat = (t: number) => ((t - o.start) * o.bpm) / 60
   const pos = metricGrid(notes.map((n) => beat(n.t)))
   return notes.map((n, i) => ({ start: Math.max(0, pos[i]) * PPQ, len: Math.max(PPQ / 4, (beat(n.end) - pos[i]) * PPQ), midi: n.midi }))
