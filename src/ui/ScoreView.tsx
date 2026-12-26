@@ -40,7 +40,7 @@ export function ScoreView() {
     return () => ob.disconnect()
   }, [])
   // width of the page in the flowing view, 1/10 mm
-  const wide = flow && room ? Math.max(700, Math.round((((room - 24) / PX) * 10) / zoom)) : 0
+  const wide = flow && room ? Math.max(420, Math.round((((room - 24) / PX) * 10) / zoom)) : 0
   const pump = useCallback(async () => {
     if (busy.current) return
     busy.current = true
@@ -239,6 +239,7 @@ export function ScoreView() {
   const empty = !score.parts.some((p) => p.measures.some((m) => m.staves.some((st) => st.some((v) => v.some((q) => q.notes.length)))))
 
   return (
+    <div className="score">
     <div className="scroller" ref={scroller} onWheel={(e) => {
       if (!e.ctrlKey && !e.metaKey) return
       S.setZoom(zoom * Math.exp(-e.deltaY * 0.002))
@@ -263,9 +264,13 @@ export function ScoreView() {
         {!art && !error && <p className="wait">Setting the first page…</p>}
         {error && <p className="wait bad">The score could not be displayed: {error}</p>}
       </div>
+    </div>
       {empty && art && !write && !entry && (
         <div className="hint">
-          Press <kbd>N</kbd> and type note names <kbd>A</kbd>–<kbd>G</kbd>, or click the pencil and then the staff.
+          <span className="keys">
+            Press <kbd>N</kbd> and type note names <kbd>A</kbd>–<kbd>G</kbd>, or click the pencil and then the staff.
+          </span>
+          <span className="touch">Tap the pencil, then tap the staff to write notes.</span>
         </div>
       )}
     </div>

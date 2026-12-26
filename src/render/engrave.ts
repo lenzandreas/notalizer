@@ -42,7 +42,7 @@ export async function engrave(s: Score, o: EngraveOptions = {}): Promise<Engravi
   const innerWidth = (width * 10 - 2 * margin) * k * 10
   const perRow = Math.max(1, Math.floor(innerWidth / TOP_CELL))
   const rows = Math.ceil(topList.length / perRow)
-  const mei = { parts: o.parts, diagrams: inline, topSpace: rows && rows * TOP_LINES + 1 }
+  const mei = { parts: o.parts, diagrams: inline, topSpace: rows && rows * TOP_LINES + 1, headWidth: innerWidth / 10 }
   const common = {
     scale: 40,
     svgViewBox: true,

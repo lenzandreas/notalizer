@@ -30,7 +30,7 @@ npm test
 npm run build      # static files in dist/, to be served from any web server or folder
 ```
 
-Recording and offline use need `https` or `localhost`. `.github/workflows/pages.yml` publishes `dist` on GitHub Pages when it is started by hand.
+Recording and offline use need `https` or `localhost`. `.github/workflows/pages.yml` publishes `dist` on GitHub Pages after every change on `main`, once the tests have passed. The live site is <https://lenzandreas.github.io/notalizer/>.
 
 | Folder | Content |
 | --- | --- |

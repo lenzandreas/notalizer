@@ -29,6 +29,8 @@ export interface MeiOptions {
   diagrams?: boolean
   /** Empty text lines reserved below the header, for the chord overview. */
   topSpace?: number
+  /** Room for the heading in 1/10 mm; a long title gets smaller and the credits go on two lines when they do not fit */
+  headWidth?: number
   /** Line and page breaks by measure, replacing those of the score */
   breaks?: Map<number, 'system' | 'page'>
 }
@@ -51,7 +53,11 @@ export function toMei(s: Score, o: MeiOptions = {}): string {
   const cell = (h: string, v: string, inner: string, size = '100%') => (inner ? `<rend halign="${h}" valign="${v}" fontsize="${size}">${inner}</rend>` : '')
   const spacer = o.topSpace ? `<rend halign="left" valign="bottom" fontsize="100%">${Array(o.topSpace).fill('\u00a0').join('<lb/>')}</rend>` : ''
   const words = s.lyricist ? `Words: ${s.lyricist}` : ''
-  const head = `<pgHead>${cell('center', 'top', `${esc(s.title)}${s.subtitle ? `<lb/><rend fontsize="60%">${esc(s.subtitle)}</rend>` : ''}`, '190%')}${cell('left', 'middle', esc(words))}${cell('right', 'middle', esc(s.composer))}${spacer}</pgHead>${s.copyright ? `<pgFoot>${cell('center', 'bottom', esc(s.copyright), '80%')}</pgFoot>` : ''}`
+  // average widths of a letter at the sizes used
+  const room = o.headWidth ?? Infinity
+  const titleSize = Math.round(Math.max(90, Math.min(190, (190 * room) / (40 * Math.max(1, s.title.length)))))
+  const stacked = !!words && !!s.composer && (words.length + s.composer.length + 3) * 20 > room
+  const head = `<pgHead>${cell('center', 'top', `${esc(s.title)}${s.subtitle ? `<lb/><rend fontsize="60%">${esc(s.subtitle)}</rend>` : ''}`, `${titleSize}%`)}${cell('left', 'middle', esc(words) + (stacked ? `<lb/>${esc(s.composer)}` : ''))}${cell('right', 'middle', stacked ? '' : esc(s.composer))}${spacer}</pgHead>${s.copyright ? `<pgFoot>${cell('center', 'bottom', esc(s.copyright), '80%')}</pgFoot>` : ''}`
   const body = s.measures.map((_, m) => measure(s, m, parts.map((x) => x.i), staffNo, o)).join('')
   return `<?xml version="1.0" encoding="UTF-8"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><meiHead><fileDesc><titleStmt><title>${esc(s.title)}</title></titleStmt><pubStmt/></fileDesc></meiHead><music><body><mdiv><score><scoreDef meter.count="${meter0.beats}" meter.unit="${meter0.unit}">${head}<staffGrp ${multi ? 'symbol="bracket" bar.thru="false"' : ''}>${defs.join('')}</staffGrp></scoreDef><section>${body}</section></score></mdiv></body></music></mei>`
 }

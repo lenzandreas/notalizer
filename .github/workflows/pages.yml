@@ -1,7 +1,10 @@
-# Publishes the app on GitHub Pages. Started by hand: Actions > Pages > Run workflow.
-# Needs Settings > Pages > Source: GitHub Actions.
+# Publishes the app on GitHub Pages after every change on main, if the tests pass.
+# Can also be started by hand: Actions > Pages > Run workflow.
+# Needs Settings > Pages > Source: GitHub Actions, and main among the branches of the github-pages environment.
 name: Pages
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +23,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run build
+      - run: npm test
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }
       - id: deploy
