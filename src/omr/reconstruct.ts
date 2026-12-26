@@ -508,6 +508,11 @@ function collectHeads(art: PageArt, st: Staff, syms: Sym[], beams: Segment[]): H
   const s = st.s
   const heads = syms
     .filter((q) => HEADS.has(q.cls))
+    // far from the staff there are ledger lines; what has none belongs to a tempo mark
+    .filter((q) => {
+      const [from, to] = q.y < st.lines[0] ? [q.y - s * 0.7, st.lines[0] - s * 0.5] : [st.lines[4] + s * 0.5, q.y + s * 0.7]
+      return to - from < s * 1.8 || art.h.some((l) => l.x0 < q.x1 && l.x1 > q.x0 && l.x1 - l.x0 < s * 8 && l.y0 > from && l.y0 < to)
+    })
     .map((q): Head => ({ x0: q.x0, x1: q.x1, y: (q.y0 + q.y1) / 2, kind: q.cls as 'black', small: q.small, staff: st, dia: 0, octave: 0, dotAt: [], id: uid('n') }))
   const reach = (h: Head) => (h.small ? 1.1 : 1.6) * s
   const stems = art.v.filter((v) => v.y1 - v.y0 > s * 1.1 && v.w < s * 0.4 && v.y1 > st.lines[0] - 14 * s && v.y0 < st.lines[4] + 14 * s).map((v): Stem => ({ ...v, heads: [], up: true, beams: [] }))

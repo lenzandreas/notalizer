@@ -180,11 +180,14 @@ export function likelyMeter(bars: Written[][]): Meter | undefined {
   }
   return halves > 0 ? { beats: 6, unit: 8 } : best.meter
 }
-/** Triplets are often printed without a number after the first ones: three, six or more equal notes under one beam. */
+/** Triplets are often printed without a number after the first ones: three, six or more equal notes under one beam, or three with flags. */
 function fitTuplets(list: Written[], len: number) {
   const beams = list.filter((g, k) => g.beam && list[k - 1]?.beam !== g.beam).map((g) => list.filter((q) => q.beam === g.beam))
+  const flagged = (g?: Written) => g && !g.beam && g.heads.length && g.base >= 8
+  const same = (a?: Written, b?: Written) => a && b && flagged(a) && flagged(b) && a.base === b.base
+  const alone = list.flatMap((g, k) => (same(g, list[k + 1]) && same(g, list[k + 2]) && !same(g, list[k - 1]) && !same(g, list[k + 3]) ? [list.slice(k, k + 3)] : []))
   const made: Written[] = []
-  for (const own of beams) {
+  for (const own of [...beams, ...alone]) {
     if (sum(list) <= len + 1) break
     if (own.length % 3 || own.some((q) => q.tup || q.dots || q.base !== own[0].base)) continue
     for (let i = 0; i < own.length; i += 3) {
