@@ -9,6 +9,7 @@ import glyphs from './glyphs.json'
 import type { PageArt } from './page'
 import { analysePage, reconstruct, type Recognised } from './reconstruct'
 import { Matcher } from './shape'
+import { findStaves } from './staves'
 import { isMusicPdf, readVector } from './vector'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -74,9 +75,11 @@ export async function readImage(f: File, progress: Progress): Promise<Opened> {
   g.imageSmoothingQuality = 'high'
   g.drawImage(img, 0, 0, c.width, c.height)
   const r = readBitmap(g.getImageData(0, 0, c.width, c.height), matcher)
-  return finish(r ? [r] : [], true, progress)
+  // five pixels from line to line are too few to tell the symbols apart
+  const coarse = !!r && (findStaves(r)[0]?.s ?? 99) / k < 8
+  return finish(r ? [r] : [], true, progress, coarse)
 }
-async function finish(arts: PageArt[], scanned: boolean, progress: Progress): Promise<Opened> {
+async function finish(arts: PageArt[], scanned: boolean, progress: Progress, coarse = false): Promise<Opened> {
   const silent = arts.filter((a) => a.letters && !a.words.length)
   let noText = ''
   if (silent.length) {
@@ -90,6 +93,8 @@ async function finish(arts: PageArt[], scanned: boolean, progress: Progress): Pr
     }
   }
   const { score, doubtful } = recognise(arts)
+  if (scanned && (coarse || (doubtful.length > score.measures.length * 0.4 && score.measures.length > 3)))
+    return { score, note: `${coarse ? 'This picture is too coarse to be read well.' : 'Most of this scan could not be read reliably.'} Scan it again with 300 dpi, straight and evenly lit, or use a PDF made by a notation program.` }
   const where = doubtful.length ? ` Check bar${doubtful.length > 1 ? 's' : ''} ${doubtful.slice(0, 6).map((m) => barNumber(score, m)).join(', ')}${doubtful.length > 6 ? ' and others' : ''}, where the note values do not add up.` : ''
   return { score, note: (scanned ? 'Read from a scan. Expect mistakes and compare it with the original.' : 'Read from the PDF. Please compare it with the original.') + noText + where }
 }

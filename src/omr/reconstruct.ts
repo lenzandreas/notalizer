@@ -877,6 +877,7 @@ function readLyrics(words: Word[], dash: Word[], evs: Group[], st: Staff, out: M
     if (!raster && real.length > 2 && exact.length < real.length * 0.45) continue
     // every other verse may be in italics, but so are playing instructions
     if (r.filter((w) => w.italic).length > r.length / 2 && (real.length < 4 || exact.length < real.length * 0.7)) continue
+    if (/public domain|copyright|©|all rights|https?:|www\./i.test(real.map((w) => w.text).join(' '))) continue
     // chord names below the staff
     if (!raster && real.length > 2 && real.filter((w) => /^[A-H]/.test(w.text) && parseChord(w.text)).length > real.length * 0.7) continue
     let prev: { text: string; syl: SylType } | undefined
