@@ -2,7 +2,9 @@
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate'
 import type { Score } from '../model/types'
 import { engraveAsync, textToMei } from '../render/client'
-import { fromMei, fromMuseScore } from './foreign'
+import { fromMei } from './foreign'
+import { fromMuseScore } from './musescore'
+import { toMscz } from './musescore-write'
 import { fromMidi, toMidi } from './midi'
 import { fromMusicXml } from './musicxml-read'
 import { toMusicXml } from './musicxml-write'
@@ -71,10 +73,11 @@ export function download(data: BlobPart, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30_000)
 }
 
-export type Format = 'pdf' | 'musicxml' | 'mxl' | 'midi' | 'mp3' | 'wav' | 'svg' | 'png' | 'chordpro' | 'mei'
+export type Format = 'pdf' | 'musicxml' | 'mxl' | 'mscz' | 'midi' | 'mp3' | 'wav' | 'svg' | 'png' | 'chordpro' | 'mei'
 export const FORMATS: { id: Format; name: string; about: string; parts?: boolean }[] = [
   { id: 'pdf', name: 'PDF', about: 'For printing and sharing. Opens again here without loss.', parts: true },
-  { id: 'musicxml', name: 'MusicXML', about: 'The full score, for MuseScore, Sibelius, Finale, Dorico and others.' },
+  { id: 'mscz', name: 'MuseScore', about: 'Opens directly in MuseScore 3 and 4.' },
+  { id: 'musicxml', name: 'MusicXML', about: 'The full score, for Sibelius, Finale, Dorico and others.' },
   { id: 'mxl', name: 'Compressed MusicXML', about: 'The same content in a smaller file.' },
   { id: 'midi', name: 'MIDI', about: 'Notes for music software and keyboards.' },
   { id: 'mp3', name: 'MP3', about: 'A recording with your mixer settings.' },
@@ -99,6 +102,8 @@ export async function exportScore(s: Score, format: Format, o: { parts?: number[
       const container = `<?xml version="1.0" encoding="UTF-8"?><container><rootfiles><rootfile full-path="score.musicxml" media-type="application/vnd.recordare.musicxml+xml"/></rootfiles></container>`
       return download(zipSync({ mimetype: [strToU8('application/vnd.recordare.musicxml'), { level: 0 }], 'META-INF/container.xml': strToU8(container), 'score.musicxml': strToU8(toMusicXml(s)) }) as BlobPart, `${base}.mxl`, 'application/vnd.recordare.musicxml')
     }
+    case 'mscz':
+      return download(toMscz(s) as BlobPart, `${base}.mscz`, 'application/x-musescore')
     case 'midi':
       return download(toMidi(s) as BlobPart, `${base}.mid`, 'audio/midi')
     case 'chordpro':

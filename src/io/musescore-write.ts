@@ -1,0 +1,234 @@
+/** Score → MuseScore file (format 3.01, which every MuseScore from 3.0 on opens). */
+import { strToU8, zipSync } from 'fflate'
+import { voicingFor } from '../model/chords'
+import { evTicks } from '../model/duration'
+import { drumOf, lofOf, midiOf, writtenFifths } from '../model/pitch'
+import { isCompound } from '../model/duration'
+import { measureLen, meterAt } from '../model/score'
+import { PPQ, type Artic, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score } from '../model/types'
+import { esc, JUMP_TEXT } from './mei'
+
+const TYPE: Record<number, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th' }
+const CLEF: Record<ClefName, string> = { G: 'G', F: 'F', C: 'C3', T: 'C4', G8vb: 'G8vb', perc: 'PERC' }
+const ARTIC: Partial<Record<Artic, string>> = { stacc: 'articStaccatoAbove', ten: 'articTenutoAbove', acc: 'articAccentAbove', marc: 'articMarcatoAbove' }
+const VELOCITY = { ppp: 16, pp: 33, p: 49, mp: 64, mf: 80, f: 96, ff: 112, fff: 126 }
+const tag = (n: string, v: string | number | undefined) => (v === undefined || v === '' ? '' : `<${n}>${typeof v === 'string' ? esc(v) : v}</${n}>`)
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
+/** Ticks as a fraction of a whole note */
+function frac(t: number): string {
+  const g = gcd(Math.abs(Math.round(t)), PPQ * 4) || 1
+  return `${Math.round(t) / g}/${(PPQ * 4) / g}`
+}
+interface Place {
+  m: number
+  t: number
+}
+/** The way from one place to another as MuseScore counts it: bars, then the difference of the positions in them */
+function way(a: Place, b: Place): string {
+  const [m, t] = [b.m - a.m, b.t - a.t]
+  return `<location>${m ? `<measures>${m}</measures>` : ''}${t ? `<fractions>${frac(t)}</fractions>` : ''}</location>`
+}
+const line = (type: string, body: string, from: Place, to: Place) => `<Spanner type="${type}">${body}<next>${way(from, to)}</next></Spanner>`
+const lineEnd = (type: string, from: Place, to: Place) => `<Spanner type="${type}"><prev>${way(to, from)}</prev></Spanner>`
+
+export function toMuseScore(s: Score): string {
+  const wide = s.settings.paper === 'letter' ? [8.5, 11] : [8.27, 11.69]
+  const style = `<Style><pageWidth>${wide[0]}</pageWidth><pageHeight>${wide[1]}</pageHeight><pagePrintableWidth>${wide[0] - 1.18}</pagePrintableWidth>${s.settings.swing > 0.5 ? `<swingUnit>eighth</swingUnit><swingRatio>${Math.round(s.settings.swing * 100)}</swingRatio>` : ''}${s.settings.measureNumbers ? '' : '<showMeasureNumber>0</showMeasureNumber>'}<Spatium>${((1.75 * s.settings.staffSize) / 100).toFixed(3)}</Spatium></Style>`
+  const meta = Object.entries({ workTitle: s.title, composer: s.composer, lyricist: s.lyricist, copyright: s.copyright, source: '' }).map(([k, v]) => `<metaTag name="${k}">${esc(v)}</metaTag>`)
+  let no = 0
+  const parts = s.parts.map((p) => {
+    const staves = p.clefs.map((c, i) => {
+      const kind = p.percussion ? '<StaffType group="percussion"><name>perc5Line</name><keysig>0</keysig></StaffType>' : '<StaffType group="pitched"><name>stdNormal</name></StaffType>'
+      return `<Staff id="${++no}">${kind}${i === 0 && p.clefs.length > 1 ? `<bracket type="1" span="${p.clefs.length}" col="0"/><barLineSpan>1</barLineSpan>` : ''}${c === 'G' ? '' : tag('defaultClef', CLEF[c])}</Staff>`
+    })
+    const sound = `<Channel><program value="${p.program}"/><controller ctrl="7" value="${Math.round(p.volume * 127)}"/><controller ctrl="10" value="${Math.min(127, Math.round(64 + p.pan * 63))}"/>${p.mute ? '<mute>1</mute>' : ''}</Channel>`
+    return `<Part>${staves.join('')}${tag('trackName', p.name)}<Instrument>${tag('longName', p.name)}${tag('shortName', p.abbr)}${tag('trackName', p.name)}${p.transpose.chrom ? `<transposeDiatonic>${p.transpose.dia}</transposeDiatonic><transposeChromatic>${p.transpose.chrom}</transposeChromatic>` : ''}${p.percussion ? '<useDrumset>1</useDrumset>' : ''}${p.clefs.map((c, i) => (i || c !== 'G' ? `<clef${i ? ` staff="${i + 1}"` : ''}>${CLEF[c]}</clef>` : '')).join('')}${sound}</Instrument></Part>`
+  })
+  no = 0
+  const music = s.parts.map((p, pi) =>
+    p.clefs
+      .map((_, si) => {
+        const box = no++ ? '' : heading(s)
+        return `<Staff id="${no}">${box}${s.measures.map((_, m) => measure(s, p, pi, si, m)).join('\n')}</Staff>`
+      })
+      .join('\n'),
+  )
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<museScore version="3.01"><Score><LayerTag id="0" tag="default"></LayerTag><currentLayer>0</currentLayer><Division>480</Division>${style}<showInvisible>1</showInvisible><showUnprintable>1</showUnprintable><showFrames>1</showFrames><showMargins>0</showMargins>${meta.join('')}
+${parts.join('\n')}
+${music.join('\n')}
+</Score></museScore>
+`
+}
+/** The same, packed as MuseScore saves it. */
+export function toMscz(s: Score): Uint8Array {
+  const name = 'score.mscx'
+  return zipSync({ 'META-INF/container.xml': strToU8(`<?xml version="1.0" encoding="UTF-8"?><container><rootfiles><rootfile full-path="${name}"/></rootfiles></container>`), [name]: strToU8(toMuseScore(s)) })
+}
+function heading(s: Score): string {
+  const t = (style: string, v: string) => (v ? `<Text><style>${style}</style><text>${esc(v)}</text></Text>` : '')
+  const all = t('Title', s.title) + t('Subtitle', s.subtitle) + t('Composer', s.composer) + t('Lyricist', s.lyricist)
+  return all && `<VBox><height>10</height>${all}</VBox>`
+}
+
+function measure(s: Score, p: Part, pi: number, si: number, m: number): string {
+  const info = s.measures[m]
+  const pm = p.measures[m]
+  const len = measureLen(s, m)
+  const top = pi === 0 && si === 0
+  let head = ''
+  if (info.length) head += '<irregular>1</irregular>'
+  if (info.repeatStart) head += '<startRepeat/>'
+  if (info.repeatEnd) head += `<endRepeat>${info.repeatEnd}</endRepeat>`
+  if (top) {
+    const b = s.measures[m + 1]?.break
+    if (b) head += `<LayoutBreak><subtype>${b === 'page' ? 'page' : 'line'}</subtype></LayoutBreak>`
+    if (info.jump) head += jump(info.jump)
+  }
+  const voices = pm.staves[si].map((v, vi) => {
+    let o = ''
+    const first = vi === 0
+    if (first) {
+      if (m === 0) o += clef(pm.clefs?.[si])
+      if (info.key && !p.percussion) o += `<KeySig><accidental>${writtenFifths(info.key.fifths, p.transpose)}</accidental>${info.key.minor ? '<mode>minor</mode>' : ''}</KeySig>`
+      if (info.meter) o += `<TimeSig><sigN>${info.meter.beats}</sigN><sigD>${info.meter.unit}</sigD></TimeSig>`
+      if (top) {
+        o += voltas(s, m)
+        if (info.tempo) {
+          const dotted = isCompound(meterAt(s, m))
+          o += `<Tempo><tempo>${((info.tempo * (dotted ? 1.5 : 1)) / 60).toFixed(5)}</tempo><followText>1</followText><text><sym>metNoteQuarterUp</sym>${dotted ? '<sym>space</sym><sym>metAugmentationDot</sym>' : ''} = ${info.tempo}</text></Tempo>`
+        }
+        if (info.section) o += `<RehearsalMark><text>${esc(info.section)}</text></RehearsalMark>`
+      }
+    }
+    const chords = first && si === 0 ? [...pm.chords] : []
+    let pos = 0
+    v.forEach((e, i) => {
+      const d = evTicks(e, len)
+      while (chords.length && chords[0].tick < pos + d) {
+        const c = chords.shift()!
+        const off = c.tick - pos
+        o += off ? `<location><fractions>${frac(off)}</fractions></location>${harmony(s, c)}<location><fractions>${frac(-off)}</fractions></location>` : harmony(s, c)
+      }
+      o += event(s, p, pi, si, vi, { m, t: pos }, e, d, v[i - 1], v[i + 1])
+      pos += d
+      for (const sp of p.spans) if (sp.kind !== 'slur' && sp.end === e.id) o += hairpinEnd(s, p, sp.start, { m, t: pos })
+    })
+    // a new clef stands before the bar line
+    if (first) o += clef(p.measures[m + 1]?.clefs?.[si])
+    if (first && top && m === s.measures.length - 1) o += voltaEnd(s, m + 1, { m, t: len })
+    if (first && (info.barline === 'double' || info.barline === 'final') && !info.repeatEnd) o += `<BarLine><subtype>${info.barline === 'final' ? 'end' : 'double'}</subtype></BarLine>`
+    return `<voice>${o}</voice>`
+  })
+  return `<Measure${info.length ? ` len="${frac(len)}"` : ''}>${head}${voices.join('')}</Measure>`
+}
+const clef = (c: ClefName | null | undefined) => (c ? `<Clef><concertClefType>${CLEF[c]}</concertClefType><transposingClefType>${CLEF[c]}</transposingClefType></Clef>` : '')
+const sameVolta = (s: Score, a: number, b: number) => !!s.measures[a]?.volta && s.measures[a]?.volta?.join() === s.measures[b]?.volta?.join() && !s.measures[Math.min(a, b)].repeatEnd
+function voltas(s: Score, m: number): string {
+  const v = s.measures[m].volta
+  let o = voltaEnd(s, m, { m, t: 0 })
+  if (v && !sameVolta(s, m - 1, m)) {
+    let e = m + 1
+    while (e < s.measures.length && sameVolta(s, e - 1, e)) e++
+    const to = e < s.measures.length ? { m: e, t: 0 } : { m: e - 1, t: measureLen(s, e - 1) }
+    o += line('Volta', `<Volta>${s.measures[e - 1].repeatEnd ? '<endHook type="hook"/><endHookType>1</endHookType>' : ''}<beginText>${v.join(', ')}.</beginText><endings>${v.join(', ')}</endings></Volta>`, { m, t: 0 }, to)
+  }
+  return o
+}
+/** Closes the ending that ran up to bar `m`, if there was one. */
+function voltaEnd(s: Score, m: number, here: Place): string {
+  if (!s.measures[m - 1]?.volta || sameVolta(s, m - 1, m)) return ''
+  let a = m - 1
+  while (sameVolta(s, a - 1, a)) a--
+  return lineEnd('Volta', { m: a, t: 0 }, here)
+}
+function jump(j: NonNullable<Score['measures'][number]['jump']>): string {
+  const mark = (side: string, text: string, label: string) => `<Marker><style>Repeat Text ${side}</style><text>${text}</text><label>${label}</label></Marker>`
+  if (j === 'segno') return mark('Left', '<sym>segno</sym>', 'segno')
+  if (j === 'coda') return mark('Left', '<sym>coda</sym>', 'codab')
+  if (j === 'toCoda') return mark('Right', 'To Coda', 'coda')
+  if (j === 'fine') return mark('Right', 'Fine', 'fine')
+  const until = j.endsWith('Fine') ? 'fine' : j.endsWith('Coda') ? 'coda' : 'end'
+  return `<Jump><style>Repeat Text Right</style><text>${JUMP_TEXT[j]}</text><jumpTo>${j.startsWith('ds') ? 'segno' : 'start'}</jumpTo><playUntil>${until}</playUntil><continueAt>${until === 'coda' ? 'codab' : ''}</continueAt></Jump>`
+}
+const tpc = (x: { step: Note['step']; alter: number }) => lofOf(x) + 14
+function harmony(s: Score, c: ChordSym): string {
+  const v = c.voicing ?? (s.settings.diagrams === 'inline' ? voicingFor(c, s.settings.tuning) : undefined)
+  let box = ''
+  if (v) {
+    const hi = Math.max(...v.frets)
+    const base = hi <= 4 ? 1 : Math.min(...v.frets.filter((f) => f > 0))
+    const strings = v.frets.map((f, i) => `<string no="${i}">${f <= 0 ? `<marker>${f < 0 ? 'cross' : 'circle'}</marker>` : `<dot fret="${f - base + 1}">normal</dot>`}</string>`)
+    box = `<FretDiagram>${v.frets.length === 6 ? '' : `<strings>${v.frets.length}</strings>`}${base > 1 ? `<fretOffset>${base - 1}</fretOffset>` : ''}<fretDiagram version="2">${strings.join('')}</fretDiagram></FretDiagram>`
+  }
+  return `${box}<Harmony><root>${tpc(c.root)}</root>${tag('name', c.kind.replaceAll('♭', 'b').replaceAll('♯', '#').replaceAll('ø', '0'))}${c.bass ? `<base>${tpc(c.bass)}</base>` : ''}</Harmony>`
+}
+/** Where an event of the part stands */
+function placeOf(s: Score, p: Part, id: string): Place | undefined {
+  for (let m = 0; m < p.measures.length; m++)
+    for (const v of p.measures[m].staves.flat()) {
+      let t = 0
+      for (const e of v) {
+        if (e.id === id) return { m, t }
+        t += evTicks(e, measureLen(s, m))
+      }
+    }
+}
+function hairpinEnd(s: Score, p: Part, start: string, here: Place): string {
+  const a = placeOf(s, p, start)
+  return a ? lineEnd('HairPin', a, here) : ''
+}
+function event(s: Score, p: Part, pi: number, si: number, vi: number, at: Place, e: Ev, ticks: number, prev?: Ev, next?: Ev): string {
+  let o = ''
+  if (e.dyn) o += `<Dynamic><subtype>${e.dyn}</subtype><velocity>${VELOCITY[e.dyn]}</velocity></Dynamic>`
+  if (e.text) o += `<StaffText><text><i>${esc(e.text)}</i></text></StaffText>`
+  for (const sp of p.spans) {
+    if (sp.kind === 'slur' || sp.start !== e.id) continue
+    const z = placeOf(s, p, sp.end)
+    const last = z && p.measures[z.m].staves.flat(2).find((x) => x.id === sp.end)
+    if (z && last) o += line('HairPin', `<HairPin><subtype>${sp.kind === 'cresc' ? 0 : 1}</subtype></HairPin>`, at, { m: z.m, t: z.t + evTicks(last, measureLen(s, z.m)) })
+  }
+  const tu = e.tuplet
+  if (tu && prev?.tuplet?.id !== tu.id) {
+    const v = p.measures[at.m].staves[si][vi]
+    const total = v.filter((x) => x.tuplet?.id === tu.id).reduce((a, x) => a + evTicks(x, 0), 0)
+    const unit = total / tu.den
+    const base = [1, 2, 4, 8, 16, 32, 64].find((b) => (PPQ * 4) / b <= unit + 1) ?? 8
+    o += `<Tuplet><normalNotes>${tu.den}</normalNotes><actualNotes>${tu.num}</actualNotes><baseNote>${TYPE[base]}</baseNote><Number><style>Tuplet</style><text>${tu.num}</text></Number></Tuplet>`
+  }
+  if (e.artics?.includes('fermata')) o += '<Fermata><subtype>fermataAbove</subtype></Fermata>'
+  const length = e.full ? `<durationType>measure</durationType><duration>${frac(ticks)}</duration>` : `${e.dur.dots ? `<dots>${e.dur.dots}</dots>` : ''}<durationType>${TYPE[e.dur.base]}</durationType>`
+  if (!e.notes.length) o += `<Rest>${length}</Rest>`
+  else {
+    const spell = (n: Note) => {
+      if (p.percussion) return `<pitch>${drumOf(n).midi}</pitch><tpc>14</tpc>${drumOf(n).x ? '<head>cross</head>' : ''}`
+      // written → sounding, in fifths
+      const shift = 7 * p.transpose.chrom - 12 * p.transpose.dia
+      return `<pitch>${midiOf(n) + p.transpose.chrom}</pitch><tpc>${tpc(n) + shift}</tpc>${p.transpose.chrom ? `<tpc2>${tpc(n)}</tpc2>` : ''}`
+    }
+    for (const g of e.graces ?? []) o += `<Chord><durationType>${TYPE[g.base]}</durationType><${g.slash ? 'acciaccatura' : 'appoggiatura'}/>${g.notes.map((n) => `<Note>${spell(n)}</Note>`).join('')}</Chord>`
+    const lyrics = (e.lyrics ?? []).map((l, i) => (l ? `<Lyrics>${i ? `<no>${i}</no>` : ''}${l.syl === 'single' ? '' : `<syllabic>${l.syl}</syllabic>`}<text>${esc(l.text)}</text></Lyrics>` : '')).join('')
+    const artics = (e.artics ?? []).map((a) => (ARTIC[a] ? `<Articulation><subtype>${ARTIC[a]}</subtype></Articulation>` : '')).join('')
+    const slurs = p.spans
+      .filter((x) => x.kind === 'slur')
+      .map((x) => {
+        const other = x.start === e.id ? placeOf(s, p, x.end) : x.end === e.id ? placeOf(s, p, x.start) : undefined
+        return !other ? '' : x.start === e.id ? line('Slur', '<Slur></Slur>', at, other) : lineEnd('Slur', other, at)
+      })
+      .join('')
+    // ties
+    const before = prev ?? s.parts[pi].measures[at.m - 1]?.staves[si]?.[vi]?.at(-1)
+    const start = before && (prev ? { m: at.m, t: at.t - evTicks(prev, measureLen(s, at.m)) } : { m: at.m - 1, t: measureLen(s, at.m - 1) - evTicks(before, measureLen(s, at.m - 1)) })
+    const after = next ?? s.parts[pi].measures[at.m + 1]?.staves[si]?.[vi]?.[0]
+    const end = next ? { m: at.m, t: at.t + ticks } : { m: at.m + 1, t: 0 }
+    const notes = e.notes.map((n) => {
+      const same = (x: Note) => midiOf(x) === midiOf(n)
+      const out = n.tie && after?.notes.some(same) ? line('Tie', '<Tie></Tie>', at, end) : ''
+      const into = start && before!.notes.some((x) => x.tie && same(x)) ? lineEnd('Tie', start, at) : ''
+      return `<Note>${into}${out}${spell(n)}</Note>`
+    })
+    o += `<Chord>${e.beam ? `<BeamMode>${e.beam === 'break' ? 'begin' : 'mid'}</BeamMode>` : ''}${length}${lyrics}${artics}${slurs}${notes.join('')}</Chord>`
+  }
+  if (tu && next?.tuplet?.id !== tu.id) o += '<endTuplet/>'
+  return o
+}

@@ -66,6 +66,9 @@ export function fromMusicXml(src: string): Score {
   if (!count) throw new Error('The file contains no measures.')
   s.measures = Array.from({ length: count }, (): MeasureInfo => ({ id: uid('m') }))
   const lengths: number[] = Array(count).fill(0)
+  const shortest: number[] = Array(count).fill(Infinity)
+  // these programs write every bar in full, so one that falls short is meant to be short
+  const careful = /MuseScore|Sibelius|Finale|Dorico/i.test(text(kid(kid(root, 'identification'), 'encoding'), 'software') ?? '')
   const raws: { part: Part; bars: { voices: Map<string, Raw[]>; chords: ChordSym[]; clefs: (ClefName | null)[] }[] }[] = []
 
   for (const xp of xmlParts) {
@@ -95,11 +98,13 @@ export function fromMusicXml(src: string): Score {
     let wedge: { kind: 'cresc' | 'dim'; start?: string } | undefined
     let lastEv: Ev | undefined
     let openVolta: number[] | undefined
+    let nextClefs: (ClefName | null)[] = []
 
     kids(xp, 'measure').forEach((xm, m) => {
       const info = s.measures[m]
       const first = raws.length === 0
-      const bar: (typeof bars)[number] = { voices: new Map(), chords: [], clefs: [] }
+      const bar: (typeof bars)[number] = { voices: new Map(), chords: [], clefs: nextClefs }
+      nextClefs = []
       bars.push(bar)
       let pos = 0
       let maxPos = 0
@@ -131,6 +136,8 @@ export function fromMusicXml(src: string): Score {
               if (cn === 'perc') part.percussion = true
               if (m === 0 && pos === 0) part.clefs[i] = cn
               else if (pos === 0) bar.clefs[i] = cn
+              // within or at the end of a bar: it counts from the next bar on
+              else nextClefs[i] = cn
             }
             if (first) {
               const k = kid(e, 'key')
@@ -295,6 +302,7 @@ export function fromMusicXml(src: string): Score {
       }
       if (openVolta) info.volta = openVolta
       lengths[m] = Math.max(lengths[m], maxPos)
+      shortest[m] = Math.min(shortest[m], maxPos)
       tupId = {}
     })
     raws.push({ part, bars })
@@ -306,7 +314,7 @@ export function fromMusicXml(src: string): Score {
   s.measures[0].tempo ??= 100
   s.measures.forEach((info, m) => {
     const nominal = meterTicks(meterAt(s, m))
-    if (lengths[m] && lengths[m] !== nominal && (lengths[m] > nominal || m === 0 || m === count - 1 || kids(xmlParts[0], 'measure')[m]?.getAttribute('implicit') === 'yes')) info.length = lengths[m]
+    if (lengths[m] && lengths[m] !== nominal && (lengths[m] > nominal || m === 0 || m === count - 1 || (careful && shortest[m] === lengths[m]) || kids(xmlParts[0], 'measure')[m]?.getAttribute('implicit') === 'yes')) info.length = lengths[m]
   })
 
   for (const { part, bars } of raws) {
@@ -389,8 +397,8 @@ function readNote(e: Element, perc: boolean, drumMap: Map<string, number>): Note
 function articulate(nt: Element | undefined, ev: Ev) {
   const set = new Set<Artic>(ev.artics)
   const a = kid(nt, 'articulations')
-  if (kid(a, 'staccato') || kid(a, 'staccatissimo')) set.add('stacc')
-  if (kid(a, 'tenuto')) set.add('ten')
+  if (kid(a, 'staccato') || kid(a, 'staccatissimo') || kid(a, 'detached-legato') || kid(a, 'spiccato')) set.add('stacc')
+  if (kid(a, 'tenuto') || kid(a, 'detached-legato')) set.add('ten')
   if (kid(a, 'accent')) set.add('acc')
   if (kid(a, 'strong-accent')) set.add('marc')
   if (kid(nt, 'fermata')) set.add('fermata')
