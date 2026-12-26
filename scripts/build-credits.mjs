@@ -36,6 +36,13 @@ Bravura, Leland, Emmentaler and other music fonts under the SIL Open Font Licens
 Tesseract language data for English and German (public/ocr)
   Apache License 2.0. https://github.com/tesseract-ocr/tessdata_best
 
+Networks for listening to recordings, all under the MIT License and unchanged apart from their file format:
+SCNet (Weinan Tong et al., github.com/starrytong/SCNet; ONNX file from huggingface.co/audiojs/scnet),
+SwiftF0 (Lars Nieradzik, github.com/lars76/swift-f0) and
+Beat This! (Francesco Foscarin, Jan Schlüter, Gerhard Widmer, github.com/CPJKU/beat_this; ONNX file from
+huggingface.co/nilsbc/beat-this-onnx).
+The syllable detector learnt from "vocadito" (Rachel Bittner et al., zenodo.org/records/5578807, CC BY 4.0).
+
 alphaTab (reads Guitar Pro files) is used unchanged under the Mozilla Public License 2.0.
 Verovio and lamejs are used under the GNU Lesser General Public License 3. Their unchanged sources
 are available at the addresses below, and you may replace them in a build of your own.

@@ -45,7 +45,7 @@ async function getModel(base: string) {
 function runtime(base: string): Runtime {
   // a file of its own, because its threads start from it
   ort.env.wasm.wasmPaths = { mjs: new URL(ortScript, self.location.href).href, wasm: new URL(ortWasm, self.location.href).href }
-  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, Math.max(1, navigator.hardwareConcurrency - 1 || 1)) : 1
+  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1
   ort.env.logLevel = 'error'
   const open = new Map<string, Promise<ort.InferenceSession>>()
   return {

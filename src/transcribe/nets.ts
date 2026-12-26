@@ -114,8 +114,8 @@ export async function singingVoice(r: Runtime, x: Float32Array, progress: Progre
   const s = await r.open('voice')
   const [N, HOP, T, LEN] = [4096, 1024, 476, 485100]
   const F = N / 2 + 1
-  // neighbouring pieces share a quarter, faded into each other
-  const STEP = Math.round(LEN * 0.75)
+  // neighbouring pieces share a tenth, faded into each other; more overlap costs time and gains nothing
+  const STEP = Math.round(LEN * 0.9)
   const n = x.length
   let mean = 0
   for (const v of x) mean += v / n

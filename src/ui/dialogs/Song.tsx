@@ -168,7 +168,7 @@ export function SongDialog() {
           </button>
           {voiceField}
           <p className="tip">
-            {voice ? `Separating the voice makes songs with singing far more accurate. It takes about as long as the song${PHONE ? ', on a phone several times as long, and may need more memory than it has' : ' on a fast computer'}. ` : 'Without separating the voice you get a quick, rougher draft. This also suits music without singing. '}
+            {voice ? `Separating the voice makes songs with singing far more accurate. ${PHONE ? 'On a phone it is very slow and may run out of memory; a computer does it better' : 'It takes one to three times as long as the song'}. ` : 'Without separating the voice you get a quick, rougher draft. This also suits music without singing. '}
             You get the melody with chord symbols as a draft to correct. A clear lead voice over a light accompaniment works best; dense mixes and choirs are harder. Only use recordings you are allowed to transcribe.
           </p>
         </>

@@ -1,4 +1,7 @@
-/** Where a voice begins a new syllable: a tiny network over the sound around each moment. */
+/**
+ * Where a voice begins a new syllable: a tiny network over the sound around each moment. It was trained on the note
+ * starts of "vocadito" (Bittner et al. 2021, CC BY 4.0) with this file's own features.
+ */
 import { fft, hann } from './dsp'
 import type { Curve } from './voice'
 
