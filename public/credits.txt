@@ -20,6 +20,10 @@ Beat This! (Francesco Foscarin, Jan Schlüter, Gerhard Widmer, github.com/CPJKU/
 huggingface.co/nilsbc/beat-this-onnx).
 The syllable detector learnt from "vocadito" (Rachel Bittner et al., zenodo.org/records/5578807, CC BY 4.0).
 
+The network that finds the signs of music in scans (public/models/signs.onnx) was made for Notalizer. It learnt from
+public-domain scores of "PDMX" (Phillip Long et al., zenodo.org/records/15571083, CC BY 4.0) and of the OpenScore Lieder
+Corpus (github.com/OpenScore/Lieder, CC0), printed with the music fonts named above.
+
 alphaTab (reads Guitar Pro files) is used unchanged under the Mozilla Public License 2.0.
 Verovio and lamejs are used under the GNU Lesser General Public License 3. Their unchanged sources
 are available at the addresses below, and you may replace them in a build of your own.

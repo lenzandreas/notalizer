@@ -991,6 +991,8 @@ function assemble(d: {
   lyricsOf: Map<Group, ({ text: string; syl: SylType } | null)[]>
   meter0: Meter
 }): Recognised {
+  // chord names come in numbers; a few single ones are other letters
+  if (d.bars.reduce((a, b) => a + b.chords.length, 0) < d.bars.length / 8) for (const b of d.bars) b.chords = []
   const { bars } = d
   if (!bars.length) throw new Error('Staves were found, but no notes.')
   const doubtful: number[] = []

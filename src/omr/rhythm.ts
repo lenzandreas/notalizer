@@ -225,20 +225,25 @@ function align(list: Written[], ref: Written[], together: (a: Written, b: Writte
 function lay(list: Written[], len: number, placed: boolean): Placed[] {
   const out: Placed[] = []
   let t = 0
-  const rests = (a: number, b: number) => {
-    for (const d of splitTicks(a, b - a, { beats: 4, unit: 4 }, { rest: true })) out.push({ base: d.base, dots: d.dots })
+  /** What is finer than a 64th cannot be written */
+  const rests = (to: number) => {
+    for (const d of splitTicks(t, to - t, { beats: 4, unit: 4 }, { rest: true })) {
+      out.push({ base: d.base, dots: d.dots })
+      t += durTicks(d)
+    }
   }
   for (const g of list) {
-    const inside = g.tup && out.at(-1)?.tup?.id === g.tup.id
-    // a triplet is written whole or not at all
-    if (g.tup && !inside && t + sum(list.filter((q) => q.tup?.id === g.tup!.id)) > len + 1) break
-    const at = placed && !inside ? (g.at ?? t) : t
-    if (at > t) rests(t, at)
-    t = Math.max(t, at)
-    const d = ticks(g)
+    // a triplet is written in one piece or not at all
+    const own = list.filter((q) => g.tup && q.tup?.id === g.tup.id)
+    const whole = Math.round(sum(own)) % (PPQ / 16) === 0 && list.indexOf(own[own.length - 1]) - list.indexOf(own[0]) === own.length - 1
+    const tup = whole ? g.tup : undefined
+    const inside = tup && out.at(-1)?.tup?.id === tup.id
+    if (tup && !inside && t + sum(own) > len + 1) break
+    if (placed && !inside && g.at !== undefined && g.at > t) rests(g.at)
+    const d = ticks({ ...g, tup })
     if (t + d > len + 1) {
       const fit = exactDur(len - t)
-      if (t < len && fit && !g.tup) {
+      if (t < len && fit && !tup) {
         g.at = t
         out.push({ base: fit.base, dots: fit.dots, g })
         t = len
@@ -246,10 +251,10 @@ function lay(list: Written[], len: number, placed: boolean): Placed[] {
       break
     }
     g.at = t
-    out.push({ base: g.base, dots: g.dots, tup: g.tup, g })
+    out.push({ base: g.base, dots: g.dots, tup, g })
     t += d
   }
   t = Math.round(t)
-  if (t < len) rests(t, len)
+  if (t < len) rests(len)
   return out
 }
