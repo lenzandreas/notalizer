@@ -1,6 +1,7 @@
 /** Reads the drawing operations of a PDF page: lines, outlines and text with their positions. */
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import type { Blob, PageArt, Word } from './page'
+import { smuflClass } from './smufl'
 import { boundsOf, curveTo, gridOf, type Rings } from './shape'
 
 type M = [number, number, number, number, number, number]
@@ -60,10 +61,10 @@ export async function readVector(pdfjs: typeof import('pdfjs-dist'), page: PDFPa
   let [cs, ws, hs, rise, leading, mode] = [0, 0, 1, 0, 0, 0]
   const runs: Word[] = []
 
-  const addBlob = (rings: Rings, curved: boolean, base?: number) => {
+  const addBlob = (rings: Rings, curved: boolean, base?: number, cls?: string, em?: number) => {
     const b = boundsOf(rings)
     let g: Float32Array | undefined
-    if (Number.isFinite(b.x0)) out.blobs.push({ ...b, rings, curved, base, grid: () => (g ??= gridOf(rings, b)) } satisfies Blob)
+    if (Number.isFinite(b.x0)) out.blobs.push({ ...b, rings, curved, base, cls, em, grid: () => (g ??= gridOf(rings, b)) } satisfies Blob)
   }
   const line = (x0: number, y0: number, x1: number, y1: number, w: number) => {
     const dx = Math.abs(x1 - x0)
@@ -144,11 +145,13 @@ export async function readVector(pdfjs: typeof import('pdfjs-dist'), page: PDFPa
       x += (adv + cs + (g.isSpace ? ws : 0)) * hs
       if (music || /[\uE000-\uF8FF]/.test(g.unicode)) {
         flush()
+        const cls = smuflClass(font.name, g.unicode)
+        if (cls === '') continue
         const key = `${fontId}_path_${g.fontChar}`
         const p = page.commonObjs.has(key) ? (page.commonObjs.get(key) as { path?: ArrayLike<number> } | null)?.path : undefined
         if (!p || !Object.keys(p).length) continue
         const { rings, curved } = toRings(p, mul(mul(dir, [size * hs, 0, 0, size, x - (adv + cs + (g.isSpace ? ws : 0)) * hs, rise]), [1, 0, 0, 1, 0, 0]))
-        addBlob(rings, curved, gy)
+        addBlob(rings, curved, gy, cls, px)
         continue
       }
       if (g.isSpace || !g.unicode.trim()) {
@@ -256,15 +259,26 @@ function solid(rings: Rings, b: { x0: number; x1: number; y0: number; y1: number
 }
 /** Letters of one word may come in several pieces. */
 export function joinWords(runs: Word[]): Word[] {
-  const sorted = [...runs].sort((a, b) => a.y - b.y || a.x0 - b.x0)
+  const add = (p: Word, r: Word) => {
+    p.runs = [...p.runs!, ...r.runs!]
+    p.text += r.text
+    p.x1 = Math.max(p.x1, r.x1)
+  }
+  const fits = (w: Word, r: Word, back: number) => Math.abs(w.y - r.y) < r.size * 0.12 && r.x0 - w.x1 < Math.min(r.size, w.size) * 0.07 && r.x0 - w.x1 > -r.size * back && Math.abs(w.size - r.size) < r.size * 0.25
+  // first in the order of drawing, because words of two voices may lie on top of each other
+  const drawn: Word[] = []
+  for (const r of runs) {
+    const p = drawn[drawn.length - 1]
+    if (p && r.x0 > p.x0 && fits(p, r, 0.4)) add(p, r)
+    else drawn.push({ ...r })
+  }
+  // some programs draw a text twice to make it look bold
+  const once = drawn.filter((r, i) => !drawn.some((q, k) => k < i && q.text === r.text && Math.abs(q.x0 - r.x0) < r.size * 0.15 && Math.abs(q.y - r.y) < r.size * 0.15))
   const out: Word[] = []
-  for (const r of sorted) {
-    const p = out.findLast((w) => Math.abs(w.y - r.y) < r.size * 0.12 && r.x0 - w.x1 < Math.min(r.size, w.size) * 0.07 && r.x0 - w.x1 > -r.size * 0.4 && Math.abs(w.size - r.size) < r.size * 0.25)
-    if (p) {
-      p.runs = [...p.runs!, ...r.runs!]
-      p.text += r.text
-      p.x1 = Math.max(p.x1, r.x1)
-    } else out.push({ ...r })
+  for (const r of once.sort((a, b) => a.y - b.y || a.x0 - b.x0)) {
+    const p = out.findLast((w) => fits(w, r, 0.15))
+    if (p) add(p, r)
+    else out.push(r)
   }
   return out
 }

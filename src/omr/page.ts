@@ -24,6 +24,8 @@ export interface Blob {
   base?: number
   /** What it is, if already known */
   cls?: string
+  /** Size of the font it comes from */
+  em?: number
 }
 export interface Word {
   text: string

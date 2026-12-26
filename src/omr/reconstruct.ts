@@ -33,7 +33,10 @@ interface Head {
   dia: number
   stem?: Stem
   alter?: number
-  dots: number
+  /** Octaves up or down by an 8va line */
+  octave: number
+  /** Heights of its augmentation dots */
+  dotAt: number[]
   id: string
 }
 interface Stem extends Segment {
@@ -85,10 +88,15 @@ export function analysePage(art: PageArt, matcher: Matcher, index: number): Page
     const s = space((b.y0 + b.y1) / 2)
     const w = (b.x1 - b.x0) / s
     const h = (b.y1 - b.y0) / s
-    if (w > 60 || h > 60 || w < 0.12 || h < 0.12) continue
+    // a beam may be as long as the line
+    if ((w > 60 && (b.curved || art.raster)) || h > 60 || w < 0.12 || h < 0.12) continue
     const base = { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, small: false, cost: 0 }
     if (b.cls) {
-      syms.push({ ...base, cls: b.cls })
+      // four staff spaces are the full size of a music font
+      const small = b.em ? b.em < s * 3.3 : false
+      if (/^(gclef|fclef)8$/.test(b.cls)) syms.push({ ...base, cls: b.cls.slice(0, -1), small, y: b.base ?? base.y }, { ...base, cls: 'd8', small, y0: b.y1 - s, y: b.y1 - s / 2 })
+      // dots are drawn from different origins; their middle is what counts
+      else syms.push({ ...base, cls: b.cls, small, y: b.cls === 'dot' ? base.y : (b.base ?? base.y) })
       continue
     }
     // a bar with straight edges: beam or rest
@@ -302,7 +310,17 @@ export function reconstruct(pages: Page[]): Recognised {
     const { art, systems } = page
     if (pageNo === 0) readHeading(art, systems[0], heading)
     // chord names are claimed first, so that they are not mistaken for lyrics of the line above
-    const chordRows = systems.map((sys, si) => findChords(page, sys, si ? systems[si - 1].staves[systems[si - 1].staves.length - 1].lines[4] : -Infinity))
+    const chordRows = systems.map((sys, si) => {
+      const rows = findChords(page, sys, si ? systems[si - 1].staves[systems[si - 1].staves.length - 1].lines[4] : -Infinity)
+      if (rows.length || art.raster) return rows
+      // some scores print them lower down
+      const ends = [...sys.staves.slice(1).map((st) => st.lines[0]), Math.min(sys.staves[sys.staves.length - 1].lines[4] + sys.staves[0].s * 14, (systems[si + 1]?.staves[0].lines[0] ?? Infinity) - sys.staves[0].s * 6)]
+      for (const [k, st] of sys.staves.entries()) {
+        const found = findChords(page, { ...sys, staves: [{ ...st, lines: st.lines.map((y) => y + ends[k] - st.lines[0]) }] }, st.lines[4] - st.s, 0.8)
+        if (found.length) return found
+      }
+      return []
+    })
     systems.forEach((sys, si) => {
       const n = sys.staves.length
       const above = si ? systems[si - 1].staves[systems[si - 1].staves.length - 1].lines[4] : -Infinity
@@ -329,7 +347,10 @@ export function reconstruct(pages: Page[]): Recognised {
       })
       const edges = sys.bars.filter((b) => b.x0 > st0.x0 + st0.s * 0.5)
       if (!edges.length || edges[edges.length - 1].x1 < st0.x1 - st0.s * 3) edges.push({ x0: st0.x1, x1: st0.x1, thick: false, double: false, startRepeat: false, endRepeat: false })
-      const staffHeads = sys.staves.map((st, k) => collectHeads(art, st, mine[k].syms, mine[k].beams))
+      // a beam between two staves carries stems of both
+      const sysBeams = page.beams.filter((q) => q.y0 > mine[0].lo && q.y0 < mine[n - 1].hi)
+      const staffHeads = sys.staves.map((st, k) => collectHeads(art, st, mine[k].syms, art.raster ? mine[k].beams : sysBeams))
+      sys.staves.forEach((st, k) => octaveLines(art, st, mine[k], staffHeads[k]))
       const first = bars.length
       let from = st0.x0
       let pendingRepeat = sys.bars.some((b) => b.x0 <= st0.x0 + st0.s * 0.5 && b.startRepeat)
@@ -340,6 +361,9 @@ export function reconstruct(pages: Page[]): Recognised {
       edges.forEach((edge) => {
         const x0 = from
         const x1 = edge.x0
+        // the dots of a repeat sign lengthen no note
+        for (const [on, a, b] of [[edge.endRepeat, edge.x0 - st0.s * 1.5, edge.x0], [edge.startRepeat, edge.x1, edge.x1 + st0.s * 1.5]] as const)
+          if (on) for (const q of page.syms) if (q.cls === 'dot' && q.x > a && q.x < b && sys.staves.some((st) => near(Math.abs(q.y - st.lines[2]), st.s / 2, st.s * 0.35))) q.used = true
         const atStart = x0 === st0.x0
         const data = sys.staves.map((st, k) => {
           const syms = mine[k].syms.filter((q) => q.x > x0 && q.x < x1 + st.s * 0.2)
@@ -348,16 +372,18 @@ export function reconstruct(pages: Page[]): Recognised {
           return { st, k, syms, heads, rests, firstX: Math.min(...heads.map((h) => h.x0), ...rests.map((r) => r.x0)) }
         })
         const firstX = Math.min(...data.map((d) => d.firstX))
+        // clefs in the middle or at the end of the bar
+        const later: { x: number; clef: ClefName }[][] = data.map(() => [])
         // clef, key and time come before the first note
         for (const d of data) {
           const { st, k } = d
           for (const c of d.syms.filter((q) => CLEFS[q.cls] && q.y1 > st.lines[0] && q.y0 < st.lines[4]).sort((a, b) => a.x - b.x)) {
             const eight = [...[...d.syms, ...(art.raster ? page.other : [])].filter((q) => q.cls === 'd8' || (art.raster && q.y1 - q.y0 > st.s * 0.8 && q.y1 - q.y0 < st.s * 1.8 && q.x1 - q.x0 < st.s * 1.4)).map((q) => ({ x: q.x, y: q.y1 })), ...art.words.filter((w) => w.text === '8').map((w) => ({ x: (w.x0 + w.x1) / 2, y: w.y }))].some((q) => c.cls === 'gclef' && near(q.x, c.x, st.s * 1.2) && q.y > st.lines[4] + st.s && q.y < st.lines[4] + st.s * 4.5)
             const v = eight ? 'G8vb' : CLEFS[c.cls]
-            if (c.x < d.firstX || c.x > x1 - st.s * 4) {
+            if (c.x < d.firstX) {
               if (clefs[k] !== v || !bars.length) newClef[k] = v
-              if (c.x < d.firstX) clefs[k] = v
-            }
+              clefs[k] = v
+            } else if (c.x > x0) later[k].push({ x: c.x, clef: v })
           }
           const head = d.syms.filter((q) => q.x < Math.min(d.firstX, firstX + st.s * 3))
           const m = readMeter(head, st)
@@ -369,10 +395,16 @@ export function reconstruct(pages: Page[]): Recognised {
           } else if (atStart && head.some((q) => CLEFS[q.cls]) && clefs[k] !== 'perc') newKeys[k] = 0
           if (newKeys[k] !== undefined) keys[k] = newKeys[k]!
         }
+        const passOn = () => later.forEach((l, k) => l.length && l[l.length - 1].clef !== clefs[k] && (newClef[k] = clefs[k] = l[l.length - 1].clef))
         const empty = data.every((d) => !d.heads.length && !d.rests.length)
-        const narrow = x1 - x0 < st0.s * (atStart ? 14 : 5)
-        if (empty && (narrow || edge === edges[edges.length - 1])) {
+        // room for music besides clef, key and time
+        const signs = atStart ? Math.max(x0, ...data.flatMap((d) => d.syms.filter((q) => CLEFS[q.cls] || /^(sharp|flat|natural|common|cut|d\d)$/.test(q.cls)).map((q) => q.x1))) : x0
+        const narrow = art.raster ? x1 - x0 < st0.s * (atStart ? 14 : 5) : x1 - signs < st0.s * (atStart ? 4 : 5)
+        // only a chord symbol, the rests were left out
+        const named = !art.raster && chordRows[si].some((w) => w.x0 > x0 - st0.s && w.x0 < x1 - st0.s)
+        if (empty && !named && (narrow || edge === edges[edges.length - 1])) {
           if (edge.startRepeat) pendingRepeat = true
+          passOn()
           from = edge.x1
           prevEdge = edge
           return
@@ -388,7 +420,7 @@ export function reconstruct(pages: Page[]): Recognised {
         newMeter = undefined
         newKeys.fill(undefined)
         for (const d of data) {
-          resolvePitches(d.st, d.heads, d.syms, clefs[d.k], keys[d.k])
+          resolvePitches(d.st, d.heads, d.syms, clefs[d.k], keys[d.k], later[d.k])
           const groups = makeGroups(d.st, d.heads, d.rests, d.syms)
           markTuplets(groups, d.syms, art.words.filter((w) => w.x0 > x0 && w.x1 < x1 && w.y - w.size * 0.35 > mine[d.k].lo && w.y - w.size * 0.35 < mine[d.k].hi), d.st)
           bar.groups[d.k] = groups
@@ -398,6 +430,7 @@ export function reconstruct(pages: Page[]): Recognised {
         const words = art.words.filter((w) => w.y < st0.lines[0] && w.y > mine[0].lo - st0.s * 3 && (JUMPS.some(([re]) => re.test(w.text)) ? w.x1 > x0 + st0.s && w.x1 <= x1 + st0.s * 2 : w.x0 > x0 - lead && (w.x0 < x1 - st0.s * 2.5 || edge === edges[edges.length - 1])))
         readMarks(bar, words, mine[0].syms.filter((q) => q.x > x0 && q.x < x1), tempoAt, bars.length, st0)
         bars.push(bar)
+        passOn()
         from = edge.x1
         prevEdge = edge
       })
@@ -409,7 +442,7 @@ export function reconstruct(pages: Page[]): Recognised {
         const evs = bars.slice(first).flatMap((b) => b.groups[k])
         linkCurves(mine[k].curves, evs, st, k, ties, slurs)
         const text = art.words.filter((w) => w.y > st.lines[4] + st.s * 0.8 && w.size > 0 && w.y < (k + 1 < n ? sys.staves[k + 1].lines[0] - st.s * 0.5 : Math.min(st.lines[4] + st.s * 22, below - st.s * 1.5)) && w.x1 > st.x0 && w.x0 < st.x1)
-        carry[k] = readLyrics(text, dashes(page, st, text), evs, st, lyricsOf, carry[k] ?? [])
+        carry[k] = readLyrics(text, dashes(page, st, text), evs, st, lyricsOf, carry[k] ?? [], art.raster)
       })
       for (const w of chordRows[si]) placeChord(w, bars.slice(first), st0.s)
       sysNo++
@@ -480,7 +513,7 @@ function collectHeads(art: PageArt, st: Staff, syms: Sym[], beams: Segment[]): H
       const line = y < st.lines[0] ? st.lines[0] - s * k : st.lines[4] + s * k
       return art.h.some((l) => near(l.y0, line, s * 0.25) && l.x0 < q.x1 && l.x1 > q.x0 && l.x1 - l.x0 < s * 6)
     })
-    .map((q): Head => ({ x0: q.x0, x1: q.x1, y: (q.y0 + q.y1) / 2, kind: q.cls as 'black', small: q.small, staff: st, dia: 0, dots: 0, id: uid('n') }))
+    .map((q): Head => ({ x0: q.x0, x1: q.x1, y: (q.y0 + q.y1) / 2, kind: q.cls as 'black', small: q.small, staff: st, dia: 0, octave: 0, dotAt: [], id: uid('n') }))
   const reach = (h: Head) => (h.small ? 1.1 : 1.6) * s
   const stems = art.v.filter((v) => v.y1 - v.y0 > s * 1.1 && v.w < s * 0.4 && v.y1 > st.lines[0] - 14 * s && v.y0 < st.lines[4] + 14 * s).map((v): Stem => ({ ...v, heads: [], up: true, beams: [] }))
   for (const h of heads) {
@@ -515,6 +548,30 @@ function collectHeads(art: PageArt, st: Staff, syms: Sym[], beams: Segment[]): H
   }
   // stems left without beams in a cross-staff beam keep their plain value
   return heads
+}
+
+/** Notes under an "8va" line sound an octave higher, those over an "8vb" lower. */
+function octaveLines(art: PageArt, st: Staff, mine: { syms: Sym[]; lo: number; hi: number }, heads: Head[]) {
+  const s = st.s
+  const signs = [
+    ...mine.syms.filter((q) => q.cls.startsWith('ottava')).map((q) => ({ x: q.x0, x1: q.x1, y: (q.y0 + q.y1) / 2, down: q.cls === 'ottavab' })),
+    ...art.words.filter((w) => /^\(?8(va|vb|ba)?\)?$/.test(w.text) && w.size > 0 && w.y > mine.lo && w.y < mine.hi && (w.text.length > 1 || w.italic)).map((w) => ({ x: w.x0, x1: w.x1, y: w.y - w.size * 0.3, down: /b/.test(w.text) })),
+  ]
+  for (const q of signs) {
+    const above = q.y < st.lines[0]
+    if (!above && q.y < st.lines[4]) continue
+    // dashes follow each other; some programs draw them as one line
+    let end = q.x1
+    let y = q.y
+    for (const l of art.h.filter((h) => near(h.y0, q.y, s * 1.6) && h.x1 > q.x).sort((a, b) => a.x0 - b.x0)) {
+      if (l.x0 - end > s * 2.5) break
+      if (end > q.x1 && !near(l.y0, y, s * 0.3)) continue
+      end = Math.max(end, l.x1)
+      y = l.y0
+    }
+    if (end < q.x1 + s) continue
+    for (const h of heads) if ((h.x0 + h.x1) / 2 > q.x - s * 0.5 && h.x0 < end + s * 0.3) h.octave = q.down || !above ? -1 : 1
+  }
 }
 
 function readMeter(syms: Sym[], st: Staff): Meter | undefined {
@@ -554,9 +611,9 @@ function readKey(syms: Sym[], heads: Head[], st: Staff, clef: ClefName, change: 
   return { fifths: kind === 'flat' ? -n : n, used: [...used, ...naturals.filter((q) => q.x < used[used.length - 1].x1 + st.s)] }
 }
 
-function resolvePitches(st: Staff, heads: Head[], syms: Sym[], clef: ClefName, fifths: number) {
+function resolvePitches(st: Staff, heads: Head[], syms: Sym[], clef: ClefName, fifths: number, later: { x: number; clef: ClefName }[]) {
   const s = st.s
-  for (const h of heads) h.dia = CLEF_MID[clef] + Math.round((st.lines[2] - h.y) / (s / 2))
+  for (const h of heads) h.dia = CLEF_MID[later.findLast((c) => c.x < h.x0)?.clef ?? clef] + Math.round((st.lines[2] - h.y) / (s / 2)) + 7 * h.octave
   const ALTER: Record<string, number> = { sharp: 1, flat: -1, natural: 0, dsharp: 2, dflat: -2 }
   for (const a of syms.filter((q) => !q.used && q.cls in ALTER)) {
     const cand = heads.filter((h) => h.x0 > a.x1 - s * 0.35 && h.x0 - a.x1 < s * 4.2 && near(h.y, a.y, s * 0.42)).sort((p, q) => p.x0 - q.x0)[0]
@@ -575,7 +632,7 @@ function resolvePitches(st: Staff, heads: Head[], syms: Sym[], clef: ClefName, f
     const cand = heads.filter((h) => d.x0 > h.x1 - s * 0.1 && d.x0 - h.x1 < s * 2.2 && near(h.y, d.y, s * 0.78)).sort((p, q) => q.x1 - p.x1 || Math.abs(p.y - d.y) - Math.abs(q.y - d.y))[0]
     if (!cand) continue
     d.used = true
-    cand.dots++
+    cand.dotAt.push(d.y)
   }
 }
 
@@ -587,6 +644,15 @@ function makeGroups(st: Staff, heads: Head[], rests: Sym[], syms: Sym[]): Group[
     if (g) g.push(h)
     else sets.push([h])
   }
+  // stems of two voices may lie on top of each other; a chord has heads of one kind only
+  const twoVoices = new Map<Head[], boolean>()
+  for (const g of [...sets]) {
+    const [open, full] = [g.filter((h) => h.kind === 'half'), g.filter((h) => h.kind === 'black')]
+    if (!open.length || !full.length || g.some((h) => h.small)) continue
+    sets.splice(sets.indexOf(g), 1, open, full)
+    const upper = Math.min(...open.map((h) => h.y)) < Math.min(...full.map((h) => h.y))
+    twoVoices.set(open, upper).set(full, !upper)
+  }
   const flags = syms.filter((q) => q.cls.startsWith('flag'))
   const out: Group[] = []
   const graces: { x: number; heads: Head[]; base: Base }[] = []
@@ -597,7 +663,7 @@ function makeGroups(st: Staff, heads: Head[], rests: Sym[], syms: Sym[]): Group[
     let base: Base = h.kind === 'whole' ? 1 : h.kind === 'half' ? 2 : 4
     if (base === 4 && v) {
       const f = flags.find((q) => near(q.x0, v.x0, s * 0.4) && q.y1 > v.y0 - s && q.y0 < v.y1 + s)
-      const k = f ? { flag8: 1, flag16: 2, flag32: 3 }[f.cls.slice(0, -1)]! : v.beams.length
+      const k = f ? { flag8: 1, flag16: 2, flag32: 3, flag64: 4 }[f.cls.slice(0, -1)]! : v.beams.length
       base = (4 << Math.min(4, k)) as Base
     }
     if (g.every((q) => q.small)) {
@@ -605,8 +671,9 @@ function makeGroups(st: Staff, heads: Head[], rests: Sym[], syms: Sym[]): Group[
       continue
     }
     // every head of a chord may carry its dot; count them once
-    const dots = Math.min(2, Math.max(...g.map((q) => q.dots)))
-    out.push({ x, xc: (h.x0 + h.x1) / 2, x1: Math.max(...g.map((q) => q.x1)), heads: g.sort((a, b) => b.y - a.y), base, dots, y: g.reduce((a, q) => a + q.y, 0) / g.length, up: v?.up, beam: v?.beams.length ? v.beams[0] : undefined, artics: [] })
+    const rows = g.flatMap((q) => q.dotAt)
+    const dots = Math.min(2, Math.max(0, ...rows.map((y) => rows.filter((q) => near(q, y, s * 0.3)).length)))
+    out.push({ x, xc: (h.x0 + h.x1) / 2, x1: Math.max(...g.map((q) => q.x1)), heads: g.sort((a, b) => b.y - a.y), base, dots, y: g.reduce((a, q) => a + q.y, 0) / g.length, up: twoVoices.get(g) ?? v?.up, beam: v?.beams.length ? v.beams[0] : undefined, artics: [] })
   }
   for (const r of rests) {
     let base: Base
@@ -622,7 +689,7 @@ function makeGroups(st: Staff, heads: Head[], rests: Sym[], syms: Sym[]): Group[
     if (host) (host.graces ??= []).unshift({ id: uid(), notes: g.heads.map(toNote), base: g.base, slash: true })
   }
   for (const q of syms) {
-    const kind: Artic | undefined = q.cls === 'dot' && !q.used ? 'stacc' : q.cls === 'accent' ? 'acc' : q.cls === 'marcato' ? 'marc' : q.cls.startsWith('fermata') ? 'fermata' : undefined
+    const kind: Artic | undefined = q.cls === 'staccato' || (q.cls === 'dot' && !q.used) ? 'stacc' : q.cls === 'tenuto' ? 'ten' : q.cls === 'accent' ? 'acc' : q.cls === 'marcato' ? 'marc' : q.cls.startsWith('fermata') ? 'fermata' : undefined
     if (!kind) continue
     const host = out.filter((g) => near((g.x + g.x1) / 2, q.x, s * 0.6) && (g.heads.length || kind === 'fermata')).sort((a, b) => Math.abs(a.y - q.y) - Math.abs(b.y - q.y))[0]
     if (host && !host.artics.includes(kind) && Math.abs(host.y - q.y) < s * (kind === 'stacc' ? 2.2 : 9)) host.artics.push(kind)
@@ -772,15 +839,29 @@ function dashes(page: Page, st: Staff, words: Word[]): Word[] {
   return [...page.art.h.filter((h) => h.x1 - h.x0 > s * 0.2 && h.y0 > st.lines[4]).flatMap((h) => at(h.x0, h.x1, h.y0)), ...[...page.syms, ...page.other].filter((b) => b.y0 > st.lines[4] && b.y1 - b.y0 < s * 0.4 && b.x1 - b.x0 > (b.y1 - b.y0) * 1.8).flatMap((b) => at(b.x0, b.x1, (b.y0 + b.y1) / 2))]
 }
 /** Syllables below a staff; each belongs to the note above it. */
-function readLyrics(words: Word[], dash: Word[], evs: Group[], st: Staff, out: Map<Group, ({ text: string; syl: SylType } | null)[]>, open: boolean[]): boolean[] {
+function readLyrics(words: Word[], dash: Word[], evs: Group[], st: Staff, out: Map<Group, ({ text: string; syl: SylType } | null)[]>, open: boolean[], raster = false): boolean[] {
   const notes = evs.filter((g) => g.heads.length)
   if (!notes.length) return open
   const rows: Word[][] = []
-  for (const w of words.filter((q) => q.size > 0 && !q.italic).sort((a, b) => a.y - b.y || a.x0 - b.x0)) {
+  for (const w of words.filter((q) => q.size > 0 && !(q.italic && raster)).sort((a, b) => a.y - b.y || a.x0 - b.x0)) {
     const r = rows.find((q) => near(q[0].y, w.y, w.size * 0.25))
     if (r) r.push(w)
     else rows.push([w])
   }
+  // texts of two voices printed on top of each other are two lines
+  if (!raster)
+    for (const r of [...rows]) {
+      r.sort((a, b) => a.x0 - b.x0)
+      const under: Word[] = []
+      let p: Word | undefined
+      for (const w of [...r]) {
+        if (p && p.x1 - w.x0 > Math.min(p.x1 - p.x0, w.x1 - w.x0) * 0.3 && /\p{L}/u.test(w.text) && /\p{L}/u.test(p.text)) {
+          under.push(w)
+          r.splice(r.indexOf(w), 1)
+        } else p = w
+      }
+      if (under.length) rows.push(under)
+    }
   let verse = 0
   for (const r of rows) {
     r.sort((a, b) => a.x0 - b.x0)
@@ -790,13 +871,20 @@ function readLyrics(words: Word[], dash: Word[], evs: Group[], st: Staff, out: M
     if (real.some((w) => /^\d$/.test(w.text)) && !real.some((w) => /\p{L}{2}/u.test(w.text))) continue
     // a lyric line follows the notes
     const fits = real.filter((w) => notes.some((g) => near(g.xc, (w.x0 + w.x1) / 2, st.s * 2.2) || near(g.x, w.x0, st.s * 1.5)))
-    if (fits.length < real.length * 0.6 || (real.length < 2 && notes.length > 3 && !out.size)) continue
+    if (fits.length < real.length * 0.6 || (real.length < (raster ? 2 : 4) && notes.length > 6 && !out.size) || (real.length < 2 && notes.length > 3 && !out.size)) continue
+    // syllables are centred on their notes or begin with them; other text meets the notes by chance
+    const exact = real.filter((w) => notes.some((g) => near(g.xc, (w.x0 + w.x1) / 2, st.s * 0.55) || near(g.x, w.x0, st.s * 0.45)))
+    if (!raster && real.length > 2 && exact.length < real.length * 0.45) continue
+    // every other verse may be in italics, but so are playing instructions
+    if (r.filter((w) => w.italic).length > r.length / 2 && (real.length < 4 || exact.length < real.length * 0.7)) continue
+    // chord names below the staff
+    if (!raster && real.length > 2 && real.filter((w) => /^[A-H]/.test(w.text) && parseChord(w.text)).length > real.length * 0.7) continue
     let prev: { text: string; syl: SylType } | undefined
     for (const w of [...r]) {
       // syllables printed without a gap, one per note
       if (!w.runs || w.runs.length < 2 || /^[-–\d]/.test(w.text)) continue
       const own = w.runs.map((q) => notes.reduce((a, g) => (Math.abs(g.xc - (q.x0 + q.x1) / 2) < Math.abs(a.xc - (q.x0 + q.x1) / 2) ? g : a)))
-      if (own.some((g, i) => i && g.xc - own[i - 1].xc < st.s * 1.8)) continue
+      if (own.some((g, i) => i && g.xc - own[i - 1].xc < st.s * (raster ? 1.8 : 1)) || (!raster && own.some((g, i) => Math.abs(g.xc - (w.runs![i].x0 + w.runs![i].x1) / 2) > st.s * 2))) continue
       r.splice(r.indexOf(w), 1, ...w.runs.flatMap((q, i) => [{ ...w, ...q, runs: undefined }, ...(i + 1 < w.runs!.length && !/[^\p{L}\p{N}]$/u.test(q.text) && w.runs![i + 1].x0 - q.x1 < w.size * 0.09 ? [{ ...w, text: '-', x0: q.x1, x1: q.x1, runs: undefined }] : [])]))
     }
     r.push(...dash.filter((d) => near(d.y, r[0].y, r[0].size * 0.25)))
@@ -834,7 +922,7 @@ function readLyrics(words: Word[], dash: Word[], evs: Group[], st: Staff, out: M
 
 const CHORDISH = (t: string) => parseChord(t.replace(/^\(|\)$/g, '').replaceAll('ø', 'm7b5').replaceAll('°', 'dim').replaceAll('−', '-'))
 /** Chord names stand in a row above the top staff. */
-function findChords({ art, syms, other }: Page, sys: System, above: number): Word[] {
+function findChords({ art, syms, other }: Page, sys: System, above: number, share = 0): Word[] {
   const st = sys.staves[0]
   const s = st.s
   const area = art.words.filter((w) => w.size > 0 && w.y < st.lines[0] + s * 0.5 && w.y > Math.max(above + s * 2, st.lines[0] - s * 20) && w.x1 > st.x0 - s && w.x0 < st.x1 + s)
@@ -867,6 +955,8 @@ function findChords({ art, syms, other }: Page, sys: System, above: number): Wor
   const score = (r: Word[]) => r.filter((w) => CHORDISH(w.text)).length - r.filter((w) => !CHORDISH(w.text)).length * 0.45
   const best = rows.sort((a, b) => score(b) - score(a))[0]
   if (!best || score(best) <= 0.5) return []
+  // where lyrics may stand, a row must consist of chord names
+  if (share && (best.length < 3 || best.filter((w) => CHORDISH(w.text)).length < best.length * share || !best.some((w) => /^[A-H][^\p{L}]*(m|b|♭|#|♯|\d|maj|sus|dim|\/)/u.test(w.text)))) return []
   const size = Math.max(...best.filter((w) => CHORDISH(w.text)).map((w) => w.size))
   const out: Word[] = []
   // names are moved up one by one where notes are in the way
@@ -960,7 +1050,21 @@ function assemble(d: {
     infos[0].length = l0
     lens[0] = l0
   }
+  // a drawing is read without mistakes, so bars that are too long or too short were written that way
+  if (!d.raster)
+    bars.forEach((b, m) => {
+      const wants = b.groups.filter((g) => g.some((q) => q.heads.length)).map((g) => makeMeasureVoice(g, full(m), [], true).want)
+      const most = Math.round(Math.max(0, ...wants))
+      const agree = wants.every((w) => Math.abs(w - most) < 2)
+      if (!wants.length || Math.abs(most - lens[m]) < 2) return
+      // one staff that fits the metre is enough to keep it; a shorter bar must be short in every staff
+      if (most < full(m) ? !agree || wants.length < d.count : wants.some((w) => Math.abs(w - full(m)) < 2)) return
+      infos[m].length = lens[m] = most
+      if (Math.abs(most - full(m)) < 2) delete infos[m].length
+    })
   bars.forEach((b, m) => {
+    // staves that add up tell where the notes of the others stand
+    const sure = d.raster ? [] : b.groups.filter((g) => g.some((q) => q.heads.length) && Math.abs(makeMeasureVoice(g, lens[m], [], true).want - lens[m]) < 2).flat()
     parts.forEach((staves, i) => {
       const pm = score.parts[i].measures[m]
       staves.forEach((k, si) => {
@@ -969,7 +1073,7 @@ function assemble(d: {
           pm.clefs ??= staves.map(() => null)
           pm.clefs[si] = b.clef[k]!
         }
-        const r = makeMeasureVoice(groups, lens[m])
+        const r = makeMeasureVoice(groups, lens[m], sure.includes(groups[0]) ? [] : sure, !d.raster)
         // after an upbeat the last bar is shorter by as much
         const closing = m === end && lens[0] < full(0) && r.used + lens[0] === full(m)
         if (!r.ok && !closing && !doubtful.includes(m)) doubtful.push(m)
@@ -1060,7 +1164,9 @@ const plainName = (t: string) => t.toLowerCase().replace(/♭|\bflat\b/g, 'b').r
 function pickInstrument(name: string | undefined, clefs: ClefName[], key: number | undefined, common: number): Instrument {
   if (clefs[0] === 'perc') return { ...INSTRUMENTS.find((i) => i.percussion)!, ...(name && { name }) }
   const n = name ? plainName(name) : ''
-  const found = n ? (INSTRUMENTS.find((i) => plainName(i.name) === n) ?? INSTRUMENTS.find((i) => plainName(i.abbr) === n) ?? INSTRUMENTS.find((i) => n.length > 3 && !i.percussion && (plainName(i.name).startsWith(n) || n.startsWith(plainName(i.name).replace(/in[bef]b?$/, ''))))) : undefined
+  // singers, not saxophones
+  if (/^(mezzo)?(soprano|alto|tenor|baritone|bass|sopran|alt|bariton|bas|sop|ten|bar)[iv\d]*(solo|voice)?$/.test(n) && clefs.length === 1) return { ...INSTRUMENTS.find((i) => i.name === 'Voice')!, name: name!, abbr: name!.slice(0, 1).toUpperCase() + '.', clefs }
+  const found = n ? (INSTRUMENTS.find((i) => plainName(i.name) === n) ?? INSTRUMENTS.find((i) => plainName(i.abbr) === n) ?? INSTRUMENTS.find((i) => n.length > 3 && !i.percussion && ((plainName(i.name).startsWith(n) && !(i.transpose && i.transpose.chrom % 12 && !plainName(i.name).replace(/in[bef]b?$/, '').startsWith(n) && n.length < 6)) || n.startsWith(plainName(i.name).replace(/in[bef]b?$/, ''))))) : undefined
   let inst: Instrument = found ?? (clefs.length === 2 ? INSTRUMENTS.find((i) => i.name === 'Piano')! : clefs[0] === 'G8vb' ? INSTRUMENTS.find((i) => i.name === 'Acoustic Guitar')! : { ...INSTRUMENTS[0], name: 'Melody', abbr: 'Mel.', program: clefs[0] === 'F' ? 32 : 52 })
   if (!found && name) inst = { ...inst, name, abbr: name.slice(0, 4) + '.' }
   const t = inst.transpose
