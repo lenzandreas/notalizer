@@ -364,7 +364,9 @@ export function fromMei(src: string): Score {
   walk(music)
   if (!m) throw new Error('This file contains no measures.')
   const head = all(doc, 'meiHead')[0]
-  return fromMusicXml(emit({ title: head && all(head, 'title')[0]?.textContent?.trim(), composer: head && all(head, 'composer')[0]?.textContent?.trim() }, parts, (i) => lens[i]))
+  // the title of the file may be empty and that of the work filled in
+  const first = (n: string) => (head ? all(head, n).map((e) => e.textContent?.trim()).find(Boolean) : undefined)
+  return fromMusicXml(emit({ title: first('title'), composer: first('composer') }, parts, (i) => lens[i]))
 }
 const keyAlterOf = (f: number, s: Step) => {
   const i = 'FCGDAEB'.indexOf(s)
