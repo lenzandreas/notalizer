@@ -591,7 +591,11 @@ function readKey(syms: Sym[], heads: Head[], st: Staff, clef: ClefName, change: 
   const firstHead = Math.min(Infinity, ...heads.map((h) => h.x0), ...syms.filter((q) => /^rest|^bar$/.test(q.cls)).map((q) => q.x0))
   const acc = syms.filter((q) => ['sharp', 'flat', 'natural'].includes(q.cls) && !q.small && q.x1 < firstHead + st.s * 0.1).sort((a, b) => a.x - b.x)
   if (!acc.length || clef === 'perc') return
-  const dia = (q: Sym) => CLEF_MID[clef] + Math.round((st.lines[2] - q.y) / (st.s / 2))
+  // the order of the signs is known, so each only has to be near its place, in any octave
+  const fits = (q: Sym, step: number) => {
+    const off = CLEF_MID[clef] + (st.lines[2] - q.y) / (st.s / 2) - step
+    return Math.abs(off - 7 * Math.round(off / 7)) < 0.8
+  }
   const naturals = acc.filter((q) => q.cls === 'natural')
   const signs = acc.filter((q) => q.cls !== 'natural')
   const kind = signs[0]?.cls
@@ -599,7 +603,7 @@ function readKey(syms: Sym[], heads: Head[], st: Staff, clef: ClefName, change: 
   const used: Sym[] = []
   const order = kind === 'flat' ? [...SHARPS].reverse() : SHARPS
   for (const q of signs) {
-    if (q.cls !== kind || ((dia(q) % 7) + 7) % 7 !== order[n] || (used.length && q.x0 - used[used.length - 1].x1 > st.s * 1.2)) break
+    if (q.cls !== kind || !fits(q, order[n]) || (used.length && q.x0 - used[used.length - 1].x1 > st.s * 1.2)) break
     used.push(q)
     n++
   }

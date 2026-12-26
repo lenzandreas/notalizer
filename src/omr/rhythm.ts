@@ -170,11 +170,15 @@ export function likelyMeter(bars: Written[][]): Meter | undefined {
   const best = fits.reduce((a, b) => (b.n > a.n ? b : a))
   if (played.length < 4 || best.n < played.length * 0.25 || best.n < fits[0].n * 1.3) return
   if (best.meter.beats !== 3 || best.meter.unit !== 4) return best.meter
-  // three quarters or twice three eighths: the beams tell
-  const eighths = new Map<Segment, number>()
-  for (const q of played.flat()) if (q.beam && q.base === 8) eighths.set(q.beam, (eighths.get(q.beam) ?? 0) + 1)
-  const count = (k: number) => [...eighths.values()].filter((v) => v === k).length
-  return count(3) > count(2) + count(4) + count(6) ? { beats: 6, unit: 8 } : best.meter
+  // three quarters or twice three eighths: where notes begin tells
+  let halves = 0
+  for (const g of played) {
+    const copy = g.map((q) => ({ ...q }))
+    if (!makeMeasureVoice(copy, 3 * PPQ).ok) continue
+    const on = (x: number) => copy.some((q) => q.at === x * PPQ)
+    halves += +on(1.5) - (+on(1) + +on(2)) / 2
+  }
+  return halves > 0 ? { beats: 6, unit: 8 } : best.meter
 }
 /** Triplets are often printed without a number after the first ones. */
 function fitTuplets(list: Written[], len: number) {

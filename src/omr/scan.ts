@@ -18,9 +18,10 @@ export async function readBitmap(img: Pixels, r: Runtime, progress?: (x: number)
     raster: true,
     h: [
       ...page.staves.flatMap((st) => st.lines.map((y) => ({ x0: st.x0, x1: st.x1, y0: y, y1: y, w: t }))),
-      ...strokes(layers.ledger, ink.w, ink.h).map((v) => size({ ...v, y0: (v.y0 + v.y1) / 2, y1: (v.y0 + v.y1) / 2 })),
+      ...strokes(layers.ledger, ink.w, ink.h).map((v) => ({ ...size({ ...v, y0: (v.y0 + v.y1) / 2, y1: (v.y0 + v.y1) / 2 }), w: t })),
     ],
-    v: uprights(layers.vertical, ink.w, ink.h).map(size),
+    // the network was shown thin lines a little thicker than they are
+    v: uprights(layers.vertical, ink.w, ink.h).map((v) => size({ ...v, w: Math.max(1, v.w - 1) })),
     slants: strokes(layers.beam, ink.w, ink.h).map(size),
     curves: strokes(layers.curve, ink.w, ink.h).filter((c) => c.x1 - c.x0 > SPACE * 0.8).map((c): Curve => ({ x0: c.x0 / k, y0: c.y0 / k, x1: c.x1 / k, y1: c.y1 / k, up: c.mid < (c.y0 + c.y1) / 2 })),
     blobs: signs.map((q) => ({
