@@ -85,6 +85,20 @@ export async function readVector(pdfjs: typeof import('pdfjs-dist'), page: PDFPa
       for (const r of rings) for (let i = 0; i + 3 < r.length; i += 2) line(r[i], r[i + 1], r[i + 2], r[i + 3], w)
       return
     }
+    // a line that is filled as well as stroked has no area of its own, only the width of the stroke
+    if (stroke && !curved) {
+      const w = lw * Math.sqrt(Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]))
+      const flat = rings.filter((r) => {
+        const b = boundsOf([r])
+        return Math.min(b.x1 - b.x0, b.y1 - b.y0) < 0.01
+      })
+      for (const r of flat) {
+        const b = boundsOf([r])
+        line(b.x0, b.y0, b.x1, b.y1, w)
+      }
+      if (flat.length === rings.length) return
+      for (const r of flat) rings.splice(rings.indexOf(r), 1)
+    }
     // Separate shapes painted together are common (dots of a repeat, all staff lines at once)
     const groups: Rings[] = []
     for (const r of rings) {

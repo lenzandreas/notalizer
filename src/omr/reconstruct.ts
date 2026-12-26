@@ -166,8 +166,14 @@ function withoutDiagrams(art: PageArt): PageArt {
   const done = new Set<Segment>()
   for (const a of v) {
     if (done.has(a)) continue
-    const row = v.filter((q) => near(q.y0, a.y0, 1) && near(q.y1, a.y1, 1) && q.x0 >= a.x0 && q.x0 - a.x0 < 60)
-    const xs = row.map((q) => q.x0).filter((x, i, l) => !i || x - l[i - 1] > 1)
+    let row = v.filter((q) => near(q.y0, a.y0, 1) && near(q.y1, a.y1, 1) && q.x0 >= a.x0 && q.x0 - a.x0 < 60)
+    let xs = row.map((q) => q.x0).filter((x, i, l) => !i || x - l[i - 1] > 1)
+    // the next diagram may stand close by
+    const end = xs.findIndex((x, i) => i > 1 && x - xs[i - 1] > (xs[1] - xs[0]) * 1.5)
+    if (end > 0) {
+      row = row.filter((q) => q.x0 < xs[end] - 0.5)
+      xs = xs.slice(0, end)
+    }
     if (xs.length < 4 || xs.length > 8) continue
     const gap = (xs[xs.length - 1] - xs[0]) / (xs.length - 1)
     if (gap > 12 || xs.some((x, i) => i && !near(x - xs[i - 1], gap, gap * 0.2))) continue
@@ -178,12 +184,21 @@ function withoutDiagrams(art: PageArt): PageArt {
   }
   const out = (x: number, y: number) => !boxes.some((b) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1)
   const seg = (q: Segment) => !boxes.some((b) => q.x0 > b.x0 && q.x1 < b.x1 && Math.min(q.y0, q.y1) > b.y0 && Math.max(q.y0, q.y1) < b.y1)
+  // A legend of all diagrams at the top: its names are followed by more chord names before any staff comes. Names over diagrams in the music are chords.
+  const name = (w: { text: string }) => !!parseChord(w.text)
+  const legend = boxes.filter((b) => {
+    const row = boxes.filter((q) => near(q.y0, b.y0, 2))
+    const h = b.y1 - b.y0
+    const next = Math.min(b.y1 + h * 2, ...art.h.filter((q) => q.x1 - q.x0 > 60 && q.y0 > b.y1).map((q) => q.y0))
+    return art.words.some((w) => name(w) && w.y > b.y1 && w.y < next && w.size > 8.5 && !row.some((q) => w.x0 > q.x0 && w.x1 < q.x1 && w.y < q.y1))
+  })
+  const listed = (w: { text: string; x0: number; x1: number; y: number }) => name(w) && legend.some((b) => w.x1 > b.x0 && w.x0 < b.x1 && w.y < b.y0 + (b.y1 - b.y0) * 0.3 && w.y > b.y0 - (b.y1 - b.y0))
   const seen = new Set<string>()
   const once = (b: { x0: number; y0: number; x1: number; y1: number }) => {
     const k = [b.x0, b.y0, b.x1, b.y1].map((x) => x.toFixed(1)).join()
     return !seen.has(k) && !!seen.add(k)
   }
-  return { ...art, h: art.h.filter(seg), v: art.v.filter(seg), slants: art.slants.filter(seg), blobs: art.blobs.filter((b) => once(b) && out((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2)), words: art.words.filter((w) => w.size > 8.5 || out((w.x0 + w.x1) / 2, w.y - w.size * 0.3)) }
+  return { ...art, h: art.h.filter(seg), v: art.v.filter(seg), slants: art.slants.filter(seg), blobs: art.blobs.filter((b) => once(b) && out((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2)), words: art.words.filter((w) => !listed(w) && (w.size > 8.5 || out((w.x0 + w.x1) / 2, w.y - w.size * 0.3))) }
 }
 /** Top and bottom edge of a straight bar as a slope, or nothing if the shape is not a bar. */
 function edgeSlope(g: Float32Array): { rise: number } | undefined {

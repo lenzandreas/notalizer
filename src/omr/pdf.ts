@@ -1,6 +1,7 @@
 /** Opens PDF scores: our own without loss, others by reading their drawing. */
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { attachment } from './attachment'
 import type { Opened } from '../io/files'
 import { fromMusicXml } from '../io/musicxml-read'
 import { barNumber } from '../model/score'
@@ -96,9 +97,4 @@ export function recognise(arts: PageArt[]): Recognised {
   const pages = arts.map((a, i) => analysePage(a, matcher, i)).filter((p) => !!p)
   if (!pages.length) throw new Error('No staves were found in this file.')
   return reconstruct(pages)
-}
-async function attachment(doc: pdfjs.PDFDocumentProxy): Promise<string | undefined> {
-  const list = (await doc.getAttachments().catch(() => null)) as Record<string, { filename: string; content?: Uint8Array }> | Map<string, { filename: string; content?: Uint8Array }> | null
-  if (!list) return
-  for (const f of list instanceof Map ? list.values() : Object.values(list)) if (/\.musicxml$/i.test(f.filename) && f.content) return new TextDecoder().decode(f.content)
 }
