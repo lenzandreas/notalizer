@@ -196,6 +196,7 @@ function Capture({ id, back, done }: { id: string; back: () => void; done: (r: R
   const startAt = useRef<number>(undefined)
   const [, redraw] = useState(0)
   const [on, setOn] = useState(false)
+  const [slow, setSlow] = useState(false)
   const [error, setError] = useState('')
   const can = canCaptureTab()
 
@@ -224,6 +225,11 @@ function Capture({ id, back, done }: { id: string; back: () => void; done: (r: R
       redraw((n) => n + 1)
       const r = rec.current
       if (!r) return
+      if (v.info.error) {
+        rec.current = undefined
+        r.close()
+        return setOn(false)
+      }
       // advertisements do not move the video's own clock
       if (startAt.current === undefined && v.info.state === 1 && v.info.time > 0.02) startAt.current = Math.max(0, r.now - v.info.time - 0.1)
       if (v.info.state === 0 && startAt.current !== undefined) finishRef.current()
@@ -234,6 +240,12 @@ function Capture({ id, back, done }: { id: string; back: () => void; done: (r: R
       rec.current = undefined
     }
   }, [id])
+  useEffect(() => {
+    setSlow(false)
+    if (!on) return
+    const t = setTimeout(() => setSlow(true), 10_000)
+    return () => clearTimeout(t)
+  }, [on])
   const start = async () => {
     setError('')
     try {
@@ -257,7 +269,7 @@ function Capture({ id, back, done }: { id: string; back: () => void; done: (r: R
   return (
     <div className="capture">
       <iframe ref={frame} src={embedUrl(id)} title="YouTube video" allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
-      {info?.error && <p className="error" role="alert">{info.error === 101 || info.error === 150 ? 'The owner of this video does not allow it to be played on other sites.' : 'This video cannot be played here.'} You can still use an audio file.</p>}
+      {info?.error && <p className="error" role="alert">{info.error === 101 || info.error === 150 ? 'This video is missing, or its owner does not allow it to be played on other sites.' : 'This video cannot be played here.'} You can still use an audio file.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {!can ? (
         <p className="error">This browser cannot record the sound of a tab. Use Chrome or Edge on a computer, or choose an audio file instead.</p>
@@ -267,8 +279,14 @@ function Capture({ id, back, done }: { id: string; back: () => void; done: (r: R
             <CircleStop /> Stop and transcribe
           </Btn>
           <span role="status">
-            {startAt.current === undefined ? 'Waiting for the video to start…' : `Recording ${clock(info?.time ?? 0)} of ${clock(info?.duration ?? 0)}`}
+            {startAt.current === undefined ? (slow ? 'The video has not started. Press play in it, or wait for an advertisement to end.' : 'Waiting for the video to start…') : `Recording ${clock(info?.time ?? 0)} of ${clock(info?.duration ?? 0)}`}
           </span>
+        </div>
+      ) : info?.error ? (
+        <div className="line">
+          <Btn className="labelled" onClick={back}>
+            Back
+          </Btn>
         </div>
       ) : (
         <>
