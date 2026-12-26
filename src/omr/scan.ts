@@ -2,7 +2,7 @@
 import type { Runtime } from '../nets/runtime'
 import type { Curve, PageArt, Segment } from './page'
 import { inkOf, levelPage, type Pixels } from './raster'
-import { findSigns, SPACE } from './symbols'
+import { findSigns, SPACE, SURE, type Sign } from './symbols'
 
 export async function readBitmap(img: Pixels, r: Runtime, progress?: (x: number) => void): Promise<PageArt | undefined> {
   const page = levelPage(img)
@@ -10,7 +10,13 @@ export async function readBitmap(img: Pixels, r: Runtime, progress?: (x: number)
   const { w, h, s, t } = page
   const k = SPACE / s
   const ink = inkOf(page, k)
-  const { signs, layers } = await findSigns(r, ink, progress)
+  const { signs: seen, layers } = await findSigns(r, ink, progress)
+  const signs = seen.filter((q) => q.sure >= SURE)
+  // every staff begins with a clef, so there the likeliest one counts even if it is hard to read
+  for (const st of page.staves) {
+    const here = (q: Sign) => /clef/.test(q.cls) && Math.abs(q.x0 / k - st.x0) < s * 3 && q.y1 / k > st.lines[1] && q.y0 / k < st.lines[3]
+    if (!signs.some(here)) signs.push(...seen.filter(here).slice(0, 1))
+  }
   const size = (v: Segment): Segment => ({ x0: v.x0 / k, y0: v.y0 / k, x1: v.x1 / k, y1: v.y1 / k, w: v.w / k })
   const art: PageArt = {
     width: w,
@@ -22,7 +28,7 @@ export async function readBitmap(img: Pixels, r: Runtime, progress?: (x: number)
     ],
     // the network was shown thin lines a little thicker than they are
     v: uprights(layers.vertical, ink.w, ink.h).map((v) => size({ ...v, w: Math.max(1, v.w - 1) })),
-    slants: strokes(layers.beam, ink.w, ink.h).map(size),
+    slants: strokes(layers.beam, ink.w, ink.h, true).map(size),
     curves: strokes(layers.curve, ink.w, ink.h).filter((c) => c.x1 - c.x0 > SPACE * 0.8).map((c): Curve => ({ x0: c.x0 / k, y0: c.y0 / k, x1: c.x1 / k, y1: c.y1 / k, up: c.mid < (c.y0 + c.y1) / 2 })),
     blobs: signs.map((q) => ({
       cls: q.cls,
@@ -46,8 +52,13 @@ interface Stroke extends Segment {
   /** Height in the middle */
   mid: number
 }
-/** Follows lines, beams and curves from column to column. Strokes on top of each other stay apart, small gaps are bridged. */
-function strokes(d: Uint8Array, w: number, h: number): Stroke[] {
+/** Beams are half a space thick with a quarter of a space between them. */
+const [BEAM, NEXT] = [SPACE * 0.5, SPACE * 0.75]
+/**
+ * Follows lines, beams and curves from column to column. Strokes on top of each other stay apart, small gaps are bridged.
+ * Beams that the ink has joined are told by their thickness.
+ */
+function strokes(d: Uint8Array, w: number, h: number, beams = false): Stroke[] {
   interface Track {
     x0: number
     /** Centre and thickness for every column */
@@ -60,11 +71,7 @@ function strokes(d: Uint8Array, w: number, h: number): Stroke[] {
   let open: Track[] = []
   for (let x = 0; x < w; x++) {
     const free = new Set(open)
-    for (let y = 0; y < h; y++) {
-      if (!d[y * w + x]) continue
-      const a = y
-      while (y < h && d[y * w + x]) y++
-      const c = (a + y - 1) / 2
+    const add = (c: number, thick: number) => {
       let best: Track | undefined
       for (const q of free) {
         // where it should be if it goes on as before
@@ -78,9 +85,16 @@ function strokes(d: Uint8Array, w: number, h: number): Stroke[] {
         free.delete(best)
         for (let q = best.last + 1; q < x; q++) best.y.push(c)
         best.y.push(c)
-        best.n.push(y - a)
+        best.n.push(thick)
         best.last = x
-      } else open.push({ x0: x, y: [c], n: [y - a], last: x })
+      } else open.push({ x0: x, y: [c], n: [thick], last: x })
+    }
+    for (let y = 0; y < h; y++) {
+      if (!d[y * w + x]) continue
+      const a = y
+      while (y < h && d[y * w + x]) y++
+      const n = beams ? Math.max(1, Math.round((y - a - BEAM) / NEXT) + 1) : 1
+      for (let i = 0; i < n; i++) add((a + y - 1) / 2 + (i - (n - 1) / 2) * ((y - a) / n), (y - a) / n)
     }
     const over = open.filter((q) => x - q.last > GAP)
     done.push(...over)

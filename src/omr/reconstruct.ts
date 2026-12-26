@@ -134,7 +134,8 @@ export function analysePage(art: PageArt, matcher: Matcher, index: number): Page
     const s = space(q.y0)
     if (q.w > s * 0.25 && q.w < s * 0.95 && q.x1 - q.x0 > s * 0.4) beams.push(q)
   }
-  for (const q of art.h) {
+  // in a drawing, flat beams are lines like all others
+  for (const q of art.raster ? [] : art.h) {
     const s = space(q.y0)
     if (q.w > s * 0.25 && q.w < s * 0.95 && q.x1 - q.x0 > s * 0.4) {
       if (q.x1 - q.x0 < s * 1.6 && isRestBar({ x0: q.x0, x1: q.x1, y0: q.y0 - q.w / 2, y1: q.y0 + q.w / 2 }, staves) && !byStem(q.x0, q.x1, q.y0, q.y0, s).length) syms.push({ cls: 'bar', x0: q.x0, x1: q.x1, y0: q.y0 - q.w / 2, y1: q.y0 + q.w / 2, x: (q.x0 + q.x1) / 2, y: q.y0, small: false, cost: 0 })
@@ -505,15 +506,6 @@ function collectHeads(art: PageArt, st: Staff, syms: Sym[], beams: Segment[]): H
   const s = st.s
   const heads = syms
     .filter((q) => HEADS.has(q.cls))
-    // in a scan, letters look like notes; real notes outside the staff have ledger lines
-    .filter((q) => {
-      const y = (q.y0 + q.y1) / 2
-      const out = Math.max(st.lines[0] - y, y - st.lines[4])
-      if (!art.raster || out < s * 0.8) return true
-      const k = Math.max(1, Math.floor(out / s + 0.25))
-      const line = y < st.lines[0] ? st.lines[0] - s * k : st.lines[4] + s * k
-      return art.h.some((l) => near(l.y0, line, s * 0.25) && l.x0 < q.x1 && l.x1 > q.x0 && l.x1 - l.x0 < s * 6)
-    })
     .map((q): Head => ({ x0: q.x0, x1: q.x1, y: (q.y0 + q.y1) / 2, kind: q.cls as 'black', small: q.small, staff: st, dia: 0, octave: 0, dotAt: [], id: uid('n') }))
   const reach = (h: Head) => (h.small ? 1.1 : 1.6) * s
   const stems = art.v.filter((v) => v.y1 - v.y0 > s * 1.1 && v.w < s * 0.4 && v.y1 > st.lines[0] - 14 * s && v.y0 < st.lines[4] + 14 * s).map((v): Stem => ({ ...v, heads: [], up: true, beams: [] }))
@@ -544,7 +536,7 @@ function collectHeads(art: PageArt, st: Staff, syms: Sym[], beams: Segment[]): H
       const tip = v.up ? v.y0 : v.y1
       // beams stack from the end of the stem towards the head
       const d = v.up ? by - tip : tip - by
-      if (d > -s * 0.8 && d < Math.min(s * 3.4, v.y1 - v.y0) && !v.beams.some((q) => near(q.y0 + (q.y1 - q.y0) * ((v.x0 - q.x0) / (q.x1 - q.x0 || 1)), by, s * 0.25))) v.beams.push(b)
+      if (d > -s * 1.2 && d < Math.min(s * 3.4, v.y1 - v.y0) && !v.beams.some((q) => near(q.y0 + (q.y1 - q.y0) * ((v.x0 - q.x0) / (q.x1 - q.x0 || 1)), by, s * 0.45))) v.beams.push(b)
     }
   }
   // stems left without beams in a cross-staff beam keep their plain value
@@ -1070,7 +1062,7 @@ function assemble(d: {
     })
   bars.forEach((b, m) => {
     // staves that add up tell where the notes of the others stand
-    const sure = d.raster ? [] : b.groups.filter((g) => g.some((q) => q.heads.length) && Math.abs(makeMeasureVoice(g, lens[m], [], true).want - lens[m]) < 2).flat()
+    const sure = b.groups.filter((g) => g.some((q) => q.heads.length) && Math.abs(makeMeasureVoice(g, lens[m], [], true).want - lens[m]) < 2).flat()
     parts.forEach((staves, i) => {
       const pm = score.parts[i].measures[m]
       staves.forEach((k, si) => {

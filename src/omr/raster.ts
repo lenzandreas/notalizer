@@ -33,15 +33,17 @@ export interface Level {
 export function levelPage(img: Pixels): Level | undefined {
   const [w, h] = [img.width, img.height]
   let grey = toGrey(img)
-  const m = metrics(binarize(grey, w, h))
-  if (!m) return
-  const tilt = tiltOf(cutStrips(thinLines(grey, w, h, m), w, h, m), h)
+  const t = thickness(binarize(grey, w, h))
+  const strips = cutStrips(thinLines(grey, w, h, t), w, h, Math.round(w / 50))
+  const s = spacing(strips.list)
+  if (!s) return
+  const tilt = tiltOf(strips, h)
   if (Math.abs(tilt) > 0.0006) grey = shear(grey, w, h, tilt)
-  const lines = findLines(thinLines(grey, w, h, m), w, h, m)
+  const lines = findLines(thinLines(grey, w, h, t), w, h, s)
   if (!lines.length) return
   grey = straighten(grey, w, h, lines)
-  const thin = thinLines(grey, w, h, m)
-  return { w, h, grey, ...m, staves: lines.map((l) => ({ x0: l.x0, x1: l.x1, lines: exact(thin, w, h, l, m.s) })) }
+  const thin = thinLines(grey, w, h, t)
+  return { w, h, grey, s, t, staves: lines.map((l) => ({ x0: l.x0, x1: l.x1, lines: exact(thin, w, h, l, s) })) }
 }
 /** Line heights: the clearest rows near the expected places */
 function exact(thin: Float32Array, w: number, h: number, l: Line5, s: number): number[] {
@@ -73,48 +75,55 @@ function binarize(g: Uint8Array, w: number, h: number): Bits {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (g[y * w + x] < meanAround(sum, w, h, x, y, r) * 0.78 - 4) d[y * w + x] = 1
   return { w, h, d }
 }
-interface Metrics {
-  /** Line thickness and distance from line to line, in pixels */
-  t: number
-  s: number
-}
-function metrics(b: Bits): Metrics | undefined {
-  const black = new Float64Array(80)
-  const both = new Float64Array(200)
-  for (let x = 0; x < b.w; x += 2) {
+/** The usual thickness of the thinnest strokes */
+function thickness({ w, h, d }: Bits): number {
+  const n = new Float64Array(82)
+  for (let x = 0; x < w; x += 2) {
     let run = 0
-    let ink = 0
-    let last = 0
-    for (let y = 0; y < b.h; y++) {
-      const v = b.d[y * b.w + x]
-      if (v === last) {
-        run++
-        continue
+    for (let y = 0; y < h; y++) {
+      if (d[y * w + x]) run++
+      else {
+        if (run && run < 80) n[run]++
+        run = 0
       }
-      if (last) {
-        if (run < 80) black[run]++
-        ink = run
-      } else if (ink && ink < 12 && run + ink < 200) both[run + ink]++
-      run = 1
-      last = v
     }
   }
-  const peak = (h: Float64Array, from: number) => {
-    let k = from
-    for (let i = from; i < h.length - 1; i++) if (h[i - 1] + h[i] + h[i + 1] > h[k - 1] + h[k] + h[k + 1]) k = i
-    const n = h[k - 1] + h[k] + h[k + 1]
-    return { v: (h[k - 1] * (k - 1) + h[k] * k + h[k + 1] * (k + 1)) / (n || 1), n }
+  const near = (k: number) => n[k - 1] + n[k] + n[k + 1]
+  let k = 1
+  for (let i = 2; i < 80; i++) if (near(i) > near(k)) k = i
+  return Math.max(1, (n[k - 1] * (k - 1) + n[k] * k + n[k + 1] * (k + 1)) / (near(k) || 1))
+}
+/** The distance after which lines repeat four times, with nothing halfway */
+function spacing(list: Float32Array[]): number | undefined {
+  const again = Array.from({ length: 330 }, (_, d) => list.reduce((a, r) => {
+    for (let y = d; y < r.length; y++) a += r[y] * r[y - d]
+    return a
+  }, 0))
+  const at = (x: number) => again[Math.floor(x)] + (again[Math.floor(x) + 1] - again[Math.floor(x)]) * (x % 1)
+  let best = { s: 0, v: 0 }
+  for (let s = 6; s < 80; s += 0.1) {
+    const v = [1, 2, 3, 4].reduce((a, k) => a + at(k * s) - at((k - 0.5) * s), 0)
+    if (v > best.v) best = { s, v }
   }
-  const s = peak(both, 6)
-  if (s.n < 200) return
-  return { s: s.v, t: Math.max(1, peak(black, 1).v) }
+  if (best.v < again[0] * 0.2) return
+  // the longest of these distances tells it most exactly
+  const [a, b] = [Math.round(best.s * 3.75), Math.round(best.s * 4.25)]
+  const low = Math.min(...again.slice(a, b + 1))
+  let sum = 0
+  let all = 0
+  for (let d = a; d <= b; d++) {
+    const v = (again[d] - low) ** 2
+    sum += v * d
+    all += v
+  }
+  return all ? sum / all / 4 : best.s
 }
 
 /**
  * How much every pixel looks like part of a thin horizontal line: darker than what is just above and just below. Faint lines
  * count in full, heads, beams and letters hardly at all, because they are as dark next to the pixel.
  */
-function thinLines(g: Uint8Array, w: number, h: number, { t }: Metrics): Float32Array {
+function thinLines(g: Uint8Array, w: number, h: number, t: number): Float32Array {
   const d = Math.ceil(t * 0.75) + 2
   const o = new Float32Array(w * h)
   for (let y = d; y < h - d; y++) for (let x = 0, i = y * w; x < w; x++, i++) o[i] = Math.max(0, Math.min(g[i - d * w], g[i + d * w]) - g[i])
@@ -125,8 +134,7 @@ interface Strips {
   size: number
   list: Float32Array[]
 }
-function cutStrips(thin: Float32Array, w: number, h: number, { s }: Metrics): Strips {
-  const size = Math.max(8, Math.round(s * 3))
+function cutStrips(thin: Float32Array, w: number, h: number, size: number): Strips {
   const list = Array.from({ length: Math.floor(w / size) }, (_, k) => {
     const row = new Float32Array(h)
     for (let y = 0; y < h; y++) for (let x = k * size; x < (k + 1) * size; x++) row[y] += thin[y * w + x]
@@ -167,8 +175,8 @@ function tiltOf({ size, list }: Strips, h: number): number {
  * Finds staves by the comb of five lines at equal distances. Notes may hide the lines of a strip, so each staff is followed
  * along the path that shows the comb best in all strips together.
  */
-function findLines(thin: Float32Array, w: number, h: number, { s }: Metrics): Line5[] {
-  const { size, list } = cutStrips(thin, w, h, { s, t: 1 })
+function findLines(thin: Float32Array, w: number, h: number, s: number): Line5[] {
+  const { size, list } = cutStrips(thin, w, h, Math.max(8, Math.round(s * 3)))
   const teeth = [-2, -1, 0, 1, 2].map((k) => ({ at: k * s, play: 1 + Math.round(Math.abs(k) * s * 0.03) }))
   const gaps = teeth.slice(1).map((q) => ({ ...q, at: q.at - s / 2 }))
   const combs = list.map((r) =>

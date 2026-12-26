@@ -33,7 +33,10 @@ export interface Found {
   layers: Record<Layer, Uint8Array>
 }
 
-const SURE = 0.35
+/** From here on a sign counts */
+export const SURE = 0.35
+/** Weaker answers are told as well, for places where there must be something */
+const FAINT = 0.1
 /** Reads a page in bands, which share a margin so that nothing is cut in two. */
 export async function findSigns(r: Runtime, p: Picture, progress: (x: number) => void = () => {}): Promise<Found> {
   const net = await r.open('signs')
@@ -57,7 +60,7 @@ export async function findSigns(r: Runtime, p: Picture, progress: (x: number) =>
     const box = out.boxes.data as Float32Array
     const [H, W] = [h / 2, w / 2]
     for (let i = 0; i < peaks.length; i++) {
-      if (peaks[i] < SURE) continue
+      if (peaks[i] < FAINT) continue
       const at = i % (H * W)
       const v = (k: number) => box[k * H * W + at]
       const [cx, cy] = [((at % W) + 0.5 + v(0)) * 2, (Math.floor(at / W) + 0.5 + v(1)) * 2]

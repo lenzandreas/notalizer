@@ -180,22 +180,18 @@ export function likelyMeter(bars: Written[][]): Meter | undefined {
   }
   return halves > 0 ? { beats: 6, unit: 8 } : best.meter
 }
-/** Triplets are often printed without a number after the first ones. */
+/** Triplets are often printed without a number after the first ones: three, six or more equal notes under one beam. */
 function fitTuplets(list: Written[], len: number) {
-  const seen = new Set<Written>()
+  const beams = list.filter((g, k) => g.beam && list[k - 1]?.beam !== g.beam).map((g) => list.filter((q) => q.beam === g.beam))
   const made: Written[] = []
-  while (sum(list) > len + 1) {
-    const i = list.findIndex((g, k) => {
-      const three = list.slice(k, k + 3)
-      return !seen.has(g) && three.length === 3 && three.every((q) => q.beam && !q.tup && q.base === g.base && !q.dots) && list[k - 1]?.beam !== g.beam && list[k + 3]?.beam !== g.beam && three.every((q) => q.beam === g.beam)
-    })
-    if (i < 0) break
-    seen.add(list[i])
-    const tup: Tuplet = { id: `t${Math.random().toString(36).slice(2, 9)}`, num: 3, den: 2 }
-    for (const q of list.slice(i, i + 3)) {
-      q.tup = tup
-      made.push(q)
+  for (const own of beams) {
+    if (sum(list) <= len + 1) break
+    if (own.length % 3 || own.some((q) => q.tup || q.dots || q.base !== own[0].base)) continue
+    for (let i = 0; i < own.length; i += 3) {
+      const tup: Tuplet = { id: `t${Math.random().toString(36).slice(2, 9)}`, num: 3, den: 2 }
+      for (const q of own.slice(i, i + 3)) q.tup = tup
     }
+    made.push(...own)
   }
   // it was something else
   if (Math.abs(sum(list) - len) > 1) for (const q of made) q.tup = undefined
