@@ -1,6 +1,6 @@
 /** Pictures of pages: paper and ink, where the staves are, and how to make them level. */
 
-interface Bits {
+export interface Bits {
   w: number
   h: number
   /** 1 = ink */
@@ -68,7 +68,7 @@ function toGrey({ width: w, height: h, data }: Pixels): Uint8Array {
   return g
 }
 /** Ink is what is clearly darker than its surroundings, so shadows do not matter. */
-function binarize(g: Uint8Array, w: number, h: number): Bits {
+export function binarize(g: Uint8Array, w: number, h: number): Bits {
   const sum = integral(g, w, h)
   const r = Math.round(w / 30)
   const d = new Uint8Array(w * h)
@@ -171,6 +171,10 @@ function tiltOf({ size, list }: Strips, h: number): number {
   const rough = best(-0.05, 0.05, 0.002)
   return best(rough - 0.002, rough + 0.002, 0.0004)
 }
+/** Staves are at least this many spaces apart, from middle to middle. What is closer are the ledger lines of high and low notes. */
+const APART = 6.2
+/** Share of a staff in which its lines must be seen, as notes hide some */
+const SEEN = 0.75
 /**
  * Finds staves by the comb of five lines at equal distances. Notes may hide the lines of a strip, so each staff is followed
  * along the path that shows the comb best in all strips together.
@@ -201,7 +205,7 @@ function findLines(thin: Float32Array, w: number, h: number, s: number): Line5[]
   const rows = Array.from(total, (v, y) => ({ v, y })).filter((q) => q.v * size > s * 2.5 && q.y > 2 * s && q.y < h - 2 * s).sort((p, q) => q.v - p.v)
   const taken: number[] = []
   for (const { y } of rows) {
-    if (taken.some((q) => Math.abs(q - y) < s * 4.6)) continue
+    if (taken.some((q) => Math.abs(q - y) < s * APART)) continue
     taken.push(y)
     const path = follow(combs, y, bend, Math.max(1, Math.round(s * 0.1)))
     const height = (x: number) => {
@@ -217,7 +221,9 @@ function findLines(thin: Float32Array, w: number, h: number, s: number): Line5[]
     const add = () => {
       if (from < 0) return
       const e = ends(thin, w, s, height, from * size, (last + 1) * size)
-      if (e.x1 - e.x0 >= s * 10) out.push({ ...e, mid: Float32Array.from({ length: w }, (_, x) => height(x)) })
+      // chord diagrams side by side show lines only here and there
+      const seen = shown.slice(from, last + 1).filter((v) => v > 0.25).length / (last + 1 - from)
+      if (e.x1 - e.x0 >= s * 10 && seen > SEEN) out.push({ ...e, mid: Float32Array.from({ length: w }, (_, x) => height(x)) })
     }
     shown.forEach((v, i) => {
       if (v < 0.06) blank++
@@ -235,7 +241,7 @@ function findLines(thin: Float32Array, w: number, h: number, s: number): Line5[]
   // found later means seen less clearly: what crosses a clearer staff is not one, nor are short examples in the middle of a line
   const margin = median(out.map((l) => l.x0))
   const widest = Math.max(...out.map((l) => l.x1 - l.x0))
-  const real = out.filter((l, i) => !(l.x1 - l.x0 < widest * 0.5 && l.x0 > margin + widest * 0.1 && !out.some((o) => o !== l && o.x1 < l.x0 && Math.abs(o.mid[o.x1] - l.mid[l.x0]) < s)) && !out.slice(0, i).some((o) => Math.min(o.x1, l.x1) > Math.max(o.x0, l.x0) && Math.abs(o.mid[(Math.max(o.x0, l.x0) + Math.min(o.x1, l.x1)) >> 1] - l.mid[(Math.max(o.x0, l.x0) + Math.min(o.x1, l.x1)) >> 1]) < s * 4.6))
+  const real = out.filter((l, i) => !(l.x1 - l.x0 < widest * 0.5 && l.x0 > margin + widest * 0.1 && !out.some((o) => o !== l && o.x1 < l.x0 && Math.abs(o.mid[o.x1] - l.mid[l.x0]) < s)) && !out.slice(0, i).some((o) => Math.min(o.x1, l.x1) > Math.max(o.x0, l.x0) && Math.abs(o.mid[(Math.max(o.x0, l.x0) + Math.min(o.x1, l.x1)) >> 1] - l.mid[(Math.max(o.x0, l.x0) + Math.min(o.x1, l.x1)) >> 1]) < s * APART))
   return real.sort((p, q) => p.mid[p.x0] - q.mid[q.x0] || p.x0 - q.x0)
 }
 /** The best way through all strips that starts near a row and never jumps */

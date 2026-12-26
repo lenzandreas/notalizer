@@ -1,8 +1,8 @@
 /** Reads a scanned page. The result has the same form as the drawing of a PDF, so that the music is put together in the same way. */
 import type { Runtime } from '../nets/runtime'
 import type { Curve, PageArt, Segment } from './page'
-import { inkOf, levelPage, type Pixels } from './raster'
-import { findSigns, SPACE, SURE, type Sign } from './symbols'
+import { binarize, inkOf, levelPage, type Pixels } from './raster'
+import { findSigns, SPACE, SURE, type Found, type Picture, type Sign } from './symbols'
 
 export async function readBitmap(img: Pixels, r: Runtime, progress?: (x: number) => void): Promise<PageArt | undefined> {
   const page = levelPage(img)
@@ -22,8 +22,10 @@ export async function readBitmap(img: Pixels, r: Runtime, progress?: (x: number)
     width: w,
     height: h,
     raster: true,
+    space: s,
     h: [
       ...page.staves.flatMap((st) => st.lines.map((y) => ({ x0: st.x0, x1: st.x1, y0: y, y1: y, w: t }))),
+      ...strokes(others(ink, layers, page.staves.map((st) => ({ x0: st.x0 * k, x1: st.x1 * k, y0: st.lines[0] * k, y1: st.lines[4] * k }))), ink.w, ink.h).filter((q) => q.x1 - q.x0 > SPACE * 3).map((q) => size({ ...q, y0: q.mid, y1: q.mid })),
       ...strokes(layers.ledger, ink.w, ink.h).map((v) => ({ ...size({ ...v, y0: (v.y0 + v.y1) / 2, y1: (v.y0 + v.y1) / 2 }), w: t })),
     ],
     // the network was shown thin lines a little thicker than they are
@@ -45,9 +47,24 @@ export async function readBitmap(img: Pixels, r: Runtime, progress?: (x: number)
   }
   // the sharps and flats of chord names belong to the text as well
   for (const q of signs) if (q.cls === 'sharp' || q.cls === 'flat') if (page.staves.every((st) => q.y1 / k < st.lines[0] - s || q.y0 / k > st.lines[4] + s)) for (let y = Math.max(0, Math.floor(q.y0)); y < Math.min(ink.h, q.y1); y++) layers.text.fill(1, y * ink.w + Math.max(0, Math.floor(q.x0)), y * ink.w + Math.min(ink.w, Math.ceil(q.x1)))
-  return { ...art, ...lettersOf(layers.text, ink, w, h, k) }
+  return { ...art, ...lettersOf(layers.text, ink.w, ink.h, binarize(page.grey, w, h).d, w, h, k) }
 }
 
+/** Thin ink outside the staves that the network takes for nothing it knows, such as the lines of repeat endings */
+function others(ink: Picture, layers: Found['layers'], staves: { x0: number; x1: number; y0: number; y1: number }[]): Uint8Array {
+  const { w, h, d } = ink
+  const o = new Uint8Array(w * h)
+  const known = Object.values(layers)
+  for (let x = 0; x < w; x++)
+    for (let y = 0; y < h; y++) {
+      const a = y
+      while (y < h && d[y * w + x] > 0.3) y++
+      if (y === a || y - a > SPACE * 0.4) continue
+      if (staves.some((q) => x > q.x0 - SPACE && x < q.x1 + SPACE && y > q.y0 - 3 && a < q.y1 + 3)) continue
+      for (let i = a; i < y; i++) if (known.every((l) => !l[i * w + x])) o[i * w + x] = 1
+    }
+  return o
+}
 interface Stroke extends Segment {
   /** Height in the middle */
   mid: number
@@ -115,17 +132,20 @@ function uprights(d: Uint8Array, w: number, h: number): Segment[] {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) side[x * h + y] = d[y * w + x]
   return strokes(side, h, w).map((v) => ({ x0: (v.y0 + v.y1) / 2, x1: (v.y0 + v.y1) / 2, y0: v.x0, y1: v.x1, w: v.w }))
 }
-/** The letters as a picture of their own in the size of the page, and the box of each */
-function lettersOf(text: Uint8Array, ink: { w: number; h: number; d: Float32Array }, w: number, h: number, k: number): Pick<PageArt, 'letters' | 'marks'> {
+/** The letters as a picture of their own, as sharp as the page, and the box of each and of hyphens. The network only tells where they are. */
+function lettersOf(text: Uint8Array, W: number, H: number, ink: Uint8Array, w: number, h: number, k: number): Pick<PageArt, 'letters' | 'marks'> {
   const letters = new Uint8Array(w * h)
-  for (let y = 0; y < h; y++) {
-    const b = Math.min(ink.h - 1, Math.floor(y * k))
+  const at = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && text[y * W + x] > 0
+  for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
-      const i = b * ink.w + Math.min(ink.w - 1, Math.floor(x * k))
-      if (text[i] && ink.d[i] > 0.3) letters[y * w + x] = 1
+      if (!ink[y * w + x]) continue
+      const [a, b] = [Math.round(x * k - 0.5), Math.round(y * k - 0.5)]
+      // the rim of a letter counts as well
+      if (at(a, b) || at(a - 1, b) || at(a + 1, b) || at(a, b - 1) || at(a, b + 1)) letters[y * w + x] = 1
     }
-  }
-  return { letters, marks: boxes(letters, w, h) }
+  // hyphens are hardly more than specks, so they are told by their form
+  const hyphens = boxes(ink, w, h).filter((b) => b.y1 - b.y0 < (SPACE * 0.4) / k && b.x1 - b.x0 < (SPACE * 1.8) / k && b.x1 - b.x0 > (SPACE * 0.3) / k && b.x1 - b.x0 > (b.y1 - b.y0) * 1.8)
+  return { letters, marks: [...boxes(letters, w, h), ...hyphens] }
 }
 function boxes(d: Uint8Array, w: number, h: number): { x0: number; y0: number; x1: number; y1: number }[] {
   const seen = new Uint8Array(d.length)

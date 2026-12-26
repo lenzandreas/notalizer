@@ -61,8 +61,22 @@ export interface PageArt {
   words: Word[]
   /** From a scan, so tolerances must be wider */
   raster?: boolean
+  /** Distance of the staff lines, if already known */
+  space?: number
   /** The parts of a scan that may be text, one byte per pixel */
   letters?: Uint8Array
   /** Where the letters are */
   marks?: { x0: number; y0: number; x1: number; y1: number }[]
+}
+/** Brings a scan to the size of a printed page, whose staff lines are five points apart. */
+export function printed(art: PageArt): PageArt {
+  if (!art.space) return art
+  const k = 5 / art.space
+  const box = <T extends { x0: number; x1: number }>(b: T): T => {
+    const o = { ...b } as Record<string, unknown>
+    for (const n of ['x0', 'x1', 'y0', 'y1', 'y', 'w', 'base', 'em', 'size']) if (typeof o[n] === 'number') o[n] = (o[n] as number) * k
+    return o as T
+  }
+  const words = art.words.map((w) => ({ ...box(w), runs: w.runs?.map(box) }))
+  return { ...art, space: undefined, width: art.width * k, height: art.height * k, h: art.h.map(box), v: art.v.map(box), slants: art.slants.map(box), blobs: art.blobs.map(box), curves: art.curves?.map(box), marks: art.marks?.map(box), words }
 }
