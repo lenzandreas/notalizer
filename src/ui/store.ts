@@ -58,6 +58,10 @@ export interface State {
   busy?: { text: string; x: number }
   /** Audio file handed to the song dialog */
   songFile?: File
+  /** YouTube link handed to the song dialog */
+  songLink?: string
+  /** Shows the browser's own question whether to install the app, where it offers that */
+  install?: () => void
   piano: boolean
   /** Lines fitted to the window instead of paper pages */
   flow: boolean

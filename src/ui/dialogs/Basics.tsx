@@ -15,7 +15,7 @@ import { HELP } from '../shortcuts'
 import * as S from '../store'
 import { useStore } from '../store'
 
-export const close = () => S.set({ dialog: null, songFile: undefined })
+export const close = () => S.set({ dialog: null, songFile: undefined, songLink: undefined })
 
 export function pickFile(accept: string, done: (f: File) => void) {
   const i = document.createElement('input')
@@ -34,6 +34,7 @@ export function StartDialog() {
   const [gone, setGone] = useState<Entry>()
   const [find, setFind] = useState('')
   const current = useStore((s) => s.id)
+  const install = useStore((s) => s.install)
   useEffect(() => {
     void S.flush().then(listEntries).then(setList, () => setList([]))
   }, [])
@@ -62,6 +63,14 @@ export function StartDialog() {
           <span>PDF, MusicXML, MIDI, MuseScore, Guitar Pro</span>
         </button>
       </div>
+      {install && (
+        <p className="tip">
+          <button type="button" className="link" onClick={install}>
+            Install Notalizer
+          </button>{' '}
+          to share YouTube links and recordings with it from other apps.
+        </p>
+      )}
       <div className="listhead">
         <h3>In this browser</h3>
         {list && list.length > 6 && <input type="search" placeholder="Find" aria-label="Find a score" value={find} onChange={(e) => setFind(e.target.value)} />}

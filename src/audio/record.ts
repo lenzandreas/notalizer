@@ -70,13 +70,19 @@ export class Recorder {
     if (this.ctx.state !== 'closed') void this.ctx.close()
   }
 }
-export async function microphone(): Promise<MediaStream> {
+/** `exact`: the sound of this device's own speaker is wanted, which echo cancellation would remove. */
+export async function microphone(exact = false): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser gives no access to the microphone. It needs a secure (https) address.')
   try {
     // speech processing would swallow sustained notes
     return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
   } catch (e) {
     const n = e instanceof Error ? e.name : ''
+    // some Android devices only open the microphone with their speech processing
+    if (!exact && n === 'NotReadableError') {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => undefined)
+      if (s) return s
+    }
     throw new Error(n === 'NotAllowedError' ? 'The microphone is blocked. Allow it in the address bar and try again.' : n === 'NotFoundError' ? 'No microphone was found.' : 'The microphone could not be opened.')
   }
 }
@@ -101,7 +107,14 @@ export async function tabAudio(): Promise<MediaStream> {
   }
   return s
 }
-export async function decode(file: File): Promise<Recording> {
+/** Longest recording accepted, in seconds */
+export const LONGEST = 900
+export async function decode(file: File, progress: (x: number) => void = () => {}): Promise<Recording> {
+  if (/\.(mp4|m4v|mov|webm|mkv)$/i.test(file.name) || file.type.startsWith('video/')) {
+    const { soundTrack } = await import('./media')
+    const r = await soundTrack(file, LONGEST, progress).catch(() => undefined)
+    if (r) return r
+  }
   const ctx = new OfflineAudioContext(1, 1, 44100)
   let b: AudioBuffer
   try {

@@ -6,6 +6,7 @@ import { SongDialog } from './dialogs/Song'
 import { Panel } from './Panel'
 import { ScoreView } from './ScoreView'
 import { onKey } from './shortcuts'
+import { takeShared } from './shared'
 import * as S from './store'
 import { useStore } from './store'
 import { NoteBar, TopBar } from './Toolbar'
@@ -32,6 +33,7 @@ export function App() {
     addEventListener('keydown', onKey)
     document.addEventListener('visibilitychange', hide)
     addEventListener('pagehide', leave)
+    void takeShared()
     return () => {
       removeEventListener('keydown', onKey)
       document.removeEventListener('visibilitychange', hide)

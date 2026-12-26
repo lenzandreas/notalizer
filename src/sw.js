@@ -2,6 +2,8 @@
 const APP = `notalizer-app-${VERSION}`
 // sounds, models and fonts keep their names between versions
 const DATA = 'notalizer-data-1'
+// what another app has shared with this one, until the page has picked it up
+const SHARED = 'notalizer-shared'
 const HOME = new URL('./', self.registration.scope).href
 
 self.addEventListener('install', (e) => {
@@ -18,7 +20,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     (async () => {
-      for (const k of await caches.keys()) if (k.startsWith('notalizer-') && k !== APP && k !== DATA) await caches.delete(k)
+      for (const k of await caches.keys()) if (k.startsWith('notalizer-') && k !== APP && k !== DATA && k !== SHARED) await caches.delete(k)
       await self.clients.claim()
     })(),
   )
@@ -26,12 +28,25 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const { request } = e
   const url = new URL(request.url)
+  if (request.method === 'POST' && url.href.split(/[?#]/)[0] === HOME + 'share') return void e.respondWith(shared(request))
   if (request.method !== 'GET' || !url.href.startsWith(HOME) || request.headers.has('range')) return
   const path = url.href.slice(HOME.length).split(/[?#]/)[0]
   if (path === '' || path === 'index.html') return void e.respondWith(caches.match(HOME, { cacheName: APP }).then((r) => r ?? fetch(request)))
   if (path.startsWith('assets/')) return void e.respondWith(stored(request, APP))
   if (/^(sounds|models|fonts|ocr)\//.test(path)) e.respondWith(stored(request, DATA, e))
 })
+async function shared(request) {
+  try {
+    const form = await request.formData()
+    const cache = await caches.open(SHARED)
+    const file = form.get('file')
+    if (file instanceof File && file.size) await cache.put('file', new Response(file, { headers: { 'content-type': file.type || 'application/octet-stream', 'x-name': encodeURIComponent(file.name) } }))
+    else await cache.put('link', new Response([form.get('url'), form.get('text'), form.get('title')].filter(Boolean).join(' ')))
+  } catch {
+    // the app opens without it
+  }
+  return Response.redirect(HOME + '?shared', 303)
+}
 async function stored(request, name, refresh) {
   const cache = await caches.open(name)
   const old = await cache.match(request, { ignoreVary: true })

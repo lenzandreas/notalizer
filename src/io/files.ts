@@ -10,8 +10,8 @@ import { toChordPro } from './text'
 import { toMei } from './mei'
 
 export const SCORE_TYPES = '.musicxml,.xml,.mxl,.mid,.midi,.kar,.mscz,.mscx,.gp,.gp3,.gp4,.gp5,.gpx,.mei,.abc,.krn,.pdf,.png,.jpg,.jpeg,.webp'
-export const AUDIO_TYPES = 'audio/*,video/mp4,video/webm,.mp3,.m4a,.wav,.ogg,.flac'
-export const isAudio = (f: File) => (/^(audio|video)\//.test(f.type) && !/midi?$/.test(f.type) && !/\.midi?$/i.test(f.name)) || /\.(mp3|m4a|aac|wav|ogg|opus|flac|mp4|webm)$/i.test(f.name)
+export const AUDIO_TYPES = 'audio/*,video/*,.mp3,.m4a,.wav,.ogg,.flac'
+export const isAudio = (f: File) => (/^(audio|video)\//.test(f.type) && !/midi?$/.test(f.type) && !/\.midi?$/i.test(f.name)) || /\.(mp3|m4a|aac|wav|ogg|opus|flac|mp4|m4v|mov|mkv|webm)$/i.test(f.name)
 
 export interface Opened {
   score: Score

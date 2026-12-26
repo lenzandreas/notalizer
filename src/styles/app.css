@@ -252,6 +252,10 @@ progress::-moz-progress-bar { background: var(--accent); }
 .found b { font-size: 17px; }
 .capture { display: grid; gap: 12px; }
 .capture iframe { width: 100%; aspect-ratio: 16/9; border: 0; border-radius: 10px; background: #000; }
+.better { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.better summary { cursor: pointer; font-weight: 600; }
+.better .steps { margin: 10px 0 12px; }
+.steps-lead { text-wrap: pretty; }
 .steps { padding-left: 20px; display: grid; gap: 4px; }
 .beats { display: grid; justify-items: center; gap: 14px; padding: 14px 0; }
 .beats .count { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }

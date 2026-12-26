@@ -1,7 +1,7 @@
-import { CircleStop, Disc, FileAudio } from 'lucide-react'
+import { CircleStop, Disc, FileAudio, FileVideo, Mic } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AUDIO_TYPES } from '../../io/files'
-import { canCaptureTab, decode, Recorder, tabAudio } from '../../audio/record'
+import { canCaptureTab, decode, LONGEST, microphone, Recorder, tabAudio } from '../../audio/record'
 import { keyName } from '../../model/pitch'
 import type { Score } from '../../model/types'
 import { Listener, type Recording } from '../../transcribe/client'
@@ -15,9 +15,10 @@ type Stage = 'pick' | 'video' | 'work' | 'done'
 const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 
 export function SongDialog() {
-  const [stage, setStage] = useState<Stage>('pick')
-  const [link, setLink] = useState('')
-  const [id, setId] = useState('')
+  const shared = S.get().songLink ?? ''
+  const [stage, setStage] = useState<Stage>(videoId(shared) ? 'video' : 'pick')
+  const [link, setLink] = useState(shared)
+  const [id, setId] = useState(videoId(shared) ?? '')
   const [error, setError] = useState('')
   const [work, setWork] = useState({ x: 0, text: '' })
   const [name, setName] = useState('')
@@ -63,9 +64,9 @@ export function SongDialog() {
     setWork({ x: 0.01, text: 'Reading the file' })
     const mine = ++run.current
     try {
-      const rec = await decode(f)
+      const rec = await decode(f, (x) => mine === run.current && setWork({ x: 0.01 + x * 0.1, text: 'Reading the file' }))
       if (mine !== run.current) return
-      if (rec.audio.length / rec.rate > 900) throw new Error('This recording is longer than 15 minutes. Use a shorter excerpt.')
+      if (rec.audio.length / rec.rate > LONGEST) throw new Error('This recording is longer than 15 minutes. Use a shorter excerpt.')
       await analyse(rec, opt, title)
     } catch (e) {
       if (mine !== run.current) return
@@ -140,14 +141,14 @@ export function SongDialog() {
           >
             <FileAudio />
             <b>Choose an audio file or drop it here</b>
-            <span>MP3, M4A, WAV, OGG, FLAC, MP4</span>
+            <span>MP3, M4A, WAV, OGG, FLAC, or a video</span>
           </button>
           <p className="tip">
             You get the melody with chord symbols as a draft to correct. A clear lead voice over a light accompaniment works best; dense mixes and choirs are harder. Only use recordings you are allowed to transcribe.
           </p>
         </>
       )}
-      {stage === 'video' && <Capture id={id} back={() => setStage('pick')} done={(rec, title) => (setName(title), void analyse(rec, opt, title))} />}
+      {stage === 'video' && <Capture id={id} back={() => setStage('pick')} file={(f) => void file(f)} done={(rec, title) => (setName(title), void analyse(rec, opt, title))} />}
       {stage === 'work' && (
         <div className="working" role="status">
           <progress value={work.x} max={1} />
@@ -189,7 +190,7 @@ export function SongDialog() {
   )
 }
 
-function Capture({ id, back, done }: { id: string; back: () => void; done: (r: Recording, title: string) => void }) {
+function Capture({ id, back, file, done }: { id: string; back: () => void; file: (f: File) => void; done: (r: Recording, title: string) => void }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const vid = useRef<Video>(undefined)
   const rec = useRef<Recorder>(undefined)
@@ -198,7 +199,8 @@ function Capture({ id, back, done }: { id: string; back: () => void; done: (r: R
   const [on, setOn] = useState(false)
   const [slow, setSlow] = useState(false)
   const [error, setError] = useState('')
-  const can = canCaptureTab()
+  const tab = canCaptureTab()
+  const [quiet, setQuiet] = useState(false)
 
   const finish = () => {
     const r = rec.current
@@ -210,9 +212,9 @@ function Capture({ id, back, done }: { id: string; back: () => void; done: (r: R
       r.close()
       return setError('The video did not start. Press play in the video once, then try again.')
     }
-    const silent = r.peak < 0.003
+    const silent = r.peak < (tab ? 0.003 : 0.006)
     const out = r.stop(startAt.current)
-    if (silent) return setError('Only silence was recorded. Check that the video is not muted and that tab audio is shared.')
+    if (silent) return setError(tab ? 'Only silence was recorded. Check that the video is not muted and that tab audio is shared.' : 'The microphone heard nothing. Turn up the volume, unplug headphones and try again.')
     if (out.audio.length / out.rate < 4) return setError('That was too short. Record at least a few bars.')
     done(out, vid.current?.info.title ?? '')
   }
@@ -242,14 +244,31 @@ function Capture({ id, back, done }: { id: string; back: () => void; done: (r: R
   }, [id])
   useEffect(() => {
     setSlow(false)
+    setQuiet(false)
     if (!on) return
     const t = setTimeout(() => setSlow(true), 10_000)
-    return () => clearTimeout(t)
-  }, [on])
+    const q = setInterval(() => {
+      const r = rec.current
+      if (r && startAt.current !== undefined && r.now - startAt.current > 5) setQuiet(r.peak < (tab ? 0.003 : 0.02))
+    }, 1000)
+    // a phone that goes to sleep stops the video and the recording
+    let lock: WakeLockSentinel | undefined
+    let over = false
+    void navigator.wakeLock?.request('screen').then(
+      (l) => (over ? void l.release() : (lock = l)),
+      () => {},
+    )
+    return () => {
+      over = true
+      clearTimeout(t)
+      clearInterval(q)
+      void lock?.release()
+    }
+  }, [on, tab])
   const start = async () => {
     setError('')
     try {
-      const s = await tabAudio()
+      const s = await (tab ? tabAudio() : microphone(true))
       const r = await Recorder.open(s)
       rec.current = r
       startAt.current = undefined
@@ -271,14 +290,13 @@ function Capture({ id, back, done }: { id: string; back: () => void; done: (r: R
       <iframe ref={frame} src={embedUrl(id)} title="YouTube video" allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
       {info?.error && <p className="error" role="alert">{info.error === 101 || info.error === 150 ? 'This video is missing, or its owner does not allow it to be played on other sites.' : 'This video cannot be played here.'} You can still use an audio file.</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      {!can ? (
-        <p className="error">This browser cannot record the sound of a tab. Use Chrome or Edge on a computer, or choose an audio file instead.</p>
-      ) : on ? (
+      {on ? (
         <div className="line">
           <Btn className="primary" onClick={finish}>
             <CircleStop /> Stop and transcribe
           </Btn>
           <span role="status">
+            {quiet ? (tab ? 'Nothing can be heard yet. Is the video muted?' : 'Hardly anything can be heard. Turn up the volume. ') : ''}
             {startAt.current === undefined ? (slow ? 'The video has not started. Press play in it, or wait for an advertisement to end.' : 'Waiting for the video to start…') : `Recording ${clock(info?.time ?? 0)} of ${clock(info?.duration ?? 0)}`}
           </span>
         </div>
@@ -290,18 +308,44 @@ function Capture({ id, back, done }: { id: string; back: () => void; done: (r: R
         </div>
       ) : (
         <>
-          <ol className="steps">
-            <li>Press Record. The browser asks to share this tab: keep “Also share tab audio” on.</li>
-            <li>The song plays once from the start. Leave this tab open; it stops by itself at the end.</li>
-          </ol>
+          {tab ? (
+            <ol className="steps">
+              <li>Press Record. The browser asks to share this tab: keep “Also share tab audio” on.</li>
+              <li>The song plays once from the start. Leave this tab open; it stops by itself at the end.</li>
+            </ol>
+          ) : (
+            <p className="steps-lead">
+              This browser cannot record the video directly, but it can listen with the microphone. Turn the volume up, unplug headphones and find a quiet place. The song plays once from the start and stops by itself.
+            </p>
+          )}
           <div className="line">
             <Btn className="primary" onClick={() => void start()}>
-              <Disc /> Record the song
+              {tab ? <Disc /> : <Mic />} {tab ? 'Record the song' : 'Record with the microphone'}
             </Btn>
             <Btn className="labelled" onClick={back}>
               Back
             </Btn>
           </div>
+          {!tab && (
+            <details className="better">
+              <summary>Better sound: record the screen</summary>
+              <ol className="steps">
+                <li>
+                  Start your phone's screen recorder from the quick settings. On Android choose “Device audio” or “Media sounds”, not the microphone.
+                </li>
+                <li>
+                  <a href={`https://youtu.be/${id}`} target="_blank" rel="noreferrer">
+                    Play the song on YouTube
+                  </a>{' '}
+                  once, then stop the recorder.
+                </li>
+                <li>Come back here and open the recording. Only its sound is used.</li>
+              </ol>
+              <Btn className="labelled" onClick={() => pickFile(AUDIO_TYPES, file)}>
+                <FileVideo /> Open the recording
+              </Btn>
+            </details>
+          )}
         </>
       )}
       <p className="tip">The sound stays in your browser. Transcribe only for your own private use, or with permission.</p>
