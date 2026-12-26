@@ -32,7 +32,7 @@ it.runIf(existsSync('/usr/bin/musescore3'))('reads MuseScore files', () => {
   expect(b.measures[0].key?.fifths).toBe(1)
 })
 
-test('the title comes from the work when the file itself has none', () => {
+it('the title comes from the work when the file itself has none', () => {
   const s = fromMei(`<mei xmlns="http://www.music-encoding.org/ns/mei"><meiHead><fileDesc><titleStmt><title/></titleStmt></fileDesc><workList><work><title>Speed the Test</title><composer>Anon</composer></work></workList></meiHead><music><body><mdiv><score><scoreDef keysig="2s" meter.count="4" meter.unit="4"><staffGrp><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/></staffGrp></scoreDef><section><measure n="1"><staff n="1"><layer n="1"><note dur="1" pname="d" oct="4"/></layer></staff></measure></section></score></mdiv></body></music></mei>`)
   expect([s.title, s.composer, s.measures.length]).toEqual(['Speed the Test', 'Anon', 1])
 })
