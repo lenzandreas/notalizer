@@ -129,6 +129,7 @@ export function SongDialog() {
     </div>
   )
   const again = stage === 'done' && work.x < 1
+  const missing = again ? [] : (['second voice', 'instrument', 'bass'] as const).filter((name, i) => extras.includes((['second', 'instrument', 'bass'] as const)[i]) && !score?.parts.some((p, k) => k && p.name.toLowerCase() === name))
   const m = score?.measures[0]
   const notes = score?.parts[0].measures.reduce((a, x) => a + x.staves[0][0].filter((e) => e.notes.length).length, 0)
 
@@ -208,6 +209,7 @@ export function SongDialog() {
             <b>{name || 'Untitled'}</b>
             {notes} melody notes, {score.measures.length} bars, {keyName(m.key!.fifths, m.key!.minor)}, {m.meter!.beats}/{m.meter!.unit}, {m.tempo} beats per minute
             {score.parts.length > 1 && `. Also: ${score.parts.slice(1).map((p) => p.name.toLowerCase()).join(', ')}`}
+            {missing.length > 0 && `. Not found in this recording: ${missing.join(', ')}`}
           </p>
           <div className={again ? 'form dim' : 'form'}>
             <Field label="Beats per minute">
