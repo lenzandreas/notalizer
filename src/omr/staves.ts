@@ -89,7 +89,9 @@ export function findBars(art: PageArt, sys: System, heads: { x0: number; x1: num
       // a stem has a notehead next to it and usually sticks out on one side only
       const own = near(v.y0, st.lines[0], t) && near(v.y1, st.lines[4], t)
       const over = v.y1 - v.y0 > 4 * st.s + 2 * t && sys.staves.length === 1
-      if (over && !own) return false
+      // the corner of a repeat ending may touch the bar line below it
+      const corner = near(v.y1, st.lines[4], t) && art.h.some((h) => h.x1 - h.x0 > st.s * 3 && near(h.y0, v.y0, t) && (near(h.x0, v.x0, t) || near(h.x1, v.x0, t)))
+      if (over && !own && !corner) return false
       return !heads.some((h) => v.x0 > h.x0 - st.s * 0.25 && v.x0 < h.x1 + st.s * 0.25 && h.y > v.y0 - st.s * 0.6 && h.y < v.y1 + st.s * 0.6 && (Math.abs(v.x0 - h.x0) < st.s * 0.3 || Math.abs(v.x0 - h.x1) < st.s * 0.3) && v.w < st.s * 0.35)
     })
   const lists = sys.staves.map(cover)

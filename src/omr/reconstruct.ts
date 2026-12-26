@@ -629,8 +629,9 @@ function resolvePitches(st: Staff, heads: Head[], syms: Sym[], clef: ClefName, f
     if (h.alter !== undefined) memory.set(h.dia, h.alter)
     else h.alter = memory.get(h.dia) ?? (clef === 'perc' ? 0 : keyAlter(fifths, pitchFromDia(h.dia).step))
   }
-  // augmentation dots
+  // augmentation dots; one right above or below a head is a staccato dot
   for (const d of syms.filter((q) => q.cls === 'dot' && !q.used)) {
+    if (heads.some((h) => near((h.x0 + h.x1) / 2, d.x, s * 0.25) && near(Math.abs(h.y - d.y), s * 1.25, s * 0.5))) continue
     const cand = heads.filter((h) => d.x0 > h.x1 - s * 0.1 && d.x0 - h.x1 < s * 2.2 && near(h.y, d.y, s * 0.78)).sort((p, q) => q.x1 - p.x1 || Math.abs(p.y - d.y) - Math.abs(q.y - d.y))[0]
     if (!cand) continue
     d.used = true
