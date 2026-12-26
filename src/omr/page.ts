@@ -15,8 +15,8 @@ export interface Blob {
   y0: number
   x1: number
   y1: number
-  /** Coverage grid, computed on demand */
-  grid: () => Float32Array
+  /** Coverage grid, computed on demand; needed only for shapes that are not known yet */
+  grid?: () => Float32Array
   rings?: Rings
   /** Outline contains curves */
   curved: boolean
@@ -26,6 +26,14 @@ export interface Blob {
   cls?: string
   /** Size of the font it comes from */
   em?: number
+}
+/** A tie or slur */
+export interface Curve {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+  up: boolean
 }
 export interface Word {
   text: string
@@ -48,6 +56,8 @@ export interface PageArt {
   /** Slanted or thick lines: beams, hairpins */
   slants: Segment[]
   blobs: Blob[]
+  /** Ties and slurs that are already known */
+  curves?: Curve[]
   words: Word[]
   /** From a scan, so tolerances must be wider */
   raster?: boolean

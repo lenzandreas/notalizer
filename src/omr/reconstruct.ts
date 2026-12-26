@@ -6,7 +6,7 @@ import { CLEF_MID, diaOf, keyAlter, midiOf, pitchFromDia } from '../model/pitch'
 import { DEFAULT_SETTINGS, emptyMeasure, INSTRUMENTS, newPart, uid, validate, type Instrument } from '../model/score'
 import type { Artic, Base, ClefName, Dynamic, Ev, Jump, MeasureInfo, Meter, Note, Part, Score, SylType } from '../model/types'
 import { PPQ } from '../model/types'
-import type { PageArt, Segment, Word } from './page'
+import type { Curve, PageArt, Segment, Word } from './page'
 import type { Matcher } from './shape'
 import { findBars, findStaves, findSystems, type Bar, type Staff, type System } from './staves'
 
@@ -67,7 +67,7 @@ interface Page {
   systems: System[]
   /** Thick slanted or flat bars */
   beams: Segment[]
-  curves: { x0: number; y0: number; x1: number; y1: number; up: boolean }[]
+  curves: Curve[]
   /** Symbols that did not match anything, e.g. braces */
   other: Sym[]
 }
@@ -81,7 +81,7 @@ export function analysePage(art: PageArt, matcher: Matcher, index: number): Page
   const syms: Sym[] = []
   const other: Sym[] = []
   const beams: Segment[] = []
-  const curves: Page['curves'] = []
+  const curves = [...(art.curves ?? [])]
   const stems = art.v.filter((v) => v.y1 - v.y0 > space(v.y0) * 1.4)
   const byStem = (x0: number, x1: number, y0: number, y1: number, s: number) => stems.filter((v) => v.x0 > x0 - s * 0.3 && v.x0 < x1 + s * 0.3 && v.y1 > y0 - s * 0.3 && v.y0 < y1 + s * 0.3)
   for (const b of art.blobs) {
@@ -99,6 +99,7 @@ export function analysePage(art: PageArt, matcher: Matcher, index: number): Page
       else syms.push({ ...base, cls: b.cls, small, y: b.cls === 'dot' ? base.y : (b.base ?? base.y) })
       continue
     }
+    if (!b.grid) continue
     // a bar with straight edges: beam or rest
     const g = b.grid()
     {

@@ -3,14 +3,13 @@ import * as tf from '@tensorflow/tfjs-core'
 import { loadGraphModel, type GraphModel } from '@tensorflow/tfjs-converter'
 import { setWasmPaths } from '@tensorflow/tfjs-backend-wasm'
 import '@tensorflow/tfjs-backend-webgl'
-import * as ort from 'onnxruntime-web/wasm'
-import ortScript from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url'
-import ortWasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
+import { runtime } from '../nets/browser'
+import type { Runtime } from '../nets/runtime'
 import type { RawNote } from '../model/quantize'
 import type { Score } from '../model/types'
 import { fluxes, resample } from './dsp'
 import { HOP, RATE, runPitchModel, type Activations } from './pitchmodel'
-import { findPulse, pitchCurve, separate, type Runtime } from './nets'
+import { findPulse, pitchCurve, separate } from './nets'
 import { VOICE_RATE, syllables } from './syllables'
 import net from './syllables.json'
 import { transcribe, transcribeHum, type Clues, type HumOptions, type TranscribeOptions } from './transcribe'
@@ -39,22 +38,6 @@ async function getModel(base: string) {
   if (!gpu && !(await tf.setBackend('wasm'))) throw new Error('This browser cannot run the audio analysis.')
   await tf.ready()
   return loadGraphModel(base + 'models/pitch/model.json')
-}
-
-/** The further networks run on the processor, on several threads where the page is allowed to share memory. */
-function runtime(base: string): Runtime {
-  // a file of its own, because its threads start from it
-  ort.env.wasm.wasmPaths = { mjs: new URL(ortScript, self.location.href).href, wasm: new URL(ortWasm, self.location.href).href }
-  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1
-  ort.env.logLevel = 'error'
-  const open = new Map<string, Promise<ort.InferenceSession>>()
-  return {
-    open: (name) => {
-      if (!open.has(name)) open.set(name, ort.InferenceSession.create(`${base}models/${name}.onnx`, { executionProviders: ['wasm'], enableMemPattern: false }))
-      return open.get(name)!
-    },
-    tensor: (d, dims) => new ort.Tensor('float32', d, dims),
-  }
 }
 
 type Post = (x: number, text: string) => void

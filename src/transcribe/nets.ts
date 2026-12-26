@@ -3,17 +3,12 @@
  * SCNet (starrytong/SCNet, MIT) separates the singing voice, SwiftF0 (lars76/swift-f0, MIT) follows its pitch, and
  * Beat This! (CPJKU/beat_this, MIT) hears beats and bar lines.
  */
-import type { InferenceSession, Tensor } from 'onnxruntime-web'
+import type { Runtime } from '../nets/runtime'
 import { hann, realFft, realIfft } from './dsp'
 import type { Pulse } from './rhythm'
 import { VOICE_HOP, VOICE_RATE } from './syllables'
 import type { Curve } from './voice'
 
-/** What this file needs of ONNX Runtime, so that it runs in the browser and in Node */
-export interface Runtime {
-  open: (name: 'voice' | 'curve' | 'beats') => Promise<InferenceSession>
-  tensor: (data: Float32Array, dims: number[]) => Tensor
-}
 type Progress = (x: number) => void
 
 export async function pitchCurve(r: Runtime, audio: Float32Array): Promise<Curve> {

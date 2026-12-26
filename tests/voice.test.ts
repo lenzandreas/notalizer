@@ -3,14 +3,15 @@ import fs from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { expect, it } from 'vitest'
 import { fft, realFft, realIfft } from '../src/transcribe/dsp'
-import { findPulse, pitchCurve, separate, type Runtime } from '../src/transcribe/nets'
+import { findPulse, pitchCurve, separate } from '../src/transcribe/nets'
+import type { Runtime } from '../src/nets/runtime'
 import { pulseBars, pulseBeats } from '../src/transcribe/rhythm'
 import { syllables, VOICE_RATE } from '../src/transcribe/syllables'
 import net from '../src/transcribe/syllables.json'
 import { transcribeHum } from '../src/transcribe/transcribe'
 import { tuned, voiceNotes } from '../src/transcribe/voice'
 import { fOf, match } from './audio/real'
-import { runtime } from './audio/runtime'
+import { runtime } from './nets/runtime'
 
 it('transforms real numbers there and back', () => {
   const x = Float64Array.from({ length: 64 }, (_, i) => Math.sin(i * i))

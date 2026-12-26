@@ -1,6 +1,5 @@
 /** Text in scans: titles, chord names and lyrics. */
 import type { PageArt, Word } from './page'
-import type { Matcher } from './shape'
 
 interface Box {
   x0: number
@@ -28,8 +27,8 @@ function picture(w: number, h: number, dark: (i: number) => number): Uint8Array<
   for (let i = 0; i < w * h; i++) out[head.length + i] = dark(i) ? 0 : 255
   return out
 }
-export async function ocrPage(art: PageArt, matcher: Matcher, read: Reader): Promise<Word[]> {
-  const words = ocrWords(await read(picture(art.width, art.height, (i) => art.letters![i]), SPARSE), art, matcher)
+export async function ocrPage(art: PageArt, read: Reader): Promise<Word[]> {
+  const words = ocrWords(await read(picture(art.width, art.height, (i) => art.letters![i]), SPARSE), art)
   // single letters standing alone are often skipped: read those again, moved together to lines of text
   const s = space(art)
   const lost: Box[] = []
@@ -92,19 +91,11 @@ function level(words: Word[]): Word[] {
   }
   return words
 }
-function ocrWords(page: OcrPage, art: PageArt, matcher: Matcher): Word[] {
+function ocrWords(page: OcrPage, art: PageArt): Word[] {
   const lines = (page.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines))
   const s = space(art)
-  // sharps and flats of chord names are found by shape, the text recognition does not know them
-  const signs = art.blobs
-    .filter((b) => b.y1 - b.y0 > s * 0.8 && b.y1 - b.y0 < s * 3 && b.x1 - b.x0 < s * 1.4)
-    .flatMap((b) => {
-      const w = b.x1 - b.x0
-      const h = b.y1 - b.y0
-      // compared at the size it has next to a staff
-      const m = matcher.match(b.grid(), (w * 2.5 * s) / h / s, 2.5, (c) => c === 'sharp' || c === 'flat')
-      return m && m.cost < 0.16 ? [{ ...b, text: m.cls === 'sharp' ? '#' : 'b' }] : []
-    })
+  // the text recognition does not know the sharps and flats of chord names
+  const signs = art.blobs.filter((b) => b.cls === 'sharp' || b.cls === 'flat')
   const out: Word[] = []
   for (const l of lines) {
     const syms = l.words.flatMap((w) => w.symbols.map((q, i) => ({ ...q, first: i === 0 }))).filter((q) => q.bbox.x1 > q.bbox.x0 && q.confidence > 20)
@@ -123,7 +114,7 @@ function ocrWords(page: OcrPage, art: PageArt, matcher: Matcher): Word[] {
     }
     for (const q of syms) {
       const sign = signs.find((g) => Math.min(g.x1, q.bbox.x1) - Math.max(g.x0, q.bbox.x0) > (g.x1 - g.x0) * 0.5 && Math.min(g.y1, q.bbox.y1) - Math.max(g.y0, q.bbox.y0) > (g.y1 - g.y0) * 0.5)
-      const text = sign && cur && /^[A-H]$|\/[A-H]$|\d$/.test(cur.text) ? sign.text : q.text
+      const text = sign && cur && /^[A-H]$|\/[A-H]$|\d$/.test(cur.text) ? (sign.cls === 'sharp' ? '#' : 'b') : q.text
       const dash = /^[-–—_~]$/.test(text)
       const at: Word = { text: dash ? '-' : text, x0: q.bbox.x0, x1: q.bbox.x1, y: base(q.bbox.x0), size, bold: false, italic: false }
       if (q.first || dash || cur?.text === '-') flush()
@@ -158,7 +149,7 @@ function space(art: PageArt): number {
 }
 
 /** Runs the text recognition in the browser. The program and its data are only loaded here. */
-export async function readText(arts: PageArt[], matcher: Matcher, progress: (x: number) => void) {
+export async function readText(arts: PageArt[], progress: (x: number) => void) {
   const [{ createWorker, OEM }, worker, core] = await Promise.all([
     import('tesseract.js'),
     import('tesseract.js/dist/worker.min.js?url'),
@@ -170,7 +161,7 @@ export async function readText(arts: PageArt[], matcher: Matcher, progress: (x: 
   try {
     for (const [i, a] of arts.entries()) {
       progress(i / arts.length)
-      a.words = await ocrPage(a, matcher, async (image, mode) => {
+      a.words = await ocrPage(a, async (image, mode) => {
         await w.setParameters({ tessedit_pageseg_mode: mode as never })
         return (await w.recognize(new Blob([image]), {}, { text: false, blocks: true })).data as never as OcrPage
       })

@@ -8,6 +8,7 @@ import { barNumber } from '../model/score'
 import glyphs from './glyphs.json'
 import type { PageArt } from './page'
 import { analysePage, reconstruct, type Recognised } from './reconstruct'
+import { Scanner } from './scanner'
 import { Matcher } from './shape'
 import { findStaves } from './staves'
 import { isMusicPdf, readVector } from './vector'
@@ -24,6 +25,7 @@ export async function readPdf(data: Uint8Array, progress: Progress): Promise<Ope
   } catch (e) {
     throw new Error(e instanceof Error && e.name === 'PasswordException' ? 'This PDF is protected with a password.' : 'This PDF is damaged and cannot be read.')
   }
+  const scanner = new Scanner()
   try {
     const own = await attachment(doc)
     if (own) return { score: fromMusicXml(own) }
@@ -35,14 +37,13 @@ export async function readPdf(data: Uint8Array, progress: Progress): Promise<Ope
       const art = await readVector(pdfjs, page)
       if (isMusicPdf(art)) arts.push(art)
       else {
-        const { readBitmap } = await import('./raster')
         const canvas = document.createElement('canvas')
         const scale = 2400 / page.getViewport({ scale: 1 }).width
         const viewport = page.getViewport({ scale })
         canvas.width = Math.round(viewport.width)
         canvas.height = Math.round(viewport.height)
         await page.render({ canvas, viewport, background: '#fff' }).promise
-        const r = readBitmap(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height), matcher)
+        const r = await scanner.read(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height), (x) => progress((i - 1 + x) / doc.numPages, `Reading page ${i} of ${doc.numPages}`))
         if (r) {
           r.words = art.words.map((w) => ({ ...w, x0: w.x0 * scale, x1: w.x1 * scale, y: w.y * scale, size: w.size * scale }))
           arts.push(r)
@@ -53,6 +54,7 @@ export async function readPdf(data: Uint8Array, progress: Progress): Promise<Ope
     }
     return await finish(arts, scanned > 0, progress)
   } finally {
+    scanner.close()
     void task.destroy()
   }
 }
@@ -64,7 +66,6 @@ export async function readImage(f: File, progress: Progress): Promise<Opened> {
   } catch {
     throw new Error('This picture could not be opened.')
   }
-  const { readBitmap } = await import('./raster')
   const k = Math.min(3, Math.max(0.5, 2400 / img.width))
   const c = document.createElement('canvas')
   c.width = Math.round(img.width * k)
@@ -74,7 +75,8 @@ export async function readImage(f: File, progress: Progress): Promise<Opened> {
   g.fillRect(0, 0, c.width, c.height)
   g.imageSmoothingQuality = 'high'
   g.drawImage(img, 0, 0, c.width, c.height)
-  const r = readBitmap(g.getImageData(0, 0, c.width, c.height), matcher)
+  const scanner = new Scanner()
+  const r = await scanner.read(g.getImageData(0, 0, c.width, c.height), (x) => progress(x / 2, 'Reading the picture')).finally(() => scanner.close())
   // five pixels from line to line are too few to tell the symbols apart
   const coarse = !!r && (findStaves(r)[0]?.s ?? 99) / k < 8
   return finish(r ? [r] : [], true, progress, coarse)
@@ -86,7 +88,7 @@ async function finish(arts: PageArt[], scanned: boolean, progress: Progress, coa
     progress(0.5, 'Reading the text')
     try {
       const { readText } = await import('./ocr')
-      await readText(silent, matcher, (x) => progress(0.5 + x / 2, 'Reading the text'))
+      await readText(silent, (x) => progress(0.5 + x / 2, 'Reading the text'))
     } catch (e) {
       console.warn('Reading the text of the scan failed', e)
       noText = ' The text could not be read, so chord names and lyrics are missing.'

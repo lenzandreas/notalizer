@@ -1,7 +1,7 @@
 /** ONNX Runtime outside the browser */
 import fs from 'node:fs'
 import * as ort from 'onnxruntime-web'
-import type { Runtime } from '../../src/transcribe/nets'
+import type { Runtime } from '../../src/nets/runtime'
 
 ort.env.wasm.numThreads = Number(process.env.THREADS ?? 1)
 ort.env.logLevel = 'error'

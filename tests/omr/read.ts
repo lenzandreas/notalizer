@@ -5,7 +5,9 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { createWorker } from 'tesseract.js'
 import glyphs from '../../src/omr/glyphs.json'
 import { ocrPage, type OcrPage } from '../../src/omr/ocr'
-import { readBitmap, type Pixels } from '../../src/omr/raster'
+import type { Pixels } from '../../src/omr/raster'
+import { readBitmap } from '../../src/omr/scan'
+import { runtime } from '../nets/runtime'
 import { analysePage, reconstruct } from '../../src/omr/reconstruct'
 import { Matcher } from '../../src/omr/shape'
 import { readVector } from '../../src/omr/vector'
@@ -31,7 +33,11 @@ export async function textReader() {
   }
 }
 export async function readScan(pages: Pixels[], text?: Awaited<ReturnType<typeof textReader>>) {
-  const arts = pages.flatMap((p) => readBitmap(p, matcher) ?? [])
-  if (text) for (const a of arts) a.words = await ocrPage(a, matcher, text.read)
+  const arts: PageArt[] = []
+  for (const p of pages) {
+    const a = await readBitmap(p, runtime)
+    if (a) arts.push(a)
+  }
+  if (text) for (const a of arts) a.words = await ocrPage(a, text.read)
   return finish(arts)
 }
