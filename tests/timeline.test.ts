@@ -1,8 +1,8 @@
-import { expect, it } from 'vitest'
-import { writeAt, toggleTie, makeTuplet } from '../src/model/edit'
-import { newScore, note } from '../src/model/score'
+import { describe, expect, it } from 'vitest'
+import { writeAt, toggleSpan, toggleTie, makeTuplet } from '../src/model/edit'
+import { instrument, newScore, note } from '../src/model/score'
 import { buildTimeline, playOrder } from '../src/model/timeline'
-import type { MeasureInfo } from '../src/model/types'
+import type { MeasureInfo, Score } from '../src/model/types'
 import { PPQ } from '../src/model/types'
 
 const order = (n: number, set: Record<number, Partial<MeasureInfo>>) => {
@@ -37,4 +37,42 @@ it('times notes, ties and triplets', () => {
   expect(tl.notes[1].t).toBeCloseTo(1 / 3)
   toggleTie(s, [id])
   expect(buildTimeline(s).notes.length).toBe(2)
+})
+describe('dynamics', () => {
+  const quarters = (instruments = ['Voice'], measures = 2) => {
+    const s = newScore({ measures, instruments: instruments.map(instrument) })
+    s.settings.chordPlayback = 'off'
+    s.parts.forEach((p, part) => p.clefs.forEach((_, staff) => {
+      for (let i = 0; i < 4 * measures; i++) writeAt(s, { part, staff, voice: 0 }, i >> 2, (i % 4) * PPQ, { base: 4, dots: 0 }, { notes: [note({ step: 'C', alter: 0, octave: 5 - 2 * staff })] })
+    }))
+    return s
+  }
+  const evs = (s: Score, part = 0, staff = 0) => s.parts[part].measures.flatMap((m) => m.staves[staff][0])
+  const loud = (s: Score, part = 0, midi = 72) => buildTimeline(s).notes.filter((n) => n.part === part && n.midi === midi).map((n) => Math.round(n.vel * 100))
+
+  it('count for all staves of a part, but not for other parts', () => {
+    const s = quarters(['Piano', 'Voice'])
+    evs(s)[2].dyn = 'p'
+    expect(loud(s, 0, 48)).toEqual([70, 70, 47, 47, 47, 47, 47, 47])
+    expect(loud(s, 1)).toEqual(Array(8).fill(70))
+    // each hand has its own
+    evs(s, 0, 1)[2].dyn = 'f'
+    expect(loud(s).slice(2, 4)).toEqual([47, 47])
+    expect(loud(s, 0, 48).slice(2, 4)).toEqual([82, 82])
+  })
+  it('hairpins lead to the next dynamic, or a step further', () => {
+    const s = quarters()
+    const e = evs(s)
+    e[0].dyn = 'p'
+    toggleSpan(s, [e[0].id, e[4].id], 'cresc')
+    expect(loud(s)).toEqual([47, 50, 52, 55, 58, 58, 58, 58])
+    e[5].dyn = 'ff'
+    expect(loud(s)).toEqual([47, 58, 70, 81, 92, 92, 92, 92])
+    s.measures[1].repeatEnd = 2
+    expect(loud(s).slice(8)).toEqual(loud(s).slice(0, 8))
+    toggleSpan(s, [e[5].id, e[7].id], 'dim')
+    // the repeat begins with a p
+    expect(loud(s).slice(5, 8)).toEqual([92, 70, 47])
+    expect(loud(s).slice(13)).toEqual([92, 87, 82])
+  })
 })

@@ -5,7 +5,7 @@ import { heardAt, isHeard } from './heard'
 import { drumOf, midiOf } from './pitch'
 import { measureLen, measureOffset, meterAt } from './score'
 import { landings, tabKind } from './tab'
-import { PPQ, type Ev, type Note, type Score } from './types'
+import { PPQ, type Ev, type Note, type Part, type Score } from './types'
 
 export interface PlayNote {
   t: number
@@ -115,6 +115,65 @@ const voltaMax = (s: Score, i: number) => {
 
 const DYN = { ppp: 0.25, pp: 0.35, p: 0.47, mp: 0.58, mf: 0.7, f: 0.82, ff: 0.92, fff: 1 }
 
+const STEPS = Object.values(DYN)
+/** An event when it is played */
+interface Played {
+  t: number
+  end: number
+  m: number
+  ev: Ev
+  silent: boolean
+  tick: number
+}
+interface Voice {
+  staff: number
+  voice: number
+  events: Played[]
+}
+/**
+ * How loud a part is at a time. Dynamics count for the whole part, but staves and voices that have their own at the same
+ * time follow those. Hairpins lead to the dynamic at their end, or one step up or down.
+ */
+function loudness(p: Part, voices: Voice[]): (t: number, staff: number, voice: number) => number {
+  interface Turn {
+    t: number
+    staff: number
+    voice: number
+    level: number
+    /** Goes on to change until then */
+    until?: { t: number; level: number }
+  }
+  const same = (a: number, b: number) => Math.abs(a - b) < 1e-6
+  const turns: Turn[] = voices.flatMap(({ staff, voice, events }) => events.flatMap((e) => (e.ev.dyn ? [{ t: e.t, staff, voice, level: DYN[e.ev.dyn] }] : [])))
+  const at = (t: number, staff: number, voice: number) => {
+    const last = turns.reduce((a, x) => (x.t < t + 1e-6 && x.t > a ? x.t : a), -Infinity)
+    const now = turns.filter((x) => same(x.t, last))
+    const turn = now.findLast((x) => x.staff === staff && x.voice === voice) ?? now.findLast((x) => x.staff === staff) ?? now[now.length - 1]
+    if (!turn) return DYN.mf
+    const { until, level } = turn
+    return until ? level + (until.level - level) * Math.min(1, (t - turn.t) / (until.t - turn.t)) : level
+  }
+  const hairpins = p.spans
+    .filter((x) => x.kind !== 'slur')
+    .flatMap((x) =>
+      voices.flatMap(({ staff, voice, events }) => {
+        const ends = events.filter((e) => e.ev.id === x.end)
+        return events.flatMap((e) => {
+          const end = e.ev.id === x.start && ends.find((q) => q.t > e.t)
+          return end ? [{ staff, voice, up: x.kind === 'cresc', t: e.t, end }] : []
+        })
+      }),
+    )
+    .sort((a, b) => a.t - b.t)
+  for (const { staff, voice, up, t, end } of hairpins) {
+    const level = at(t, staff, voice)
+    const goal = turns.filter((x) => !x.until && (same(x.t, end.t) || same(x.t, end.end)) && (up ? x.level > level : x.level < level)).sort((a, b) => a.t - b.t)[0]
+    const step = up ? STEPS.find((x) => x > level + 0.01) : STEPS.findLast((x) => x < level - 0.01)
+    turns.push({ t, staff, voice, level, until: { t: end.t, level: goal?.level ?? step ?? level } })
+  }
+  return at
+}
+
 /** Swing: moves off-beat eighths. `x` is a position in ticks from the start of the bar. */
 const swung = (x: number, ratio: number) => {
   if (ratio <= 0.5) return x
@@ -195,57 +254,55 @@ export function buildTimeline(s: Score, live = false): Timeline {
     const lands = tabKind(p) ? landings(s, part) : new Map<string, Note>()
     const soft = new Set([...lands.values()].map((n) => n.id))
     const glides: { n: PlayNote; by: number; slide: boolean }[] = []
-    p.clefs.forEach((_, staff) => {
-      for (let voice = 0; voice < 4; voice++) {
-        let level = DYN.mf
-        const ringing = new Map<number, PlayNote>()
-        const events: { t: number; end: number; m: number; ev: Ev; silent: boolean; tick: number }[] = []
-        for (const sl of out.slots) {
-          const v = p.measures[sl.m].staves[staff]?.[voice]
-          if (!v?.length) continue
-          const off = measureOffset(s, sl.m)
-          let x = 0
-          const silent = !!p.measures[sl.m].slash?.[staff]
-          for (const ev of v) {
-            const d = evTicks(ev, sl.len)
-            const sw = ev.tuplet ? 0.5 : swing(sl.m)
-            events.push({ ev, silent, m: sl.m, tick: x, t: within(sl, swung(x + off, sw) - off), end: within(sl, swung(x + d + off, sw) - off) })
-            x += d
-          }
+    const voices = p.clefs.flatMap((_, staff) => [0, 1, 2, 3].map((voice): Voice => ({ staff, voice, events: [] })))
+    for (const { staff, voice, events } of voices)
+      for (const sl of out.slots) {
+        const v = p.measures[sl.m].staves[staff]?.[voice]
+        if (!v?.length) continue
+        const off = measureOffset(s, sl.m)
+        let x = 0
+        const silent = !!p.measures[sl.m].slash?.[staff]
+        for (const ev of v) {
+          const d = evTicks(ev, sl.len)
+          const sw = ev.tuplet ? 0.5 : swing(sl.m)
+          events.push({ ev, silent, m: sl.m, tick: x, t: within(sl, swung(x + off, sw) - off), end: within(sl, swung(x + d + off, sw) - off) })
+          x += d
         }
-        events.forEach(({ ev, silent, t, end, m, tick }, i) => {
-          out.cues.push({ t, m, tick })
-          if (ev.dyn) level = DYN[ev.dyn]
-          if (!ev.notes.length || silent) return ringing.clear()
-          const next = events[i + 1]
-          let vel = level
-          let dur = end - t
-          if (ev.artics?.includes('acc')) vel = Math.min(1, vel + 0.15)
-          if (ev.artics?.includes('marc')) vel = Math.min(1, vel + 0.22)
-          const hold = ev.artics?.includes('fermata') ? dur * 0.6 : 0
-          const played = ev.artics?.includes('stacc') ? dur * 0.5 : ev.artics?.includes('ten') ? dur : dur * 0.96
-          ev.graces?.forEach((g, gi, all) => g.notes.forEach((n) => out.notes.push({ t: Math.max(0, t - 0.08 * (all.length - gi)), dur: 0.08, midi: midiOf(n) + p.transpose.chrom, vel: vel * 0.85, part, id: ev.id })))
-          const seen = new Set<number>()
-          for (const n of ev.notes) {
-            const midi = p.percussion ? drumOf(n).midi : midiOf(n) + p.transpose.chrom
-            if (seen.has(midi)) continue
-            seen.add(midi)
-            const tiedOn = n.tie && next && next.ev.notes.some((x) => midiOf(x) === midiOf(n))
-            const prev = ringing.get(midi)
-            const cont = prev && Math.abs(prev.t + prev.dur - t) < 1e-6
-            if (cont) prev.dur = tiedOn ? end - prev.t : t + played + hold - prev.t
-            const pn = cont ? prev : { t, dur: tiedOn ? dur : played + hold, midi, vel: soft.has(n.id) ? vel * 0.75 : vel, part, id: ev.id }
-            if (!cont) out.notes.push(pn)
-            // the whole part changes its pitch, so only single notes can
-            const by = typeof n.play === 'number' ? n.play : n.play === 'slide' && lands.has(n.id) ? midiOf(lands.get(n.id)!) - midiOf(n) : 0
-            if (!cont && by && tabKind(p) && ev.notes.length === 1 && !p.measures[m].staves[staff].some((v, i) => i !== voice && v.some((e) => e.notes.length))) glides.push({ n: pn, by, slide: n.play === 'slide' })
-            if (tiedOn) ringing.set(midi, pn)
-            else ringing.delete(midi)
-          }
-          for (const k of [...ringing.keys()]) if (!seen.has(k)) ringing.delete(k)
-        })
       }
-    })
+    const loud = loudness(p, voices)
+    for (const { staff, voice, events } of voices) {
+      const ringing = new Map<number, PlayNote>()
+      events.forEach(({ ev, silent, t, end, m, tick }, i) => {
+        out.cues.push({ t, m, tick })
+        if (!ev.notes.length || silent) return ringing.clear()
+        const next = events[i + 1]
+        let vel = loud(t, staff, voice)
+        let dur = end - t
+        if (ev.artics?.includes('acc')) vel = Math.min(1, vel + 0.15)
+        if (ev.artics?.includes('marc')) vel = Math.min(1, vel + 0.22)
+        const hold = ev.artics?.includes('fermata') ? dur * 0.6 : 0
+        const played = ev.artics?.includes('stacc') ? dur * 0.5 : ev.artics?.includes('ten') ? dur : dur * 0.96
+        ev.graces?.forEach((g, gi, all) => g.notes.forEach((n) => out.notes.push({ t: Math.max(0, t - 0.08 * (all.length - gi)), dur: 0.08, midi: midiOf(n) + p.transpose.chrom, vel: vel * 0.85, part, id: ev.id })))
+        const seen = new Set<number>()
+        for (const n of ev.notes) {
+          const midi = p.percussion ? drumOf(n).midi : midiOf(n) + p.transpose.chrom
+          if (seen.has(midi)) continue
+          seen.add(midi)
+          const tiedOn = n.tie && next && next.ev.notes.some((x) => midiOf(x) === midiOf(n))
+          const prev = ringing.get(midi)
+          const cont = prev && Math.abs(prev.t + prev.dur - t) < 1e-6
+          if (cont) prev.dur = tiedOn ? end - prev.t : t + played + hold - prev.t
+          const pn = cont ? prev : { t, dur: tiedOn ? dur : played + hold, midi, vel: soft.has(n.id) ? vel * 0.75 : vel, part, id: ev.id }
+          if (!cont) out.notes.push(pn)
+          // the whole part changes its pitch, so only single notes can
+          const by = typeof n.play === 'number' ? n.play : n.play === 'slide' && lands.has(n.id) ? midiOf(lands.get(n.id)!) - midiOf(n) : 0
+          if (!cont && by && tabKind(p) && ev.notes.length === 1 && !p.measures[m].staves[staff].some((v, i) => i !== voice && v.some((e) => e.notes.length))) glides.push({ n: pn, by, slide: n.play === 'slide' })
+          if (tiedOn) ringing.set(midi, pn)
+          else ringing.delete(midi)
+        }
+        for (const k of [...ringing.keys()]) if (!seen.has(k)) ringing.delete(k)
+      })
+    }
     const starts = glides.length ? out.notes.filter((n) => n.part === part).map((n) => n.t).sort((a, b) => a - b) : []
     for (const { n, by, slide } of glides) {
       const end = n.t + n.dur
