@@ -213,7 +213,14 @@ progress::-moz-progress-bar { background: var(--accent); }
 .panel .btn { border-color: var(--line); background: var(--raised); }
 .panel .btn[aria-pressed='true'] { background: var(--wash); border-color: var(--accent); }
 .panel .btn svg { width: 17px; height: 17px; }
-.panel .btn .turn { rotate: -90deg; }
+.panel .edit .field.row:not(.switch) { grid-template-columns: 80px minmax(0, 1fr); }
+.panel .edit .btn svg { width: 20px; height: 20px; }
+.panel .edit .seg svg { display: block; width: 18px; height: 20px; margin: 0 auto; }
+.panel .head h3 { flex: 1; min-width: 0; }
+.panel .head input { width: 64px; }
+.panel .edit .line select { width: auto; }
+.panel .edit .line > input { flex: 1; min-width: 0; }
+.panel .edit .head > input { flex: none; }
 .panel .line .btn:not(.labelled) { width: 34px; }
 .panel .part .line > input:not([type]) { font-weight: 600; }
 .pads { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
@@ -251,12 +258,13 @@ progress::-moz-progress-bar { background: var(--accent); }
 .form .wide { grid-column: 1 / -1; }
 .split { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 8px; justify-items: start; }
 .split pre { margin: 0; font: inherit; font-size: 14px; white-space: pre-wrap; max-height: 9.5em; overflow: auto; width: 100%; }
-.words, .graces { display: grid; gap: 4px; }
+.graces { display: grid; gap: 4px; }
 .strings { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
 .strings select { appearance: none; padding-inline: 2px; text-align: center; text-align-last: center; cursor: pointer; }
-.words > span, .graces > span { font-size: 13px; color: var(--soft); }
-.words .word { flex: 1; text-align: left; border: 1px solid var(--line); background: var(--raised); border-radius: 6px; min-height: 32px; padding: 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.words .word:hover { border-color: var(--accent); }
+.graces > span { font-size: 13px; color: var(--soft); }
+.line.verse { flex: 1 0 100%; }
+.verse .word { flex: 1; min-width: 0; text-align: left; border: 1px solid var(--line); background: var(--raised); border-radius: 6px; min-height: 32px; padding: 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.verse .word:hover { border-color: var(--accent); }
 .menu kbd { margin-left: auto; }
 .picks { grid-column: 1 / -1; }
 .picks > div { display: flex; flex-wrap: wrap; gap: 6px 18px; }

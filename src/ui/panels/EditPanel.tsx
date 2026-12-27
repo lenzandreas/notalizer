@@ -1,9 +1,10 @@
-import { ArrowDownToLine, ArrowUpToLine, Copy, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ClipboardPaste, Copy, CopyPlus, Eraser, Scissors, Trash2, X } from 'lucide-react'
 import * as E from '../../model/edit'
 import { keyName, pitchLabel } from '../../model/pitch'
 import { barName, barNumber, clefAt, keyAt, meterAt, tempoAt } from '../../model/score'
 import type { ClefName, Jump, MeasureInfo } from '../../model/types'
-import { Btn, Field, Num, Seg, Switch } from '../bits'
+import { Btn, Field, Num, Row, Seg, Switch } from '../bits'
+import { AddBarIcon, BarlineIcon, BeamIcon } from '../icons'
 import * as S from '../store'
 import { useStore } from '../store'
 import { KeySelect, MeterSelect } from './choices'
@@ -48,127 +49,126 @@ export function EditPanel() {
   const meter = info.meter ? `${info.meter.beats}/${info.meter.unit}` : undefined
   const nowMeter = meterAt(score, a)
   const slash = S.slashStyle(s)
+  const range = f && (score.measures.length > 1 || staves.several)
+  const times = score.measures[b].repeatEnd
   return (
     <>
       {score.parts[part]?.percussion && s.write && <DrumPads />}
       {f && (
-        <section>
-          <h3>{slash === 'beats' ? 'Slashes' : ids.length > 1 ? `${ids.length} notes and rests` : slash && f.ev.notes.length ? 'Slash' : f.ev.notes.length ? f.ev.notes.map(pitchLabel).join(' ') : 'Rest'}</h3>
-          <div className="line">
-            <Btn className="labelled" tip="Copy (Ctrl+C)" onClick={() => S.copy()}>
-              Copy
+        <section className="edit">
+          <div className="line head">
+            <h3>{slash === 'beats' ? 'Slashes' : ids.length > 1 ? `${ids.length} selected` : slash && f.ev.notes.length ? 'Slash' : f.ev.notes.length ? f.ev.notes.map(pitchLabel).join(' ') : 'Rest'}</h3>
+            <Btn tip="Copy (Ctrl+C)" onClick={() => S.copy()}>
+              <Copy />
             </Btn>
-            <Btn className="labelled" tip="Cut (Ctrl+X)" onClick={() => S.copy(true)}>
-              Cut
+            <Btn tip="Cut (Ctrl+X)" onClick={() => S.copy(true)}>
+              <Scissors />
             </Btn>
-            <Btn className="labelled" tip="Paste here (Ctrl+V)" onClick={S.paste}>
-              Paste
+            <Btn tip="Paste here (Ctrl+V)" onClick={S.paste}>
+              <ClipboardPaste />
             </Btn>
-            <Btn className="labelled" tip="Turn into rests (Delete)" onClick={S.remove}>
-              Clear
+            <Btn tip="Turn into rests (Delete)" onClick={S.remove}>
+              <Eraser />
             </Btn>
           </div>
-          {!slash && <div className="line">
-            <Btn className="labelled" onClick={() => S.move(1, 'octave')}>
-              Octave up
-            </Btn>
-            <Btn className="labelled" onClick={() => S.move(-1, 'octave')}>
-              Octave down
-            </Btn>
-          </div>}
-          {slash !== 'beats' && <div className="line">
-            {!slash && <Btn className="labelled" tip="Same sound, other note name (J)" onClick={() => S.command((d, i, n) => E.respell(d, i, n))}>
-              Respell
-            </Btn>}
-            <Btn className="labelled" tip="Join beams" onClick={() => S.command((d, i) => E.setBeam(d, i, 'join'))}>
-              Beam
-            </Btn>
-            <Btn className="labelled" tip="Separate the beam before this note" onClick={() => S.command((d, i) => E.setBeam(d, i.slice(0, 1), 'break'))}>
-              Split beam
-            </Btn>
-          </div>}
+          {!slash && (
+            <>
+              <Row label="Octave">
+                <Btn tip="Octave up (Ctrl+↑)" onClick={() => S.move(1, 'octave')}>
+                  <ArrowUp />
+                </Btn>
+                <Btn tip="Octave down (Ctrl+↓)" onClick={() => S.move(-1, 'octave')}>
+                  <ArrowDown />
+                </Btn>
+              </Row>
+              <Row label="Spelling">
+                <Btn className="labelled" tip="Same sound, other note name (J)" aria-label="Same sound, other note name" onClick={() => S.command((d, i, n) => E.respell(d, i, n))}>
+                  F♯ ⇄ G♭
+                </Btn>
+              </Row>
+            </>
+          )}
+          {slash !== 'beats' && (
+            <Row label="Beam">
+              <Btn tip="Join with a beam" onClick={() => S.command((d, i) => E.setBeam(d, i, 'join'))}>
+                <BeamIcon />
+              </Btn>
+              <Btn tip="Separate the beam before this note" onClick={() => S.command((d, i) => E.setBeam(d, i.slice(0, 1), 'break'))}>
+                <BeamIcon split />
+              </Btn>
+            </Row>
+          )}
           {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && <Graces ev={f.ev} chosen={(s.sel as { note?: string }).note} />}
           {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && <Strings notes={S.sounding(f.ev, (s.sel as { note?: string }).note)} part={part} />}
           {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && <Playing notes={S.sounding(f.ev, (s.sel as { note?: string }).note)} part={part} />}
-          {single && <Field label="Text above">
+          {single && <Field label="Text" row>
             <input value={f.ev.text ?? ''} placeholder="rit., dolce, …" onChange={(e) => S.edit((d) => void (S.findEvent(d, f.ev.id)!.ev.text = e.target.value || undefined), { key: 'text' })} />
           </Field>}
           {single && f.ev.notes.length > 0 && <Words id={f.ev.id} pos={f.pos} />}
         </section>
       )}
-      <section>
-        <h3>{barName(s.score, a, b)}</h3>
-        {f && (score.measures.length > 1 || staves.several) && (
-          <>
-            <Field label="Select bars" row>
-              <span className="line">
-                <Num label="From bar" min={barNumber(score, 0)} max={barNumber(score, b)} value={barNumber(score, a)} set={(v) => S.selectBars({ from: v - barNumber(score, 0) })} />
-                to
-                <Num label="To bar" min={barNumber(score, a)} max={barNumber(score, score.measures.length - 1)} value={barNumber(score, b)} set={(v) => S.selectBars({ to: v - barNumber(score, 0) })} />
-              </span>
-            </Field>
-            {staves.several && <Switch label="Select them in all staves" on={staves.on} set={(all) => S.selectBars({ all })} />}
-          </>
-        )}
+      <section className="edit">
+        <div className="line head">
+          {range ? (
+            <>
+              <h3>{a === b ? 'Bar' : 'Bars'}</h3>
+              <Num label="From bar" min={barNumber(score, 0)} max={barNumber(score, b)} value={barNumber(score, a)} set={(v) => S.selectBars({ from: v - barNumber(score, 0) })} />
+              –
+              <Num label="To bar" min={barNumber(score, a)} max={barNumber(score, score.measures.length - 1)} value={barNumber(score, b)} set={(v) => S.selectBars({ to: v - barNumber(score, 0) })} />
+            </>
+          ) : (
+            <h3>{barName(score, a, b)}</h3>
+          )}
+        </div>
+        {range && staves.several && <Switch label="In all staves" on={staves.on} set={(all) => S.selectBars({ all })} />}
         <div className="line">
-          <Btn tip="Insert a bar before" onClick={() => S.edit((d) => E.insertMeasures(d, a, 1))}>
-            <ArrowUpToLine className="turn" />
+          <Btn tip="Add a bar before" onClick={() => S.edit((d) => E.insertMeasures(d, a, 1))}>
+            <AddBarIcon />
           </Btn>
-          <Btn tip="Insert a bar after" onClick={() => S.edit((d) => E.insertMeasures(d, b + 1, 1))}>
-            <ArrowDownToLine className="turn" />
+          <Btn tip="Add a bar after" onClick={() => S.edit((d) => E.insertMeasures(d, b + 1, 1))}>
+            <AddBarIcon after />
           </Btn>
           <Btn tip="Duplicate the bars" onClick={() => S.edit((d) => E.duplicateMeasures(d, a, b))}>
-            <Copy />
+            <CopyPlus />
           </Btn>
           <Btn tip="Delete the bars" onClick={() => S.edit((d) => E.deleteMeasures(d, a, b), { sel: { kind: 'none' } })}>
             <Trash2 />
           </Btn>
-          <Btn className="labelled" tip="Add bars at the end" onClick={() => S.edit((d) => E.appendMeasures(d, 4))}>
-            <Plus /> 4 at the end
+          <Btn className="labelled" tip="Add 4 bars at the end" onClick={() => S.edit((d) => E.appendMeasures(d, 4))}>
+            +4 at end
           </Btn>
         </div>
-        <span>{a === b ? 'Show this bar with' : 'Show these bars with'}</span>
-        <Seg label="Show with" value={slash ?? ''} items={[['', 'Notes'], ['beats', 'Slashes'], ['rhythm', 'Rhythm']]} set={(v) => S.setSlashes(v || undefined)} />
-        {slash && <p className="tip">{slash === 'beats' ? 'A slash for each beat, to play along with the chords.' : 'Slashes in the rhythm of the notes; the chords are played in it. Write notes of any pitch to change it.'} The notes stay underneath and are not heard.</p>}
-        <Switch
-          label={a === b ? 'Mark to look at again' : 'Mark them to look at again'}
-          on={score.measures.slice(a, b + 1).every((m) => m.check)}
-          set={(x) =>
-            S.edit((d) => {
-              for (const m of d.measures.slice(a, b + 1))
-                if (!x) delete m.check
-                else m.check ??= 'later'
-            })
-          }
-        />
-        <Switch label="Repeat starts here" on={!!info.repeatStart} set={(x) => both((m) => void (m.repeatStart = x || undefined))} />
-        <Field label="Repeat ends here" row>
-          <select value={score.measures[b].repeatEnd ?? ''} onChange={(e) => S.edit((d) => void (d.measures[b].repeatEnd = Number(e.target.value) || undefined))}>
-            <option value="">No</option>
-            <option value="2">Play twice</option>
-            <option value="3">Play 3 times</option>
-            <option value="4">Play 4 times</option>
-          </select>
-        </Field>
-        <Field label="Ending" row>
-          <select
-            value={info.volta?.join(',') ?? ''}
-            onChange={(e) =>
-              S.edit((d) => {
-                const v = e.target.value ? e.target.value.split(',').map(Number) : undefined
-                for (let m = a; m <= b; m++) d.measures[m].volta = v
-              })
-            }
-          >
-            <option value="">None</option>
-            <option value="1">1.</option>
-            <option value="2">2.</option>
-            <option value="3">3.</option>
-            <option value="1,2">1. 2.</option>
-          </select>
-        </Field>
         <Field label="Section" row>
           <input value={info.section ?? ''} placeholder="Verse, Chorus, A" onChange={(e) => S.edit((d) => void (d.measures[a].section = e.target.value || undefined), { key: 'section' })} />
+        </Field>
+        <Row label="Repeat">
+          <Btn tip="Repeat starts here" on={!!info.repeatStart} onClick={() => both((m) => void (m.repeatStart = !m.repeatStart || undefined))}>
+            <BarlineIcon line="start" />
+          </Btn>
+          <Btn tip="Repeat ends here" on={!!times} onClick={() => S.edit((d) => void (d.measures[b].repeatEnd = times ? undefined : 2))}>
+            <BarlineIcon line="end" />
+          </Btn>
+          {times && (
+            <select aria-label="Times played" value={times} onChange={(e) => S.edit((d) => void (d.measures[b].repeatEnd = Number(e.target.value)))}>
+              {[2, 3, 4].map((n) => (
+                <option key={n} value={n}>
+                  {n}×
+                </option>
+              ))}
+            </select>
+          )}
+        </Row>
+        <Field label="Ending" row>
+          <Seg
+            label="Ending"
+            value={info.volta?.join(',') ?? ''}
+            items={[['', '–', 'None'], ['1', '1.'], ['2', '2.'], ['3', '3.'], ['1,2', '1. 2.']]}
+            set={(v) =>
+              S.edit((d) => {
+                for (let m = a; m <= b; m++) d.measures[m].volta = v ? v.split(',').map(Number) : undefined
+              })
+            }
+          />
         </Field>
         <Field label="Jump" row>
           <select value={info.jump ?? ''} onChange={(e) => both((m) => void (m.jump = (e.target.value as Jump) || undefined))}>
@@ -179,23 +179,49 @@ export function EditPanel() {
             ))}
           </select>
         </Field>
+        <Field label="Barline" row>
+          <Seg
+            label="Barline"
+            value={score.measures[b].barline ?? ''}
+            items={[['', <BarlineIcon key="single" line="single" />, 'Single'], ['double', <BarlineIcon key="double" line="double" />, 'Double'], ['final', <BarlineIcon key="final" line="final" />, 'Final']]}
+            set={(v) => S.edit((d) => void (d.measures[b].barline = (v as 'double') || undefined))}
+          />
+        </Field>
+        <Field label="Break after" row>
+          <Seg label="Break after" value={score.measures[b + 1]?.break ?? ''} items={[['', 'Auto'], ['system', 'Line'], ['page', 'Page']]} set={(v) => S.edit((d) => void (d.measures[b + 1] && (d.measures[b + 1].break = (v as 'system') || undefined)))} />
+        </Field>
+        <Field label="Show" row>
+          <Seg label="Show" value={slash ?? ''} items={[['', 'Notes'], ['beats', 'Slashes'], ['rhythm', 'Rhythm']]} set={(v) => S.setSlashes(v || undefined)} />
+        </Field>
+        {slash && <p className="tip">{slash === 'beats' ? 'One slash per beat.' : 'Slashes in the rhythm of the notes; the chords play it.'} The notes are kept, but not heard.</p>}
+        <Switch
+          label="Check later"
+          on={score.measures.slice(a, b + 1).every((m) => m.check)}
+          set={(x) =>
+            S.edit((d) => {
+              for (const m of d.measures.slice(a, b + 1))
+                if (!x) delete m.check
+                else m.check ??= 'later'
+            })
+          }
+        />
       </section>
-      <section>
-        <h3>From {barNumber(score, a) ? `bar ${barNumber(score, a)}` : 'the upbeat'} on</h3>
+      <section className="edit">
+        <h3>From here on</h3>
         <Field label="Time" row>
           <MeterSelect value={meter} none={a ? `${nowMeter.beats}/${nowMeter.unit}, as before` : undefined} set={(m) => S.edit((d) => (m ? E.setMeter(d, a, m) : a && d.measures[a].meter ? (E.setMeter(d, a, meterAt(d, a - 1)), void delete d.measures[a].meter) : undefined))} />
         </Field>
         <Field label="Key" row>
           <KeySelect value={info.key} none={a ? `${keyName(keyAt(score, a).fifths, keyAt(score, a).minor)}, as before` : undefined} set={(k) => S.edit((d) => E.setKey(d, a, k))} />
         </Field>
-        <Field label="Tempo" row>
+        <Row label="Tempo">
           <Num label="Tempo" min={20} max={300} value={tempoAt(score, a)} set={(n) => S.edit((d) => void (d.measures[a].tempo = n), { key: 'tempo' })} />
-        </Field>
-        {a > 0 && info.tempo && (
-          <Btn className="labelled" onClick={() => both((m) => void delete m.tempo)}>
-            Remove the tempo change
-          </Btn>
-        )}
+          {a > 0 && info.tempo && (
+            <Btn tip="Remove the tempo change" onClick={() => both((m) => void delete m.tempo)}>
+              <X />
+            </Btn>
+          )}
+        </Row>
         <Field label="Clef" row>
           <select
             value={clefAt(score.parts[part], a, staff)}
@@ -217,17 +243,6 @@ export function EditPanel() {
                 {l}
               </option>
             ))}
-          </select>
-        </Field>
-      </section>
-      <section>
-        <h3>Layout after {barName(s.score, b).toLowerCase()}</h3>
-        <Seg label="Break" value={score.measures[b + 1]?.break ?? ''} items={[['', 'Automatic'], ['system', 'New line'], ['page', 'New page']]} set={(v) => S.edit((d) => void (d.measures[b + 1] && (d.measures[b + 1].break = (v as 'system') || undefined)))} />
-        <Field label="Barline" row>
-          <select value={score.measures[b].barline ?? ''} onChange={(e) => S.edit((d) => void (d.measures[b].barline = (e.target.value as 'double') || undefined))}>
-            <option value="">Single</option>
-            <option value="double">Double</option>
-            <option value="final">Final</option>
           </select>
         </Field>
       </section>

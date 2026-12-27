@@ -65,6 +65,15 @@ export function Switch({ label, on, set }: { label: string; on: boolean; set: (x
     </label>
   )
 }
+/** A line of buttons with its name in front, laid out like a field */
+export function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="field row" role="group" aria-label={label}>
+      <span>{label}</span>
+      <div className="line wrap">{children}</div>
+    </div>
+  )
+}
 /** Text input that writes through immediately but keeps odd intermediate values local. */
 export function Num({ value, set, min, max, step = 1, label }: { value: number; set: (n: number) => void; min: number; max: number; step?: number; label: string }) {
   const [t, setT] = useState(String(value))
@@ -87,13 +96,13 @@ export function Num({ value, set, min, max, step = 1, label }: { value: number; 
     />
   )
 }
-export function Seg<T extends string | number>({ value, set, items, label }: { value: T; set: (x: T) => void; items: [T, string][]; label: string }) {
+export function Seg<T extends string | number>({ value, set, items, label }: { value: T; set: (x: T) => void; items: [T, ReactNode, string?][]; label: string }) {
   const name = useId()
   return (
     <div className="seg" role="radiogroup" aria-label={label}>
-      {items.map(([v, l]) => (
-        <label key={v}>
-          <input type="radio" name={name} checked={v === value} onChange={() => set(v)} />
+      {items.map(([v, l, tip]) => (
+        <label key={v} title={tip}>
+          <input type="radio" name={name} aria-label={tip} checked={v === value} onChange={() => set(v)} />
           <span>{l}</span>
         </label>
       ))}

@@ -6,7 +6,7 @@ import { shiftWords, versesOf } from '../../model/lyrics'
 import { DRUMS, midiOf, pitchLabel } from '../../model/pitch'
 import { landings, placesOf, stringNames, tabOf } from '../../model/tab'
 import type { Ev, Loc, Note, Play } from '../../model/types'
-import { Btn, Switch } from '../bits'
+import { Btn, Row, Switch } from '../bits'
 import * as S from '../store'
 import { useStore } from '../store'
 
@@ -22,38 +22,36 @@ export function Words({ id, pos }: { id: string; pos: Loc }) {
     if (!ok) S.toast(dir > 0 ? (ev.lyrics?.[verse] ? 'There is no free note after these words.' : 'This note has no word of its own.') : 'The note before already has a word.')
   }
   return (
-    <div className="words" role="group" aria-label="Move the words">
-      <span>Words from here on</span>
+    <Row label="Words">
       {Array.from({ length: verses }, (_, v) => (
-        <div className="line" key={v}>
+        <div className="line verse" key={v}>
           <button type="button" className="word" onClick={() => S.startLyrics(v)} title="Change this syllable">
             {verses > 1 && <small>{v + 1}.</small>} {ev.lyrics?.[v]?.text || '–'}
           </button>
-          <Btn tip="One note earlier" onClick={() => move(v, -1)}>
+          <Btn tip="These and the following words one note earlier" onClick={() => move(v, -1)}>
             <ArrowLeft />
           </Btn>
-          <Btn tip="One note later" onClick={() => move(v, 1)}>
+          <Btn tip="These and the following words one note later" onClick={() => move(v, 1)}>
             <ArrowRight />
           </Btn>
         </div>
       ))}
-    </div>
+    </Row>
   )
 }
 /** The grace notes of the selected note */
 export function Graces({ ev, chosen }: { ev: Ev; chosen?: string }) {
   const list = ev.graces ?? []
   return (
-    <div className="graces" role="group" aria-label="Grace notes">
-      <span>Grace notes</span>
-      <div className="line wrap">
+    <>
+      <Row label="Grace notes">
         {list.map((g) => (
           <Btn key={g.id} className="labelled" tip="Select it, then move it with the arrow keys or drag it" on={g.notes.some((n) => n.id === chosen)} onClick={() => S.select(ev.id, g.notes[0].id)}>
             {g.notes.map(pitchLabel).join(' ')}
           </Btn>
         ))}
-        <Btn className="labelled" tip="Add a grace note (/)" onClick={S.grace}>
-          <Plus /> Add
+        <Btn tip="Add a grace note (/)" onClick={S.grace}>
+          <Plus />
         </Btn>
         {list.some((g) => g.notes.some((n) => n.id === chosen)) && (
           <>
@@ -68,9 +66,9 @@ export function Graces({ ev, chosen }: { ev: Ev; chosen?: string }) {
             </Btn>
           </>
         )}
-      </div>
-      {list.length > 0 && <Switch label="As short as possible (with a stroke)" on={list.every((g) => g.slash)} set={(x) => S.edit((d) => E.strokeGraces(d, ev.id, x))} />}
-    </div>
+      </Row>
+      {list.length > 0 && <Switch label="With a stroke (short)" on={list.every((g) => g.slash)} set={(x) => S.edit((d) => E.strokeGraces(d, ev.id, x))} />}
+    </>
   )
 }
 /** The strings on which the selected notes can be played */

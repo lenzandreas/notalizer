@@ -75,3 +75,34 @@ export const AccidentalIcon = ({ alter }: { alter: number }) => (
     {alter === -1 && <path d="M9 3.5v16c4-2.4 6.5-4.600 6.500-7 0-2.700-4-2.700-6.500 0" strokeWidth="1.8" strokeLinejoin="round" />}
   </Svg>
 )
+/** Two notes with a beam, or with a flag each */
+export const BeamIcon = ({ split }: { split?: boolean }) => (
+  <Svg>
+    <ellipse cx="5.5" cy="18" rx="2.9" ry="2.1" transform="rotate(-20 5.5 18)" fill="currentColor" strokeWidth=".6" />
+    <ellipse cx="15.5" cy="18" rx="2.9" ry="2.1" transform="rotate(-20 15.5 18)" fill="currentColor" strokeWidth=".6" />
+    <path d="M8.3 17V5M18.3 17V5" strokeWidth="1.5" />
+    {split ? <path d="M8.3 5.5c.3 2 3 2.2 2.7 5M18.3 5.5c.3 2 3 2.2 2.7 5" strokeWidth="1.6" /> : <path d="M8.3 6h10" strokeWidth="3.4" strokeLinecap="butt" />}
+  </Svg>
+)
+/** A new bar before or after the one that is there */
+export const AddBarIcon = ({ after }: { after?: boolean }) => (
+  <Svg>
+    <g transform={after ? undefined : 'matrix(-1 0 0 1 24 0)'}>
+      <path d="M2.5 6v12M11.5 6v12M2.5 6h9M2.5 12h9M2.5 18h9" strokeWidth="1.5" />
+      <path d="M18.5 8.5v7M15 12h7" strokeWidth="2" />
+    </g>
+  </Svg>
+)
+export type Line = 'single' | 'double' | 'final' | 'start' | 'end'
+/** Barlines as they are printed */
+export const BarlineIcon = ({ line }: { line: Line }) => (
+  <Svg>
+    <g transform={line === 'start' ? 'matrix(-1 0 0 1 24 0)' : undefined}>
+      {line === 'single' && <path d="M12 4v16" strokeWidth="1.5" />}
+      {line === 'double' && <path d="M9.8 4v16M14.2 4v16" strokeWidth="1.5" />}
+      {line !== 'single' && line !== 'double' && <path d="M11 4v16" strokeWidth="1.5" />}
+      {line !== 'single' && line !== 'double' && <path d="M16 4v16" strokeWidth="4" strokeLinecap="butt" />}
+      {(line === 'start' || line === 'end') && <path d="M6.5 9.2v.01M6.5 14.8v.01" strokeWidth="2.8" />}
+    </g>
+  </Svg>
+)
