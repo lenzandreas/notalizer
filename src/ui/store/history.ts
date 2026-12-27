@@ -109,4 +109,3 @@ export function forget() {
 export function discard() {
   dirty = false
 }
-export const hasHistory = () => past.length + future.length > 0

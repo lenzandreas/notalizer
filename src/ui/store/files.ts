@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS, uid } from '../../model/score'
 import type { Score } from '../../model/types'
 import type { Recording } from '../../transcribe/client'
 import { deleteEntry, deleteOriginal, loadEntry, loadOriginal, saveEntry, saveOriginal, type Entry as Saved, type Original } from '../library'
-import { apply, discard, flush, forget, hasHistory, touch } from './history'
+import { apply, discard, flush, forget, touch } from './history'
 import { keep, set, state, toast, type Dialog } from './state'
 import { syncLoop } from './transport'
 import { setCompare } from './view'
@@ -107,15 +107,4 @@ export async function removeEntry(e: Saved): Promise<() => Promise<void>> {
     await saveEntry(e)
     if (original) await saveOriginal(original)
   }
-}
-
-/**
- * Several threads are only available once the service worker serves the page (it adds a header this host cannot send).
- * On the first visit it does not yet, so the page is loaded again, unless something would be lost.
- * Only once: browsers that do not know the header would load it again forever. An empty mark means that it has been tried.
- */
-export function isolate(reopen: Dialog) {
-  if (crossOriginIsolated || !navigator.serviceWorker?.controller || hasHistory() || sessionStorage.getItem('nz-again') !== null) return
-  sessionStorage.setItem('nz-again', reopen ?? '')
-  void flush().then(() => location.reload())
 }

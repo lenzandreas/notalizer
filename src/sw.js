@@ -35,7 +35,7 @@ self.addEventListener('fetch', (e) => {
   if (path.startsWith('assets/')) return void e.respondWith(stored(request, APP).then((r) => (/\.m?js$/.test(path) ? isolated(r) : r)))
   if (/^(sounds|models|fonts|ocr)\//.test(path)) e.respondWith(stored(request, DATA, e))
 })
-/** Lets the audio analysis use several threads, in browsers that know this header. Embedded pages such as YouTube are not affected. */
+/** Lets the audio analysis use several threads, in browsers that know this header, from the second visit on. Embedded pages such as YouTube are not affected. */
 function isolated(r) {
   const headers = new Headers(r.headers)
   headers.set('Document-Isolation-Policy', 'isolate-and-credentialless')

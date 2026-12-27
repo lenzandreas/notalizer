@@ -78,10 +78,6 @@ export function SongDialog() {
       setStage('pick')
     }
   }
-  useEffect(() => {
-    if (!given.current && !shared) S.isolate('song')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
   const given = useRef(S.get().songFile)
   useEffect(() => {
     if (given.current) void file(given.current)

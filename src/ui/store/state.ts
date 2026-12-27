@@ -88,12 +88,6 @@ export function keep(k: string, v: string | boolean) {
   }
 }
 
-export function reopened(): Dialog | undefined {
-  const d = sessionStorage.getItem('nz-again')
-  if (d) sessionStorage.setItem('nz-again', '')
-  return (d || undefined) as Dialog | undefined
-}
-
 export let state: State = {
   id: uid('s'),
   score: newScore({ title: '' }),
@@ -105,7 +99,7 @@ export let state: State = {
   repitch: false,
   voice: 0,
   panel: typeof innerWidth === 'number' && innerWidth < 900 ? null : 'edit',
-  dialog: reopened() ?? 'start',
+  dialog: 'start',
   toasts: [],
   zoom: Number(saved('zoom')) || 1,
   dark: saved('dark') ? saved('dark') === '1' : typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches,
