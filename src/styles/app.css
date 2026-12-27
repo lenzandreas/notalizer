@@ -173,6 +173,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .page g.sel.fret circle[fill='none'] { fill: none; stroke: #0b7285; }
 .page g.sel .slur path { stroke: none; }
 .page .lit, .page .lit * { color: #d4491f; fill: #d4491f; }
+.page g.dir path[fill='none'] { fill: none; }
 .page g.note, .page g.rest, .page g.mRest, .page g.harm, .page g.fret, .page g.verse { cursor: pointer; }
 .page g.rest, .page g.mRest, .page g.harm, .page g.verse { pointer-events: bounding-box; }
 .desk.writing, .desk.writing .page * { cursor: crosshair; }

@@ -6,7 +6,7 @@ import * as E from '../model/edit'
 import { CLEF_MID, keyAlter, pitchFromDia, pitchLabel } from '../model/pitch'
 import { barNumber, clefAt, eventAt, findEvent, iterVoice, measureLen, staffList } from '../model/score'
 import { slashAt } from '../model/slash'
-import { tabId } from '../model/tab'
+import { articId, tabId } from '../model/tab'
 import type { Engraving } from '../render/engrave'
 import { engraveAsync } from '../render/client'
 import { measureGeometry, onTab, slashesOf, staffAt, xOfTick, type Geometry, type StaffBox } from './geometry'
@@ -102,7 +102,7 @@ export function ScoreView() {
     if (!root) return
     root.querySelectorAll('.sel').forEach((e) => e.classList.remove('sel'))
     const ids = sel.kind === 'chord' ? [sel.id, 'fd-' + sel.id] : sel.kind === 'ev' && sel.note && sel.a === sel.b ? [sel.note] : S.selIds()
-    for (const id of ids) for (const x of [id, tabId(id)]) document.getElementById(x)?.classList.add('sel')
+    for (const id of ids) for (const x of [id, tabId(id), articId(id)]) document.getElementById(x)?.classList.add('sel')
   }, [sel, art, score])
 
   // keep the caret or selection in view while editing
@@ -186,14 +186,14 @@ export function ScoreView() {
       S.writeNotes(at, st.rest ? [] : [slot.p])
       return
     }
-    const g = (t.closest('g.verse')?.closest('g.tabGrp') ?? t.closest('g.note, g.rest, g.mRest, g.chord, g.tabGrp, g.harm, g.fret'))
+    const g = (t.closest('g.verse')?.closest('g.tabGrp') ?? t.closest('g.note, g.rest, g.mRest, g.chord, g.tabGrp, g.harm, g.fret, g.dir'))
     if (g?.classList.contains('harm') || g?.classList.contains('fret')) {
       const id = (g as SVGGElement).dataset.chord ?? g.id.replace(/^fd-/, '')
       S.set({ sel: { kind: 'chord', id }, panel: st.panel ? 'edit' : null })
       return
     }
     const inTab = !!g?.id.startsWith(tabId(''))
-    const own = inTab ? g!.id.slice(tabId('').length) : g?.id
+    const own = inTab ? g!.id.slice(tabId('').length) : g?.id.replace(new RegExp('^' + articId('')), '')
     const id = own && findEvent(st.score, own) ? own : undefined
     if (id) {
       const f = findEvent(st.score, id)!
@@ -428,7 +428,7 @@ function Playhead({ geo, scroller }: { geo: Geometry; scroller: React.RefObject<
       for (const n of tl.notes) {
         if (n.t > t) break
         if (n.id && n.t + n.dur > t) {
-          for (const id of [n.id, tabId(n.id)]) {
+          for (const id of [n.id, tabId(n.id), articId(n.id)]) {
             const e = document.getElementById(id)
             if (e) now.push(e)
           }

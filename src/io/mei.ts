@@ -4,7 +4,7 @@ import { beatTicks, evTicks, isCompound } from '../model/duration'
 import { drumOf, keyAlter, midiOf, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, measureOffset, meterAt } from '../model/score'
 import { drawn } from '../model/slash'
-import { tabId, tabOf, tuningText, type Tab } from '../model/tab'
+import { articId, tabId, tabOf, tuningText, type Tab } from '../model/tab'
 import { PPQ, type ClefName, type Ev, type Jump, type Note, type Score, type Slash } from '../model/types'
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
@@ -130,8 +130,8 @@ function measure(s: Score, m: number, parts: number[], staffNo: Map<string, numb
     })
     const no = staffNo.get(`${pi}.0`)!
     if (tab) {
-      const voice = (v: Ev[]) => (tab.only ? layer(v, len, off, meter, (e) => tabEvent(e, tab, !!o.tabs, !!p.measures[m].slash?.[0], ctl, no), ' num.place="above" bracket.place="above"') : tabLayer(v, tab))
-      staves.push(`<staff n="${staffNo.get(`${pi}.tab`)}" xml:id="${tabStaffId(m, pi)}">${p.measures[m].staves[0].map((v, vi) => (v.length ? `<layer n="${vi + 1}">${voice(v)}</layer>` : '')).join('')}</staff>`)
+      const voice = (v: Ev[], below: boolean) => (tab.only ? layer(v, len, off, meter, (e) => tabEvent(e, tab, !!o.tabs, !!p.measures[m].slash?.[0], ctl, no, below), ' num.place="above" bracket.place="above"') : tabLayer(v, tab))
+      staves.push(`<staff n="${staffNo.get(`${pi}.tab`)}" xml:id="${tabStaffId(m, pi)}">${p.measures[m].staves[0].map((v, vi) => (v.length ? `<layer n="${vi + 1}">${voice(v, vi % 2 > 0)}</layer>` : '')).join('')}</staff>`)
     }
     const tuned = m ? undefined : tuningText(p)
     if (tab && tuned) ctl.push(`<dir staff="${staffNo.get(`${pi}.tab`)}" tstamp="1" place="below"><rend fontstyle="normal" ${size(100, true)}>${esc(tuned)}</rend></dir>`)
@@ -260,7 +260,10 @@ const tabNotes = (e: Ev, tab: Tab, inner = '') =>
       return `<note xml:id="${tabId(n.id)}" tab.course="${f.string}" tab.fret="${f.fret}">${i ? '' : inner}</note>`
     })
 /** Notes in tablature that stands alone. Where there is no number, a placeholder tells the engraver where to put a slash or nothing. */
-function tabEvent(e: Ev, tab: Tab, holders: boolean, slash: boolean, ctl: string[], staff: number): string {
+function tabEvent(e: Ev, tab: Tab, holders: boolean, slash: boolean, ctl: string[], staff: number, below: boolean): string {
+  const rows = holders && e.notes.length ? articRows(e) : 0
+  // tablature has no articulations of its own: a word keeps the place free, the engraver draws them there
+  if (rows) ctl.push(`<dir xml:id="${articId(e.id)}" staff="${staff}" startid="#${e.id}" place="${below ? 'below' : 'above'}"><rend fontstyle="normal" ${size(70, true)}>${Array(rows).fill('x').join('<lb/>')}</rend></dir>`)
   signs(e, ctl, staff, true)
   const words = verses(e, true)
   if (e.full) return `<mRest xml:id="${e.id}"/>`
@@ -270,6 +273,7 @@ function tabEvent(e: Ev, tab: Tab, holders: boolean, slash: boolean, ctl: string
   return `<tabGrp xml:id="${e.id}" ${d}><tabDurSym/>${notes}</tabGrp>`
 }
 export const [TAB_SLASH, TAB_HELD, TAB_DYN] = ['tsl-', 'tno-', 'tdy-']
+const articRows = (e: Ev) => (e.artics ?? []).filter((a) => a !== 'fermata').length
 /** The numbers of a voice; grace notes would take time here, the engraver adds them. */
 function tabLayer(v: Ev[], tab: Tab): string {
   if (v.length === 1 && v[0].full) return '<mSpace/>'

@@ -36,6 +36,8 @@ export interface Tab {
 }
 /** Id of the number of a note or event on the page */
 export const tabId = (id: string) => 'tb-' + id
+/** Id of the articulations of an event in tablature that stands alone */
+export const articId = (id: string) => 'tar-' + id
 /** The tablature a part shows. Drums and piano staves have none. */
 export const tabKind = (p: Part): Fretted | undefined => (p.percussion || p.clefs.length > 1 ? undefined : p.tab)
 /** The instrument a part is probably played on */

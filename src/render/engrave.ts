@@ -4,8 +4,8 @@ import { VerovioToolkit } from 'verovio/esm'
 import { capoChord, chordLabel, voicingFor } from '../model/chords'
 import { keyAt, measureLen } from '../model/score'
 import { chooseLines } from './lines'
-import { diagramStrings, tabId } from '../model/tab'
-import type { ChordSym, Score } from '../model/types'
+import { articId, diagramStrings, tabId } from '../model/tab'
+import type { Artic, ChordSym, Score } from '../model/types'
 import { esc, TAB_DYN, TAB_HELD, TAB_SLASH, tabsOf, toMei, type Tabs } from '../io/mei'
 import { fretDiagram } from './fretdiagram'
 
@@ -245,6 +245,7 @@ function finishTabs(svg: string, s: Score, tabs: Tabs): string {
         if (q) line(q.staff, q.x - r - 330, q.x - r, false)
       }
     }
+  const marked = new Map([...tabs.keys()].flatMap((i) => s.parts[i].measures.flatMap((pm) => pm.staves[0].flatMap((v, vi) => v.map((e) => [e.id, { artics: e.artics, below: vi % 2 > 0 }] as const)))))
   svg = svg.replace(TAB_STAFF, (all, open: string, m: string, part: string, paths: string) => {
     const staff = staves.get(`${m}.${part}`)
     if (!staff) return all
@@ -263,10 +264,32 @@ function finishTabs(svg: string, s: Score, tabs: Tabs): string {
   return svg
     .replace(new RegExp(`(<g id="(${TAB_SLASH}|${TAB_HELD})[^"]*"[^>]*>)\\s*<text x="(-?\\d+)" y="(-?\\d+)"[\\s\\S]*?</text>`, 'g'), (_all, open: string, kind: string, x: string, y: string) => open + (kind === TAB_SLASH ? `<path d="M${+x - 110} ${+y + 170} L${+x + 110} ${+y - 390}" stroke-width="80" />` : ''))
     .replace(new RegExp(`<g id="${TAB_DYN}[\\s\\S]*?</g>`, 'g'), (g) => g.replace(/scale\(([\d.]+), [\d.]+\)/g, (_a, n: string) => `scale(${(+n / 1.75).toFixed(2)}, ${(+n / 1.75).toFixed(2)})`))
+    .replace(new RegExp(`(<g id="${articId('')}([^"]+)"[^>]*>)([\\s\\S]*?)</g>`, 'g'), (_all, open: string, id: string, body: string) => {
+      const { artics = [], below } = marked.get(id)!
+      const ys = [...body.matchAll(/ y="(-?\d+)"/g)].map((q) => +q[1])
+      return open + articulations(artics, +/ x="(-?\d+)"/.exec(body)![1], below ? Math.min(...ys) - 130 : Math.max(...ys), below) + '</g>'
+    })
     // hyphens between syllables, which are 378 units elsewhere
     .replace(/font-size="(\d+)px">-</g, (all, n: string) => (+n > 400 ? 'font-size="378px">-<' : all))
     // plain slashes have no rhythm
     .replace(/(<g id="sl-[^"]*" class="tabGrp"[^>]*>\s*)<g [^>]*class="tabDurSym"[^>]*>(?:\s*<g [^>]*class="stem"[^>]*>[\s\S]*?<\/g>)?\s*<\/g>/g, '$1')
+}
+/** Articulations over the end of a stem or under it, dots and lines next to it */
+function articulations(list: Artic[], x: number, y: number, below: boolean): string {
+  const out: string[] = []
+  for (const a of ['stacc', 'ten', 'acc', 'marc'] as const) {
+    if (!list.includes(a)) continue
+    const h = { stacc: 80, ten: 34, acc: 160, marc: 200 }[a]
+    const [top, end] = below ? [y, y + h] : [y - h, y]
+    const mid = (top + end) / 2
+    const line = (d: string, width: number) => `<path d="${d}" stroke="currentColor" stroke-width="${width}" fill="none"/>`
+    if (a === 'stacc') out.push(`<path d="M${x - 40} ${mid} A40 40 0 1 1 ${x + 40} ${mid} A40 40 0 1 1 ${x - 40} ${mid} Z" stroke="none" fill="currentColor"/>`)
+    else if (a === 'ten') out.push(line(`M${x - 115} ${mid} L${x + 115} ${mid}`, 34))
+    else if (a === 'acc') out.push(line(`M${x - 125} ${top + 12} L${x + 125} ${mid} L${x - 125} ${end - 12}`, 26))
+    else out.push(line(`M${x - 80} ${end} L${x} ${top + 30} L${x + 80} ${end}`, 36))
+    y += (below ? 1 : -1) * (h + 70)
+  }
+  return out.join('')
 }
 /** An arrow from a number up over the staff, with how far to bend */
 function bend(x: number, y: number, top: number, by: 1 | 2 | 3): string {
