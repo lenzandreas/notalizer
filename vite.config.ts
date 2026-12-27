@@ -16,8 +16,12 @@ const offline = (): Plugin => ({
   name: 'offline',
   apply: 'build',
   generateBundle(_, bundle) {
-    // the text recognition and the audio analysis are only stored once they have been used
-    const files = Object.keys(bundle).filter((f) => !/tesseract|ort-wasm/.test(f))
+    // the text recognition and the audio analysis are only stored once they have been used; jsPDF loads some packages for functions we do not call
+    const unused = (f: string) => {
+      const x = bundle[f]
+      return x.type === 'chunk' && x.moduleIds.some((id) => /node_modules\/(html2canvas|dompurify|canvg)\//.test(id))
+    }
+    const files = Object.keys(bundle).filter((f) => !/tesseract|ort-wasm|transcribe\.worker|scan\.worker/.test(f) && !unused(f))
     const hash = createHash('sha256').update(files.join()).update(fs.readFileSync('src/sw.js')).digest('hex').slice(0, 12)
     this.emitFile({ type: 'asset', fileName: 'sw.js', source: `const VERSION = '${hash}'\nconst FILES = ${JSON.stringify(files)}\n${fs.readFileSync('src/sw.js', 'utf8')}` })
   },
