@@ -12,5 +12,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - run: npm run lint
       - run: npm run build
+      # some tests compare with what MuseScore reads
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musescore3
       - run: npm test

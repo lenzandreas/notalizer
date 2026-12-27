@@ -36,7 +36,9 @@ export function match(ref: N[], est: N[], tol = 0.1, cents = 0.5): [number, numb
       if (used.has(k) || Math.abs(e.t - r.t) > tol || Math.abs(e.midi - r.midi) > cents) return
       if (b < 0 || Math.abs(e.t - r.t) < Math.abs(est[b].t - r.t)) b = k
     })
-    if (b >= 0) used.add(b), out.push([i, b])
+    if (b < 0) return
+    used.add(b)
+    out.push([i, b])
   })
   return out
 }

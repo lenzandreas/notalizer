@@ -169,8 +169,9 @@ export function step(dir: 1 | -1, extend = false, byMeasure = false) {
     const l = { ...staffList(s.score)[b.top], voice: 0 }
     // out of the bars on the side of the arrow
     const id = dir > 0 ? voiceOf(s.score, l, Math.min(last, b.to + 1))[0]?.id : voiceOf(s.score, l, Math.max(0, b.from - 1)).at(byMeasure ? 0 : -1)?.id
-    if (id) select(id), preview()
-    return
+    if (!id) return
+    select(id)
+    return preview()
   }
   if (s.sel.kind !== 'ev') {
     const v = voiceOf(s.score, { part: 0, staff: 0, voice: 0 }, 0)[0]
