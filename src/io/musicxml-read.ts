@@ -4,7 +4,7 @@ import { DRUMS, midiOf } from '../model/pitch'
 import { DEFAULT_SETTINGS, fullRest, INSTRUMENTS, measureLen, measureOffset, meterAt, note, rest, uid } from '../model/score'
 import { PPQ, type Artic, type Base, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Jump, type MeasureInfo, type Note, type Part, type PartMeasure, type Score, type Slash, type Step, type Syllable, type Tuplet } from '../model/types'
 import { putSlash } from '../model/slash'
-import { FRETTED, kindOf, setTab } from '../model/tab'
+import { neckOf, setTab, setTuning, TUNED } from '../model/tab'
 import { kid, kids, num, parseXml, path, text } from './xml'
 
 const BASE: Record<string, Base> = { whole: 1, half: 2, quarter: 4, eighth: 8, '16th': 16, '32nd': 32, '64th': 64 }
@@ -151,7 +151,8 @@ export function fromMusicXml(src: string): Score {
               const i = Number(d.getAttribute('number') ?? 1) - 1
               if (!tabs.has(i)) continue
               const open = kids(d, 'staff-tuning').map((q) => midiOf({ step: (text(q, 'tuning-step') ?? 'E') as Step, alter: num(q, 'tuning-alter') ?? 0, octave: num(q, 'tuning-octave') ?? 0 }))
-              if (open.length && m === 0) tabs.set(i, open)
+              const lines = num(d, 'staff-lines')
+              if (m === 0) tabs.set(i, open.length ? open : (lines && Object.values(TUNED).flat().find(([, o]) => o.length === lines)?.[1]) || [])
               strings.capo ||= num(d, 'capo') ?? 0
             }
             for (const st of kids(e, 'measure-style')) {
@@ -336,7 +337,7 @@ export function fromMusicXml(src: string): Score {
       shortest[m] = Math.min(shortest[m], maxPos)
       tupId = {}
     })
-    const raised = tablature(part, bars, tabs)
+    const raised = tablature(part, bars, tabs, !own.size && !strings.capo)
     const capo = strings.capo || raised
     if (capo && !own.size) s.settings.capo = capo
     raws.push({ part, bars })
@@ -387,11 +388,10 @@ interface Bar {
   heads: Heads[]
 }
 /** A staff with tablature repeats what the staff above says. Without one, its notes get an ordinary staff. */
-function tablature(part: Part, bars: Bar[], tabs: Map<number, number[]>) {
+function tablature(part: Part, bars: Bar[], tabs: Map<number, number[]>, raised: boolean) {
   if (!tabs.size || part.percussion) return 0
   const staves = [...part.clefs.keys()]
-  const open = [...tabs.values()].find((o) => o.length) ?? FRETTED.guitar.open
-  const { kind, usual, capo } = kindOf(open)
+  const { kind, open, capo } = neckOf([...tabs.values()].find((o) => o.length) ?? [], raised)
   const keep = staves.filter((i) => !tabs.has(i))
   const all = bars.map((b) => [...b.voices].map(([key, list]) => ({ staff: +key.split(':')[0], notes: list.flatMap((r) => [...(r.ev.graces ?? []).flatMap((g) => g.notes), ...r.ev.notes]) })))
   if (!keep.length) {
@@ -404,7 +404,7 @@ function tablature(part: Part, bars: Bar[], tabs: Map<number, number[]>) {
       for (const v of list) if (tabs.has(v.staff)) for (const n of v.notes) queue.set(midiOf(n) % 12, [...(queue.get(midiOf(n) % 12) ?? []), n.string])
       for (const v of list) if (!tabs.has(v.staff)) for (const n of v.notes) n.string ??= queue.get(midiOf(n) % 12)?.shift()
     }
-  for (const list of all) for (const v of list) for (const n of v.notes) if (!usual || !n.string) delete n.string
+  for (const list of all) for (const v of list) for (const n of v.notes) if (!n.string) delete n.string
   part.clefs = keep.map((i) => part.clefs[i])
   for (const b of bars) {
     b.voices = new Map([...b.voices].flatMap(([key, list]) => (keep.includes(+key.split(':')[0]) ? [[key.replace(/^\d+/, (i) => String(keep.indexOf(+i))), list]] : [])))
@@ -412,7 +412,10 @@ function tablature(part: Part, bars: Bar[], tabs: Map<number, number[]>) {
     b.slash = keep.map((i) => b.slash[i])
     b.heads = keep.map((i) => b.heads[i])
   }
-  if (keep.length === 1) setTab(part, kind)
+  if (keep.length === 1) {
+    setTab(part, kind)
+    setTuning(part, open)
+  }
   return capo
 }
 const modShift = (chrom: number) => {

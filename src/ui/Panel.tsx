@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, Copy, Disc3, FileImage, Guitar, Headphones, ListMusic, Plus, SlidersHorizontal, SquarePen, Trash2, Volume2, VolumeX, X, Gauge, Eye } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { player } from '../audio/player'
 import { capoChord, chordLabel, parseChord, QUALITIES, TUNINGS, voicingFor, voicings } from '../model/chords'
 import { beatTicks, meterTicks } from '../model/duration'
@@ -7,7 +7,7 @@ import * as E from '../model/edit'
 import { shiftWords, versesOf } from '../model/lyrics'
 import { DRUMS, keyName, pitchLabel, spellMidi, transposition } from '../model/pitch'
 import { barName, barNumber, clefAt, findChord, INSTRUMENTS, keyAt, meterAt, tempoAt } from '../model/score'
-import { FRETTED, placesOf, tabOf } from '../model/tab'
+import { FRETTED, openOf, placesOf, stringNames, tabOf, TUNED, tuningName } from '../model/tab'
 import type { ChordSym, ClefName, Ev, Fretted, Jump, Loc, MeasureInfo, Note, ScoreSettings, Step } from '../model/types'
 import { fretDiagram } from '../render/fretdiagram'
 import { attach } from './actions'
@@ -183,6 +183,7 @@ function Strings({ notes, part }: { notes: Note[]; part: number }) {
   const score = useStore((s) => s.score)
   const tab = useMemo(() => tabOf(score, part), [score, part])
   if (!tab) return null
+  const names = stringNames(tab.open.map((o) => o - tab.capo))
   return (
     <div className="graces" role="group" aria-label="Strings">
       <span>String and fret</span>
@@ -194,7 +195,7 @@ function Strings({ notes, part }: { notes: Note[]; part: number }) {
             {notes.length > 1 && <small>{pitchLabel(n)}</small>}
             {places.map((p) => (
               <Btn key={p.string} className="labelled" tip={`String ${p.string}, ${p.fret ? `fret ${p.fret}` : 'open'} (X for the next)`} on={now?.string === p.string} onClick={() => S.putString(n.id, p.string)}>
-                <small>{spellMidi(tab.open[tab.open.length - p.string], 0).step}</small> {p.fret}
+                <small>{names[names.length - p.string]}</small> {p.fret}
               </Btn>
             ))}
             {n.string && (
@@ -209,6 +210,52 @@ function Strings({ notes, part }: { notes: Note[]; part: number }) {
     </div>
   )
 }
+/** Tunings by name, or string by string */
+function Tuning({ part, kind }: { part: number; kind: Fretted }) {
+  const score = useStore((s) => s.score)
+  const [own, setOwn] = useState(false)
+  const p = score.parts[part]
+  const open = openOf(p, kind)
+  const name = tuningName(kind, open)
+  const free = own || !name
+  // strings can be tuned up or down by a fifth from what is usual with so many
+  const usual = TUNED[kind].find(([, o]) => o.length === open.length)?.[1] ?? open
+  return (
+    <>
+      <Field label="Tuning" row>
+        <select
+          aria-label={`Tuning for ${p.name}`}
+          value={free ? '' : name}
+          onChange={(e) => {
+            setOwn(!e.target.value)
+            const known = TUNED[kind].find(([n]) => n === e.target.value)
+            if (known) S.tune(part, known[1])
+          }}
+        >
+          {TUNED[kind].map(([n, o]) => (
+            <option key={n} value={n}>
+              {n === stringNames(o).join('') ? n : `${n} (${stringNames(o).join(' ')})`}
+            </option>
+          ))}
+          <option value="">Each string…</option>
+        </select>
+      </Field>
+      {free && (
+        <div className="strings" role="group" aria-label="Strings from low to high">
+          {open.map((o, i) => (
+            <select key={i} aria-label={`String ${open.length - i}`} value={o} onChange={(e) => S.tune(part, open.map((x, k) => (k === i ? Number(e.target.value) : x)))}>
+              {[...new Set([...Array.from({ length: 15 }, (_, k) => usual[i] + 7 - k), o])].sort((a, b) => b - a).map((m) => (
+                <option key={m} value={m}>
+                  {pitchLabel(spellMidi(m, 0))}
+                </option>
+              ))}
+            </select>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
 /** Switches the tablature of a part on, and says what to know about it. */
 function Tablature({ part }: { part: number }) {
   const score = useStore((s) => s.score)
@@ -216,7 +263,6 @@ function Tablature({ part }: { part: number }) {
   const tab = useMemo(() => tabOf(score, part), [score, part])
   if (p.percussion || p.clefs.length > 1) return null
   const octaves = tab ? Math.abs(tab.shift) / 12 : 0
-  const { capo } = score.settings
   return (
     <>
       <Field label="Tablature" row>
@@ -229,10 +275,11 @@ function Tablature({ part }: { part: number }) {
           ))}
         </select>
       </Field>
-      {tab && (octaves > 0 || (capo > 0 && tab.kind !== 'bass') || tab.outside.size > 0) && (
+      {tab && <Tuning key={tab.kind} part={part} kind={tab.kind} />}
+      {tab && (octaves > 0 || tab.capo > 0 || tab.outside.size > 0) && (
         <p className="tip">
           {octaves > 0 && `The numbers sound ${octaves > 1 ? `${octaves} octaves` : 'an octave'} ${tab.shift < 0 ? 'lower' : 'higher'} than the notes. `}
-          {capo > 0 && tab.kind !== 'bass' && `Frets are counted from the capo at fret ${capo}. `}
+          {tab.capo > 0 && `Frets are counted from the capo at fret ${tab.capo}. `}
           {tab.outside.size > 0 && `${tab.outside.size === 1 ? 'One note is' : `${tab.outside.size} notes are`} out of reach and left out.`}
         </p>
       )}

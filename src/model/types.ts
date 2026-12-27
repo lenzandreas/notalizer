@@ -106,6 +106,8 @@ export interface Part {
   clefs: ClefName[]
   /** Tablature below the staff */
   tab?: Fretted
+  /** Open strings of the tablature as MIDI pitches, from the bottom line up, when it is not the usual tuning */
+  tuning?: number[]
   spans: Span[]
   measures: PartMeasure[]
 }

@@ -92,7 +92,7 @@ export async function engrave(s: Score, o: EngraveOptions = {}): Promise<Engravi
   let svgs = Array.from({ length: t.getPageCount() }, (_, i) => t.renderToSVG(i + 1))
   if (!o.continuous && s.measures.some((m, i) => i && m.break === 'page')) {
     const pageInner = (paper.height * 10 - 220) * k * 10
-    choosePages(s, svgs, breaks, pageInner)
+    choosePages(s, svgs, breaks, pageInner, tabs)
     t.setOptions({ ...layout, breaks: 'encoded' })
     t.loadData(toMei(s, { ...mei, breaks }))
     svgs = Array.from({ length: t.getPageCount() }, (_, i) => t.renderToSVG(i + 1))
@@ -112,14 +112,14 @@ function measureWidths(svg: string, n: number) {
   return { widths, indent }
 }
 /** Turns line breaks into page breaks where the user asked for one or the page is full. */
-function choosePages(s: Score, svgs: string[], breaks: Map<number, 'system' | 'page'>, room: number) {
+function choosePages(s: Score, svgs: string[], breaks: Map<number, 'system' | 'page'>, room: number, tabs: Tabs) {
   const starts = [0, ...breaks.keys()]
   // vertical position of every line, and its distance to the next one
   const at = new Map<number, { page: number; y: number; bottom: number }>()
   svgs.forEach((svg, page) => {
-    for (const [all, m, , , , y] of svg.matchAll(STAFF)) {
+    for (const [all, m, part, , , y] of svg.matchAll(STAFF)) {
       const e = at.get(+m) ?? { page, y: Infinity, bottom: 0 }
-      at.set(+m, { page, y: Math.min(e.y, +y), bottom: Math.max(e.bottom, +y + (all.includes('id="tab') ? 1575 : 720)) })
+      at.set(+m, { page, y: Math.min(e.y, +y), bottom: Math.max(e.bottom, +y + (all.includes('id="tab') ? (tabs.get(+part)!.open.length - 1) * 315 : 720)) })
     }
   })
   const pitch = starts.map((m, i) => {

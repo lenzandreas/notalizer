@@ -4,7 +4,7 @@ import { beatTicks, evTicks, isCompound } from '../model/duration'
 import { drumOf, keyAlter, midiOf, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, measureOffset, meterAt } from '../model/score'
 import { drawn } from '../model/slash'
-import { tabId, tabOf, type Tab } from '../model/tab'
+import { tabId, tabOf, tuningText, type Tab } from '../model/tab'
 import { PPQ, type ClefName, type Ev, type Jump, type Note, type Score, type Slash } from '../model/types'
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
@@ -124,6 +124,8 @@ function measure(s: Score, m: number, parts: number[], staffNo: Map<string, numb
     })
     const tab = tabs.get(pi)
     if (tab) staves.push(`<staff n="${staffNo.get(`${pi}.tab`)}" xml:id="${tabStaffId(m, pi)}">${p.measures[m].staves[0].map((v, vi) => (v.length ? `<layer n="${vi + 1}">${tabLayer(v, tab)}</layer>` : '')).join('')}</staff>`)
+    const tuned = m ? undefined : tuningText(p)
+    if (tab && tuned) ctl.push(`<dir staff="${staffNo.get(`${pi}.tab`)}" tstamp="1" place="below"><rend fontstyle="normal" fontsize="57%">${esc(tuned)}</rend></dir>`)
     const no = staffNo.get(`${pi}.0`)!
     for (const c of p.measures[m].chords) {
       const label = chordLabel(capoChord(c, order === 0 || !p.transpose.chrom ? s.settings.capo : 0))

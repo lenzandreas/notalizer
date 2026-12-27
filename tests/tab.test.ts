@@ -8,7 +8,7 @@ import { toMusicXml } from '../src/io/musicxml-write'
 import { slashBars } from '../src/model/blocks'
 import { midiOf } from '../src/model/pitch'
 import { note, validate } from '../src/model/score'
-import { kindOf, placesOf, setString, setTab, tabOf } from '../src/model/tab'
+import { FRETTED, guessKind, neckOf, placesOf, setString, setTab, setTuning, stringNames, tabOf, TUNED, tuningText } from '../src/model/tab'
 import { tinyScore } from '../src/model/tiny'
 import type { Ev, Fretted, Score } from '../src/model/types'
 import { dump, richScore } from './helpers'
@@ -111,11 +111,54 @@ describe('tablature', () => {
     expect(events(s)[0].notes[0].string).toBeUndefined()
   })
   it('knows the instruments by their strings', () => {
-    expect(kindOf([42, 47, 52, 57, 61, 66])).toEqual({ kind: 'guitar', usual: true, capo: 2 })
-    expect(kindOf([38, 45, 50, 55, 59, 64])).toMatchObject({ kind: 'guitar', usual: false })
-    expect(kindOf([23, 28, 33, 38, 43])).toMatchObject({ kind: 'bass', usual: false })
-    expect(kindOf([55, 60, 64, 69])).toMatchObject({ kind: 'ukulele', usual: false })
-    expect(kindOf([]).kind).toBe('guitar')
+    expect(neckOf([42, 47, 52, 57, 61, 66], true)).toEqual({ kind: 'guitar', open: FRETTED.guitar.open, capo: 2 })
+    expect(neckOf([42, 47, 52, 57, 61, 66])).toMatchObject({ kind: 'guitar', capo: 0 })
+    expect(neckOf([40, 47, 52, 57, 61, 66], true)).toMatchObject({ kind: 'guitar', open: [38, 45, 50, 55, 59, 64], capo: 2 })
+    expect(neckOf([]).kind).toBe('guitar')
+    // every known tuning, and every string of it tuned otherwise, belongs to its instrument
+    for (const [kind, list] of Object.entries(TUNED))
+      for (const [name, open] of list) {
+        expect([name, neckOf(open).kind]).toEqual([name, kind])
+        for (const by of [-7, 7]) open.forEach((_, i) => expect(neckOf(open.map((o, k) => (k === i ? o + by : o))).kind).toBe(kind))
+      }
+  })
+  it('follows the tuning', () => {
+    // D2 below the low E string
+    const low = 'D2:4 E2:4 G2:4 A2:4'
+    const s = song('guitar', low)
+    s.parts[0].clefs = ['G8vb']
+    expect(tabOf(s, 0)!.outside.size + Math.abs(tabOf(s, 0)!.shift)).toBeGreaterThan(0)
+    setTuning(s.parts[0], [38, 45, 50, 55, 59, 64])
+    expect(frets(s)).toBe('6:0 6:2 6:5 5:0')
+    expect(tuningText(s.parts[0])).toBe('Drop D: D A D G B E')
+    const c = song('guitar', 'E2:1')
+    c.parts[0].clefs = ['G8vb']
+    c.settings.capo = 2
+    setTuning(c.parts[0], [38, 45, 50, 55, 59, 64])
+    expect(frets(c)).toBe('6:0')
+    setTuning(s.parts[0], FRETTED.guitar.open)
+    expect('tuning' in s.parts[0]).toBe(false)
+    expect(tuningText(s.parts[0])).toBeUndefined()
+
+    const b = tinyScore({ title: '', instruments: ['Bass Guitar'], voices: ['C2:4 E2:4 G2:4 C3:4'] })
+    setTab(b.parts[0], 'bass')
+    setTuning(b.parts[0], [23, 28, 33, 38, 43])
+    expect(tabOf(b, 0)!.outside.size).toBe(0)
+    expect(frets(b)).toBe('5:1 4:0 4:3 3:3')
+  })
+  it('names strings with flats when they are tuned down', () => {
+    expect(TUNED.guitar.map(([n, o]) => `${n} ${stringNames(o).join('')}`)).toEqual(['Standard EADGBE', 'Drop D DADGBE', 'Half step down E♭A♭D♭G♭B♭E♭', 'Whole step down DGCFAD', 'Drop C CGCFAD', 'DADGAD DADGAD', 'Open D DADF♯AD', 'Open G DGDGBD', '7 strings BEADGBE'])
+  })
+  it('keeps the tuning while the tablature is off, but not on another instrument', () => {
+    const s = song('guitar', 'B4:1')
+    const p = s.parts[0]
+    setTuning(p, [38, 45, 50, 55, 59, 64])
+    setTab(p, undefined)
+    setTab(p, guessKind(s, p))
+    expect(p).toMatchObject({ tab: 'guitar', tuning: [38, 45, 50, 55, 59, 64] })
+    setTab(p, undefined)
+    setTab(p, 'bass')
+    expect(p.tuning).toBeUndefined()
   })
 })
 
@@ -165,10 +208,12 @@ describe('tablature in files', () => {
     const s = fromMusicXml(file(''))
     expect(s.parts[0]).toMatchObject({ clefs: ['G8vb'], tab: 'guitar' })
     expect(frets(s)).toBe('2:5 3:0')
-    // strings of an unusual tuning mean something else
+    // the same strings sound otherwise in open G
     const d = fromMusicXml(file(`<staff-details><staff-lines>6</staff-lines>${['D2', 'A2', 'D3', 'G3', 'B3', 'D4'].map((t, i) => `<staff-tuning line="${i + 1}"><tuning-step>${t[0]}</tuning-step><tuning-octave>${t[1]}</tuning-octave></staff-tuning>`).join('')}</staff-details>`))
-    expect(d.parts[0].tab).toBe('guitar')
-    expect(events(d)[0].notes[0].string).toBeUndefined()
+    expect(d.parts[0]).toMatchObject({ tab: 'guitar', tuning: [38, 45, 50, 55, 59, 62] })
+    expect(events(d)[0].notes[0].string).toBe(2)
+    // without tuning the number of lines tells the instrument
+    expect(fromMusicXml(file('<staff-details><staff-lines>5</staff-lines></staff-details>')).parts[0]).toMatchObject({ tab: 'bass', tuning: [23, 28, 33, 38, 43] })
   })
   it('comes back from MuseScore files', () => {
     const s = rich()
@@ -182,5 +227,23 @@ describe('tablature in files', () => {
     const doc = parse(x)
     const second = all(doc, 'Staff').filter((e) => e.getAttribute('id') === '2')[1]
     expect(all(second, 'Note').every((n) => all(n, 'play')[0]?.textContent === '0')).toBe(true)
+  })
+  it('keep any tuning', () => {
+    for (const [kind, list] of Object.entries(TUNED))
+      for (const open of [...list.map(([, o]) => o), list[0][1].map((o, i) => o - i)]) {
+        const s = song(kind as Fretted, 'G4:4 A4:4 B4:4 C5:4')
+        setTuning(s.parts[0], open)
+        s.settings.capo = 1
+        setString(s, 0, events(s)[1].notes[0].id, 2)
+        const plain = toMusicXml(s).replace(/<miscellaneous>.*?<\/miscellaneous>/s, '')
+        for (const back of [fromMusicXml(toMusicXml(s)), fromMusicXml(plain), fromMuseScore(toMuseScore(s))]) {
+          expect(back.parts[0].tab).toBe(kind)
+          expect(frets(back)).toBe(frets(s))
+          // the line about the tuning is not a text of the melody
+          expect(events(back).some((e) => e.text)).toBe(false)
+        }
+        expect(fromMusicXml(toMusicXml(s)).parts[0].tuning).toEqual(s.parts[0].tuning)
+        expect(fromMusicXml(plain).parts[0].tuning).toEqual(s.parts[0].tuning)
+      }
   })
 })

@@ -6,7 +6,7 @@ import { drumOf, lofOf, midiOf, writtenFifths } from '../model/pitch'
 import { isCompound } from '../model/duration'
 import { measureLen, meterAt } from '../model/score'
 import { drawn } from '../model/slash'
-import { tabOf, type Tab } from '../model/tab'
+import { tabOf, tuningText, type Tab } from '../model/tab'
 import { PPQ, type Artic, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score } from '../model/types'
 import { esc, JUMP_TEXT } from './mei'
 
@@ -48,7 +48,7 @@ export function toMuseScore(score: Score): string {
     })
     if (tab) {
       const n = tab.open.length
-      staves.push(`<Staff id="${++no}"><StaffType group="tablature"><name>tab${n}StrCommon</name><lines>${n}</lines><lineDistance>1.5</lineDistance><timesig>0</timesig><durations>0</durations><onLines>1</onLines><useNumbers>1</useNumbers></StaffType><defaultClef>${tabClef(tab)}</defaultClef></Staff>`)
+      staves.push(`<Staff id="${++no}"><StaffType group="tablature"><name>tab${n > 3 && n < 7 ? n : 6}StrCommon</name><lines>${n}</lines><lineDistance>1.5</lineDistance><timesig>0</timesig><durations>0</durations><onLines>1</onLines><useNumbers>1</useNumbers></StaffType><defaultClef>${tabClef(tab)}</defaultClef></Staff>`)
     }
     const sound = `<Channel><program value="${p.program}"/><controller ctrl="7" value="${Math.round(p.volume * 127)}"/><controller ctrl="10" value="${Math.min(127, Math.round(64 + p.pan * 63))}"/>${p.mute ? '<mute>1</mute>' : ''}</Channel>`
     return `<Part>${staves.join('')}${tag('trackName', p.name)}<Instrument>${tag('longName', p.name)}${tag('shortName', p.abbr)}${tag('trackName', p.name)}${p.transpose.chrom ? `<transposeDiatonic>${p.transpose.dia}</transposeDiatonic><transposeChromatic>${p.transpose.chrom}</transposeChromatic>` : ''}${p.percussion ? '<useDrumset>1</useDrumset>' : ''}${p.clefs.map((c, i) => (i || c !== 'G' ? `<clef${i ? ` staff="${i + 1}"` : ''}>${CLEF[c]}</clef>` : '')).join('')}${tab ? `<clef staff="2">${tabClef(tab)}</clef><StringData><frets>24</frets>${tab.open.map((o) => `<string>${o}</string>`).join('')}</StringData>` : ''}${sound}</Instrument></Part>`
@@ -85,7 +85,7 @@ function numbers(p: Part, tab: Tab): Part {
       chords: [],
       staves: [
         pm.staves[0].map((v, vi) =>
-          v.map(({ lyrics: _l, artics: _a, dyn: _d, text: _t, beam: _b, graces, ...e }, i): Ev => ({ ...e, notes: played(e.notes, v[i - 1] ?? p.measures[m - 1]?.staves[0][vi]?.at(-1)), ...(graces && { graces: graces.map((g) => ({ ...g, notes: played(g.notes) })).filter((g) => g.notes.length) }) })),
+          v.map(({ lyrics: _l, artics: _a, dyn: _d, text: _t, beam: _b, graces, ...e }, i): Ev => ({ ...e, ...(!m && !vi && !i && { text: tuningText(p) }), notes: played(e.notes, v[i - 1] ?? p.measures[m - 1]?.staves[0][vi]?.at(-1)), ...(graces && { graces: graces.map((g) => ({ ...g, notes: played(g.notes) })).filter((g) => g.notes.length) }) })),
         ),
       ],
     })),

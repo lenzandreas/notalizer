@@ -249,6 +249,8 @@ progress::-moz-progress-bar { background: var(--accent); }
 .split { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 8px; justify-items: start; }
 .split pre { margin: 0; font: inherit; font-size: 14px; white-space: pre-wrap; max-height: 9.5em; overflow: auto; width: 100%; }
 .words, .graces { display: grid; gap: 4px; }
+.strings { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.strings select { appearance: none; padding-inline: 2px; text-align: center; text-align-last: center; cursor: pointer; }
 .words > span, .graces > span { font-size: 13px; color: var(--soft); }
 .words .word { flex: 1; text-align: left; border: 1px solid var(--line); background: var(--raised); border-radius: 6px; min-height: 32px; padding: 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .words .word:hover { border-color: var(--accent); }

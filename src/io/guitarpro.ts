@@ -2,7 +2,7 @@
 import * as alphaTab from '@coderline/alphatab/core'
 import { parseChord } from '../model/chords'
 import { DRUMS, spellMidi } from '../model/pitch'
-import { kindOf, setTab } from '../model/tab'
+import { neckOf, setTab, setTuning } from '../model/tab'
 import { PPQ, type Jump, type Score } from '../model/types'
 import { emit, harmonyXml, type XEvent, type XPart } from './foreign'
 import { fromMusicXml } from './musicxml-read'
@@ -69,7 +69,11 @@ export function fromGuitarPro(data: Uint8Array): Score {
     p.pan = Math.max(-1, Math.min(1, (t.playbackInfo.balance - 8) / 8))
     p.mute = t.playbackInfo.isMute || undefined
     const [st] = t.staves
-    if (st.isStringed && st.showTablature && p.clefs.length === 1) setTab(p, kindOf(openOf(st)).kind)
+    if (st.isStringed && st.showTablature && p.clefs.length === 1) {
+      const neck = neckOf(openOf(st))
+      setTab(p, neck.kind)
+      setTuning(p, neck.open)
+    }
   })
   const fretted = gp.tracks.flatMap((t) => t.staves).find((x) => x.isStringed)
   if (fretted) {
@@ -110,7 +114,6 @@ function partOf(t: alphaTab.model.Track, lens: number[]): XPart {
     let chord = ''
     // verses in the middle of a word
     const open = new Set<number>()
-    const usual = s.isStringed && kindOf(openOf(s)).usual
     s.bars.forEach((bar, m) => {
       const x = part.measures[m]
       if (!x) return
@@ -155,7 +158,7 @@ function partOf(t: alphaTab.model.Track, lens: number[]): XPart {
               if (!e.notes.some((k) => k.step === q.step && k.octave === q.octave)) e.notes.push({ step: q.step, alter: 0, octave: q.octave, tie })
             } else {
               const p = spellMidi(Math.round(n.realValue) + (bass ? 12 : 0), fifths)
-              if (!e.notes.some((k) => k.step === p.step && k.octave === p.octave && k.alter === p.alter)) e.notes.push({ ...p, tie, string: usual ? s.tuning.length - n.string + 1 : undefined })
+              if (!e.notes.some((k) => k.step === p.step && k.octave === p.octave && k.alter === p.alter)) e.notes.push({ ...p, tie, string: s.isStringed ? s.tuning.length - n.string + 1 : undefined })
             }
           }
           const marks = [

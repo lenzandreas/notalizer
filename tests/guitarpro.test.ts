@@ -18,11 +18,11 @@ const TEX = `\\title "Test Tune" \\artist "Nobody" \\tempo 96
 \\track "Bass" "Bs." \\staff {score tabs} \\tuning G2 D2 A1 E1 \\instrument 33
 0.3.1 | 3.4.1 | 3.4.1
 `
-function file(): Uint8Array {
+function file(tex = TEX): Uint8Array {
   const settings = new alphaTab.Settings()
   settings.core.logLevel = alphaTab.LogLevel.None
   const imp = new alphaTab.importer.AlphaTexImporter()
-  imp.initFromString(TEX, settings)
+  imp.initFromString(tex, settings)
   return new alphaTab.exporter.Gp7Exporter().export(imp.readScore(), settings)
 }
 
@@ -49,4 +49,12 @@ test('a Guitar Pro file keeps notes, chords, structure and instruments', () => {
   expect(ev[3].notes[0].tie).toBe(true)
   expect(s.parts[0].measures.flatMap((m) => m.chords.map(chordLabel))).toEqual(['Am', 'G7'])
   expect(s.parts[0].measures[0].staves[0][0][0].lyrics?.[0]?.text).toBe('Down')
+})
+
+test('a Guitar Pro file keeps its tuning', () => {
+  const s = fromGuitarPro(file(TEX.replace('A2 E2', 'A2 D2').replace('G2 D2 A1 E1', 'G2 D2 A1 E1 B0').replace('0.3.1 |', '1.5.1 |')))
+  expect(s.parts.map((p) => p.tuning)).toEqual([[38, 45, 50, 55, 59, 64], [23, 28, 33, 38, 43]])
+  const first = (p: number, m: number) => tabOf(s, p)!.frets.get(s.parts[p].measures[m].staves[0][0][0].notes[0].id)
+  expect(first(0, 2)).toEqual({ string: 6, fret: 3 })
+  expect(first(1, 0)).toEqual({ string: 5, fret: 1 })
 })

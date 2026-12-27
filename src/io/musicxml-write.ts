@@ -3,7 +3,7 @@ import { qualityOf, voicingFor } from '../model/chords'
 import { evTicks } from '../model/duration'
 import { drumOf, keyAlter, midiOf, spellMidi, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, meterAt } from '../model/score'
-import { tabOf, type Tab } from '../model/tab'
+import { tabOf, tuningText, type Tab } from '../model/tab'
 import { PPQ, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score, type Slash } from '../model/types'
 import { esc, JUMP_TEXT } from './mei'
 
@@ -78,12 +78,12 @@ function measure(s: Score, p: Part, pi: number, m: number, tab: Tab | undefined)
   if (m === 0 && several) attr += `<staves>${p.clefs.length + (tab ? 1 : 0)}</staves>`
   clefs.forEach((c, i) => c && (attr += `<clef${several ? ` number="${i + 1}"` : ''}>${CLEF[c]}</clef>`))
   if (m === 0 && tab) {
-    const capo = tab.kind === 'bass' ? 0 : s.settings.capo
+    const { capo } = tab
     attr += '<clef number="2"><sign>TAB</sign><line>5</line></clef>'
     attr += `<staff-details number="2"><staff-lines>${tab.open.length}</staff-lines>${tab.open
       .map((o, i) => {
         const q = spellMidi(o - capo, 0)
-        return `<staff-tuning line="${i + 1}"><tuning-step>${q.step}</tuning-step><tuning-octave>${q.octave}</tuning-octave></staff-tuning>`
+        return `<staff-tuning line="${i + 1}"><tuning-step>${q.step}</tuning-step>${q.alter ? `<tuning-alter>${q.alter}</tuning-alter>` : ''}<tuning-octave>${q.octave}</tuning-octave></staff-tuning>`
       })
       .join('')}${capo ? `<capo>${capo}</capo>` : ''}</staff-details>`
   }
@@ -131,6 +131,8 @@ function measure(s: Score, p: Part, pi: number, m: number, tab: Tab | undefined)
     pm.staves[0].forEach((v, vi) => {
       if (!v.length) return
       move(0)
+      const tuned = m || vi ? undefined : tuningText(p)
+      if (tuned) out.push(`<direction placement="below"><direction-type><words>${esc(tuned)}</words></direction-type><voice>5</voice><staff>2</staff></direction>`)
       v.forEach((e, i) => out.push(tabEvent(tab, e, evTicks(e, len), vi, v[i - 1] ?? (i ? undefined : p.measures[m - 1]?.staves[0][vi]?.at(-1)), v[i - 1], v[i + 1])))
       pos = len
     })

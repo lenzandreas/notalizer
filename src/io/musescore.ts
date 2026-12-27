@@ -1,7 +1,7 @@
 /** Reads MuseScore files of versions 1 to 4 (.mscx, or taken out of .mscz). */
 import { exactDur } from '../model/duration'
 import { DRUMS, fromLof } from '../model/pitch'
-import { kindOf, setTab } from '../model/tab'
+import { neckOf, setTab, setTuning } from '../model/tab'
 import { PPQ, type Fretted, type Jump, type MeasureInfo, type Score } from '../model/types'
 import { CLEFS, emit, harmonyXml, ticksOf, TYPES, type XEvent, type XPart } from './foreign'
 import { fromMusicXml } from './musicxml-read'
@@ -74,7 +74,7 @@ export function fromMuseScore(src: string): Score {
   }
 
   const parts: XPart[] = []
-  const necks: Partial<Record<number, { kind: Fretted; capo: number }>> = {}
+  const necks: Partial<Record<number, { kind: Fretted; open: number[]; capo: number }>> = {}
   let next = 0
   for (const pe of kids(score, 'Part')) {
     const inst = kid(pe, 'Instrument')
@@ -94,17 +94,15 @@ export function fromMuseScore(src: string): Score {
     const chrom = num(inst, 'transposeChromatic') ?? 0
     const drums = num(inst, 'useDrumset') === 1
     if (defs.some(tab) && !drums) {
-      const { usual, ...neck } = kindOf(kids(kid(inst, 'StringData'), 'string').map((q) => Number(q.textContent)))
-      necks[parts.length] = neck
+      necks[parts.length] = neckOf(kids(kid(inst, 'StringData'), 'string').map((q) => Number(q.textContent)), true)
       // the strings are found in the tablature, in the same order for each note name of a bar
-      if (usual)
-        barsOf(staffEls.slice(next - count, next).find((_, i) => tab(defs[i]))!).forEach((me, m) => {
-          for (const ne of me.getElementsByTagName('Note')) {
-            const key = `${m}:${(num(ne, 'pitch') ?? 0) % 12}`
-            const at = num(ne, 'string')
-            picked.set(key, [...(picked.get(key) ?? []), at === undefined ? undefined : at + 1])
-          }
-        })
+      barsOf(staffEls.slice(next - count, next).find((_, i) => tab(defs[i]))!).forEach((me, m) => {
+        for (const ne of me.getElementsByTagName('Note')) {
+          const key = `${m}:${(num(ne, 'pitch') ?? 0) % 12}`
+          const at = num(ne, 'string')
+          picked.set(key, [...(picked.get(key) ?? []), at === undefined ? undefined : at + 1])
+        }
+      })
     }
     const part: XPart = {
       name: text(inst, 'longName') || text(pe, 'trackName') || 'Part',
@@ -339,6 +337,7 @@ export function fromMuseScore(src: string): Score {
   for (const [i, neck] of Object.entries(necks)) {
     if (!neck || s.parts[+i].clefs.length > 1) continue
     setTab(s.parts[+i], neck.kind)
+    setTuning(s.parts[+i], neck.open)
     if (neck.capo) s.settings.capo = neck.capo
   }
   return s

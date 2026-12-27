@@ -1,7 +1,7 @@
 /** Tablature: the string and fret for each note of a part. Follows from the notes, except for strings chosen by hand. */
 import { TUNINGS } from './chords'
 import { evTicks } from './duration'
-import { midiOf } from './pitch'
+import { midiOf, nameOf, spellPc } from './pitch'
 import { measureLen } from './score'
 import { slashAt } from './slash'
 import { PPQ, type Ev, type Fretted, type Note, type Part, type Score } from './types'
@@ -19,7 +19,9 @@ export interface Fret {
 }
 export interface Tab {
   kind: Fretted
+  /** Open strings from the bottom line up, with the capo */
   open: number[]
+  capo: number
   /** By note id */
   frets: Map<string, Fret>
   /** Notes without a number of their own: tied to the one before, or the same in another voice */
@@ -34,15 +36,65 @@ export const tabId = (id: string) => 'tb-' + id
 /** The tablature a part shows. Drums and piano staves have none. */
 export const tabKind = (p: Part): Fretted | undefined => (p.percussion || p.clefs.length > 1 ? undefined : p.tab)
 /** The instrument a part is probably played on */
-export const guessKind = (s: Score, p: Part): Fretted => (p.program >= 32 && p.program < 40 ? 'bass' : /uku/i.test(p.name) || s.settings.tuning === 'ukulele' ? 'ukulele' : 'guitar')
-/** The kind of tablature with these open strings, whether they are tuned as usual, and the capo if all are higher */
-export function kindOf(open: number[]): { kind: Fretted; usual: boolean; capo: number } {
-  for (const kind of Object.keys(FRETTED) as Fretted[]) {
-    const usual = FRETTED[kind].open
-    const capo = open[0] - usual[0]
-    if (open.length === usual.length && capo >= 0 && capo < 8 && open.every((o, i) => o - usual[i] === capo)) return { kind, usual: true, capo }
-  }
-  return { kind: open.length === 4 && Math.min(...open) > 50 ? 'ukulele' : open.length && Math.max(...open) < 50 ? 'bass' : 'guitar', usual: false, capo: 0 }
+export const guessKind = (s: Score, p: Part): Fretted => (p.tuning ? neckOf(p.tuning).kind : p.program >= 32 && p.program < 40 ? 'bass' : /uku/i.test(p.name) || s.settings.tuning === 'ukulele' ? 'ukulele' : 'guitar')
+/** Known tunings, the usual one first */
+export const TUNED: Record<Fretted, [string, number[]][]> = {
+  guitar: [
+    ['Standard', FRETTED.guitar.open],
+    ['Drop D', [38, 45, 50, 55, 59, 64]],
+    ['Half step down', [39, 44, 49, 54, 58, 63]],
+    ['Whole step down', [38, 43, 48, 53, 57, 62]],
+    ['Drop C', [36, 43, 48, 53, 57, 62]],
+    ['DADGAD', [38, 45, 50, 55, 57, 62]],
+    ['Open D', [38, 45, 50, 54, 57, 62]],
+    ['Open G', [38, 43, 50, 55, 59, 62]],
+    ['7 strings', [35, 40, 45, 50, 55, 59, 64]],
+  ],
+  bass: [
+    ['Standard', FRETTED.bass.open],
+    ['Drop D', [26, 33, 38, 43]],
+    ['Half step down', [27, 32, 37, 42]],
+    ['Whole step down', [26, 31, 36, 41]],
+    ['5 strings', [23, 28, 33, 38, 43]],
+    ['5 strings, high C', [28, 33, 38, 43, 48]],
+    ['6 strings', [23, 28, 33, 38, 43, 48]],
+  ],
+  ukulele: [
+    ['Standard', FRETTED.ukulele.open],
+    ['Low G', [55, 60, 64, 69]],
+    ['A whole step higher', [69, 62, 66, 71]],
+    ['Baritone', [50, 55, 59, 64]],
+  ],
+}
+const same = (a: number[], b: number[]) => a.join() === b.join()
+/** Open strings of a part, without the capo */
+export const openOf = (p: Part, kind: Fretted): number[] => p.tuning ?? FRETTED[kind].open
+export const tuningName = (kind: Fretted, open: number[]) => TUNED[kind].find(([, o]) => same(o, open))?.[0]
+/** Names of the strings from the bottom line up. Strings tuned down get flats. */
+export function stringNames(open: number[]): string[] {
+  const flats = open.some((o) => [3, 8, 10].includes(o % 12))
+  return open.map((o) => nameOf(spellPc(o, flats ? -3 : 0)))
+}
+/** What the player has to know before the first note, unless the strings are tuned as usual */
+export function tuningText(p: Part): string | undefined {
+  const kind = tabKind(p)
+  if (!kind || !p.tuning) return
+  const name = tuningName(kind, p.tuning)
+  return `${name ? `${name}: ` : 'Tuning: '}${stringNames(p.tuning).join(' ')}`
+}
+/** The instrument with these open strings. If `raised`, usual strings that all sound higher are taken for a capo. */
+export function neckOf(open: number[], raised = false): { kind: Fretted; open: number[]; capo: number } {
+  if (!open.length) return { kind: 'guitar', open: FRETTED.guitar.open, capo: 0 }
+  const kinds = Object.keys(TUNED) as Fretted[]
+  const known = kinds.find((k) => tuningName(k, open))
+  if (known) return { kind: known, open, capo: 0 }
+  if (raised)
+    for (const kind of kinds)
+      for (const [, o] of TUNED[kind]) {
+        const capo = open[0] - o[0]
+        if (capo > 0 && capo < 8 && same(open, o.map((x) => x + capo))) return { kind, open: o, capo }
+      }
+  return { kind: open.length === 4 ? (Math.min(...open) > 40 ? 'ukulele' : 'bass') : Math.max(...open) < 56 ? 'bass' : 'guitar', open, capo: 0 }
 }
 
 interface Pressed {
@@ -166,7 +218,7 @@ export function tabOf(s: Score, part: number): Tab | undefined {
   const kind = s.parts[part] && tabKind(s.parts[part])
   if (!kind) return
   const capo = kind === 'bass' ? 0 : s.settings.capo
-  const open = FRETTED[kind].open.map((o) => o + capo)
+  const open = openOf(s.parts[part], kind).map((o) => o + capo)
   const max = FRETTED[kind].frets - capo
   const { hits, held } = collect(s, part)
   const all = hits.flatMap((h) => h.notes)
@@ -206,13 +258,13 @@ export function tabOf(s: Score, part: number): Tab | undefined {
     const f = frets.get(from)
     if (f) frets.set(id, f)
   }
-  return { kind, open, frets, held: new Set(held.keys()), shift, outside }
+  return { kind, open, capo, frets, held: new Set(held.keys()), shift, outside }
 }
 
 /** All places on the neck for a note, from the top string down */
 export function placesOf(s: Score, part: number, tab: Tab, n: Note): Fret[] {
   const midi = midiOf(n) + s.parts[part].transpose.chrom + tab.shift
-  const max = FRETTED[tab.kind].frets - (tab.kind === 'bass' ? 0 : s.settings.capo)
+  const max = FRETTED[tab.kind].frets - tab.capo
   return tab.open.map((o, i) => ({ string: tab.open.length - i, fret: midi - o })).filter((f) => f.fret >= 0 && f.fret <= max).reverse()
 }
 /** Plays a note on a chosen string, or on the one that suits best. Other notes struck with it make way. */
@@ -225,10 +277,16 @@ export function setString(s: Score, part: number, id: string, string: number | u
     if (n.id === head && string) n.string = string
     else if (n.id === head || (struck.has(n.id) && n.string === string)) delete n.string
 }
-/** Turns tablature on or off; strings chosen for another instrument mean nothing on this one. */
+/** Turns tablature on or off; strings chosen for another instrument, and its tuning, mean nothing on this one. */
 export function setTab(p: Part, kind: Fretted | undefined) {
   if (p.tab && kind && p.tab !== kind) for (const n of notesOf(p)) delete n.string
+  if (p.tuning && kind && (p.tab ?? neckOf(p.tuning).kind) !== kind) delete p.tuning
   if (kind) p.tab = kind
   else delete p.tab
+}
+/** Tunes the strings. Chosen strings count from the top line, so they stay when a low string is added. */
+export function setTuning(p: Part, open: number[] | undefined) {
+  if (p.tab && open && !same(open, FRETTED[p.tab].open)) p.tuning = [...open]
+  else delete p.tuning
 }
 const notesOf = (p: Part) => p.measures.flatMap((pm) => pm.staves.flat(2).flatMap((e) => [...e.notes, ...(e.graces ?? []).flatMap((g) => g.notes)]))
