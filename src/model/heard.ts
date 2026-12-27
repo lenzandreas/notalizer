@@ -39,7 +39,7 @@ export function setClock(s: Score, from: number, to: number, clock: Clock | unde
     const heard = Array.from({ length: n + 1 }, (_, i) => clock(start + (len * i) / n - (i === n ? 1e-3 : 0)))
     delete s.measures[m].heard
     const info = { ...s.measures[m], heard: heard.flatMap((t) => (t === undefined ? [] : [Math.round(t * 1e4) / 1e4])) }
-    if (info.heard.length === n + 1 && isHeard(info)) s.measures[m].heard = info.heard
+    if (info.heard.length === n + 1 && info.heard[0] >= 0 && isHeard(info)) s.measures[m].heard = info.heard
     start += len
   }
 }

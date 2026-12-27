@@ -1,10 +1,13 @@
 /** Editing operations. They mutate the score they are given; callers wrap them in immer drafts. */
-import { durTicks, evTicks, exactDur, meterTicks, splitTicks } from './duration'
+import { BASES, durTicks, evTicks, exactDur, meterTicks, splitTicks } from './duration'
 import { clockOf, setClock } from './heard'
 import { CLEF_MID, diaOf, keyAlter, midiOf, pitchFromDia, spellMidi, transposeName, transposePitch, transposition, writtenFifths } from './pitch'
-import { clefAt, emptyMeasure, findChord, findEvent, findEvents, fullRest, graceNote, iterVoice, keyAt, measureLen, measureOffset, meterAt, neighbour, newPart, note, rest, uid, voiceOf, type Instrument, type Pos } from './score'
+import { clefAt, emptyMeasure, findChord, findEvent, findEvents, fullRest, graceNote, iterVoice, keyAt, measureLen, measureOffset, meterAt, neighbour, newPart, note, rest, tempoAt, uid, voiceOf, type Instrument, type Pos } from './score'
 import { putSlash, setSlashMap, slashMap } from './slash'
-import { PPQ, type Artic, type ChordSym, type Dur, type Dynamic, type Ev, type Grace, type Loc, type Meter, type Note, type Part, type Pitch, type Score, type Span, type Syllable, type Tuplet } from './types'
+import { PPQ, type Artic, type Base, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Loc, type Meter, type Note, type Part, type PartMeasure, type Pitch, type Score, type Span, type Syllable, type Tuplet } from './types'
+
+/** The finest notes that are written */
+const FINE = PPQ / 16
 
 /** What to write into a slot. No notes = rest. */
 export interface Content {
@@ -14,8 +17,12 @@ export interface Content {
   dyn?: Dynamic
   text?: string
   graces?: Ev['graces']
+  beam?: Ev['beam']
 }
-const contentOf = (e: Ev): Content => ({ notes: e.notes, lyrics: e.lyrics, artics: e.artics, dyn: e.dyn, text: e.text, graces: e.graces })
+/** Everything an event has besides its notes and its length */
+const signsOf = (c: Content) => Object.fromEntries((['lyrics', 'artics', 'dyn', 'text', 'graces', 'beam'] as const).filter((k) => c[k]).map((k) => [k, c[k]])) as Omit<Content, 'notes'>
+const contentOf = (e: Ev): Content => ({ notes: e.notes, ...signsOf(e) })
+/** Notes that go on from the given ones; the string and the way of playing stay with the first */
 const freshNotes = (ns: Note[], tie?: boolean): Note[] => ns.map((n) => ({ ...note(n), ...(tie ?? n.tie ? { tie: true } : {}) }))
 
 export function restsFor(start: number, len: number, meter: Meter, tup?: Tuplet): Ev[] {
@@ -81,7 +88,7 @@ export function replaceSpan(s: Score, l: Loc, m: number, tick: number, len: numb
         const cut = Math.min(b, tick) - a
         const tup = keepTup && e.tuplet?.id === keepTup ? e.tuplet : undefined
         const ds = !broken && !tup && e.notes.length ? splitTicks(off + a, cut, meter) : undefined
-        if (ds?.length) ds.forEach((dur, k) => before.push({ ...e, id: k ? uid() : e.id, full: undefined, dur, notes: k ? freshNotes(e.notes, k < ds.length - 1) : e.notes.map((n) => ({ ...n, tie: ds.length > 1 || undefined })), ...(k ? { lyrics: undefined, artics: undefined, dyn: undefined, text: undefined, graces: undefined } : {}) }))
+        if (ds?.length) ds.forEach((dur, k) => before.push({ ...e, id: k ? uid() : e.id, full: undefined, dur, notes: k ? freshNotes(e.notes, k < ds.length - 1) : e.notes.map((n) => ({ ...n, tie: ds.length > 1 || undefined })), ...(k ? { lyrics: undefined, artics: undefined, dyn: undefined, text: undefined, graces: undefined, beam: undefined } : {}) }))
         else {
           leadStart = Math.min(leadStart, a)
           lead += cut
@@ -126,7 +133,7 @@ export function writeAt(s: Score, l: Loc, m: number, tick: number, dur: Dur, c: 
     if (!room) tup = undefined
     else if (!fits) dur = splitTicks(0, (room * tup.num) / tup.den, { beats: 4, unit: 4 })[0]
   }
-  if (!tup && box && tick % (PPQ / 16)) tick = box.a // replaces the tuplet from its start
+  if (!tup && box && tick % FINE) tick = box.a // replaces the tuplet from its start
   let left = tup ? (durTicks(dur) * tup.den) / tup.num : durTicks(dur)
   let id = ''
   let first = true
@@ -141,11 +148,7 @@ export function writeAt(s: Score, l: Loc, m: number, tick: number, dur: Dur, c: 
     const evs = ds.map((d): Ev => {
       const ev: Ev = { id: first && keepId ? keepId : uid(), dur: d, notes: first ? c.notes.map((n) => ({ ...n })) : freshNotes(c.notes), ...(tup ? { tuplet: tup } : {}) }
       if (first) {
-        if (c.lyrics) ev.lyrics = c.lyrics
-        if (c.artics) ev.artics = c.artics
-        if (c.dyn) ev.dyn = c.dyn
-        if (c.text) ev.text = c.text
-        if (c.graces) ev.graces = c.graces
+        Object.assign(ev, signsOf(c))
         id = ev.id
       }
       first = false
@@ -180,12 +183,16 @@ export function cleanTies(s: Score, l: Loc, m: number) {
   prev?.notes.forEach((n) => delete n.tie)
 }
 
+/** The notes before a bar may have been tied into it. */
+export function mendTies(s: Score, part: number, staff: number, m: number) {
+  s.parts[part].measures[m - 1]?.staves[staff].forEach((_, voice) => cleanTies(s, { part, staff, voice }, m))
+}
+
 export function setDuration(s: Score, id: string, dur: Dur): string {
   const f = findEvent(s, id)
   if (!f) return id
   const { ev, pos } = f
   const c = contentOf(ev)
-  if (!ev.notes.length && !ev.tuplet && evTicks(ev, measureLen(s, pos.m)) >= durTicks(dur)) c.notes = []
   const r = writeAt(s, pos, pos.m, pos.tick, dur, { ...c, notes: c.notes.map((n) => ({ ...n })) }, ev.tuplet, ev.id)
   return r.id
 }
@@ -428,7 +435,7 @@ export function makeTuplet(s: Score, id: string, num: number): string | undefine
   const unit = exactDur(len / den)
   if (!unit || unit.base > 32 || (unit.dots && den !== 3)) return
   const tup: Tuplet = { id: uid('t'), num, den }
-  const evs: Ev[] = Array.from({ length: num }, (_, k) => ({ id: k ? uid() : f.ev.id, dur: unit, notes: k ? [] : f.ev.notes.map((n) => ({ ...n, tie: undefined })), ...(k ? {} : { lyrics: f.ev.lyrics }), tuplet: tup }))
+  const evs: Ev[] = Array.from({ length: num }, (_, k) => ({ id: k ? uid() : f.ev.id, dur: unit, notes: k ? [] : f.ev.notes.map((n) => ({ ...n, tie: undefined })), ...(!k && signsOf(f.ev)), tuplet: tup }))
   replaceSpan(s, f.pos, f.pos.m, f.pos.tick, len, evs)
   cleanTies(s, f.pos, f.pos.m)
   return f.ev.id
@@ -504,17 +511,37 @@ export function insertMeasures(s: Score, at: number, n: number) {
     }
   }
   if (at === 0 && s.measures[0]) {
+    fillPickup(s)
     const f = s.measures[0]
     Object.assign(infos[0], { meter: f.meter, key: f.key, tempo: f.tempo })
     delete f.meter
     delete f.key
     delete f.tempo
-    delete f.length
   }
   s.measures.splice(at, 0, ...infos)
   for (const p of s.parts) p.measures.splice(at, 0, ...infos.map(() => emptyMeasure(p.clefs.length)))
 }
+/** Puts rests before the music of a bar. */
+const padded = (pm: PartMeasure, len: number, meter: Meter): PartMeasure => ({
+  ...pm,
+  staves: pm.staves.map((st) => st.map((v) => (v.length && !v[0].full ? [...restsFor(0, len, meter), ...v] : v))),
+  chords: pm.chords.map((c) => ({ ...c, tick: c.tick + len })),
+})
+/** Makes a pickup a whole bar: only the first bar can be shorter than its meter. */
+function fillPickup(s: Score) {
+  const off = measureOffset(s, 0)
+  if (!off) return
+  const clock = clockOf(s, 0, 1)
+  for (const p of s.parts) p.measures[0] = padded(p.measures[0], off, meterAt(s, 0))
+  delete s.measures[0].length
+  setClock(s, 0, 1, clock, off)
+}
 export function deleteMeasures(s: Score, from: number, to: number) {
+  cutMeasures(s, from, to)
+  s.parts.forEach(dropSpans)
+}
+/** Takes bars out; what they changed for the bars after them stays. */
+function cutMeasures(s: Score, from: number, to: number) {
   if (to - from + 1 >= s.measures.length) {
     for (const p of s.parts) p.measures = [emptyMeasure(p.clefs.length)]
     s.measures = [{ ...s.measures[0], repeatStart: undefined, repeatEnd: undefined, volta: undefined, barline: 'final' }]
@@ -524,15 +551,59 @@ export function deleteMeasures(s: Score, from: number, to: number) {
   const removed = s.measures.slice(from, to + 1)
   if (next) for (const k of ['meter', 'key', 'tempo'] as const) if (!next[k]) for (const r of removed) if (r[k]) Object.assign(next, { [k]: r[k] })
   s.measures.splice(from, to - from + 1)
-  for (const p of s.parts) p.measures.splice(from, to - from + 1)
+  for (const p of s.parts) {
+    const clefs = p.clefs.map((_, staff) => clefAt(p, to + 1, staff))
+    p.measures.splice(from, to - from + 1)
+    if (next && !from) p.clefs = clefs
+    if (next) putClefs(p, from, clefs)
+  }
   if (!next && removed.some((r) => r.barline === 'final')) s.measures[s.measures.length - 1].barline = 'final'
-  s.parts.forEach((_, part) => s.parts[part].clefs.forEach((_, staff) => cleanTies(s, { part, staff, voice: 0 }, from)))
+  s.parts.forEach((p, part) => p.clefs.forEach((_, staff) => mendTies(s, part, staff, from)))
+}
+/** Makes a bar begin with the given clefs. */
+function putClefs(p: Part, m: number, clefs: ClefName[]) {
+  const list = clefs.map((c, staff) => (c === (m ? clefAt(p, m - 1, staff) : p.clefs[staff]) ? null : c))
+  if (list.some(Boolean)) p.measures[m].clefs = list
+  else delete p.measures[m].clefs
+}
+/** Removes slurs and hairpins that have lost a note. */
+export function dropSpans(p: Part) {
+  if (!p.spans.length) return
+  const here = new Set(p.measures.flatMap((pm) => pm.staves.flat(2).map((e) => e.id)))
+  p.spans = p.spans.filter((x) => x.start !== x.end && here.has(x.start) && here.has(x.end))
 }
 export function duplicateMeasures(s: Score, from: number, to: number) {
   const n = to - from + 1
-  const copies = s.parts.map((p) => p.measures.slice(from, to + 1).map((pm) => ({ staves: pm.staves.map((st) => st.map(cloneEvents)), chords: pm.chords.map((c) => ({ ...c, id: uid('c') })), ...(pm.slash && { slash: [...pm.slash] }) })))
+  const off = measureOffset(s, from)
+  const meter = meterAt(s, from)
+  // the first copy may have to go back to what was valid at the first bar
+  const before = { meter, key: keyAt(s, from), tempo: tempoAt(s, from) }
+  const after = { meter: meterAt(s, to), key: keyAt(s, to), tempo: tempoAt(s, to) }
+  const infos = s.measures.slice(from, to + 1).map((x, i) => {
+    const src = i ? x : before
+    const keys = (['meter', 'key', 'tempo'] as const).filter((k) => src[k] && (i || JSON.stringify(before[k]) !== JSON.stringify(after[k])))
+    return Object.fromEntries(keys.map((k) => [k, src[k]]))
+  })
+  const copies = s.parts.map((p) => {
+    const ids = new Map<string, string>()
+    const bars = p.measures.slice(from, to + 1).map((pm, i): PartMeasure => {
+      const { clefs: _, ...bar } = pm
+      const copy = { ...bar, staves: pm.staves.map((st) => st.map((v) => cloneEvents(v, ids))), chords: pm.chords.map((c) => ({ ...c, id: uid('c') })), ...(pm.slash && { slash: [...pm.slash] }) }
+      return !i && off ? padded(copy, off, meter) : copy
+    })
+    const clefs = bars.map((_, i) => p.clefs.map((_, staff) => clefAt(p, from + i, staff)))
+    const spans = p.spans.flatMap((x) => (ids.has(x.start) && ids.has(x.end) ? [{ ...x, id: uid('s'), start: ids.get(x.start)!, end: ids.get(x.end)! }] : []))
+    return { bars, clefs, spans }
+  })
   insertMeasures(s, to + 1, n)
-  s.parts.forEach((p, k) => p.measures.splice(to + 1, n, ...copies[k]))
+  infos.forEach((x, i) => Object.assign(s.measures[to + 1 + i], x))
+  s.parts.forEach((p, k) => {
+    p.measures.splice(to + 1, n, ...copies[k].bars)
+    copies[k].clefs.forEach((c, i) => putClefs(p, to + 1 + i, c))
+    p.spans.push(...copies[k].spans)
+    p.clefs.forEach((_, staff) => mendTies(s, k, staff, to + 1))
+    p.clefs.forEach((_, staff) => mendTies(s, k, staff, to + 1 + n))
+  })
 }
 /** Changes the meter from a measure up to the next meter change and re-bars the music in between. */
 export function setMeter(s: Score, m: number, meter: Meter) {
@@ -549,7 +620,7 @@ export function setMeter(s: Score, m: number, meter: Meter) {
   const first = measureLen(s, m)
   const need = Math.max(1, Math.ceil((total - first) / len) + 1)
   if (need > end - m) insertMeasures(s, end, need - (end - m))
-  else if (need < end - m) deleteMeasures(s, m + need, end - 1)
+  else if (need < end - m) cutMeasures(s, m + need, end - 1)
   setClock(s, m, m + need, clock)
   setSlashMap(s, m, m + need, slashes)
   flat.forEach((f, part) => unflatten(s, part, m, m + need, f))
@@ -563,16 +634,45 @@ export function setPickup(s: Score, len: number | undefined) {
   flat.forEach((f, part) => unflatten(s, part, 0, 1, f))
 }
 
-/** Voices of a measure range as absolute-time notes; the inverse of `unflatten`. */
+/** A note or rest in absolute time, or a whole tuplet */
 export interface FlatEv extends Content {
   start: number
   len: number
+  /** The events it stands for, several if they were tied */
+  ids?: string[]
+  /** The events of a tuplet, to be written again as they are; there are no `notes` then */
+  group?: Ev[]
 }
+/** Voices of a measure range in absolute time; the inverse of `unflatten`. */
 export interface Flat {
   staves: FlatEv[][][]
   chords: (Omit<ChordSym, 'tick'> & { at: number })[]
 }
-export function flatten(s: Score, part: number, from: number, to: number): Flat {
+/** Adds an event to a voice, joined to the one before if that is tied to it. */
+function addFlat(dst: FlatEv[], e: Ev, start: number, len: number) {
+  const signs = signsOf(e)
+  const prev = dst[dst.length - 1]
+  const plain = !signs.lyrics && !signs.artics && !signs.dyn && !signs.text && !signs.graces
+  if (plain && e.notes.length && prev && !prev.group && prev.start + prev.len === start && prev.notes.length === e.notes.length && prev.notes.every((n, i) => n.tie && midiOf(n) === midiOf(e.notes[i]))) {
+    prev.len += len
+    prev.notes = prev.notes.map((n, i) => ({ ...n, tie: e.notes[i].tie }))
+    prev.ids?.push(e.id)
+  } else if (e.notes.length || !plain) dst.push({ notes: e.notes, ...signs, start, len, ids: [e.id] })
+}
+/** The notes of a tuplet one by one */
+function ungroup(e: FlatEv): FlatEv[] {
+  if (!e.group) return [e]
+  const out: FlatEv[] = []
+  let t = e.start
+  for (const x of e.group) {
+    const d = evTicks(x, 0)
+    addFlat(out, x, t, d)
+    t += d
+  }
+  return out
+}
+/** `whole` keeps tuplets together. */
+export function flatten(s: Score, part: number, from: number, to: number, whole = true): Flat {
   const p = s.parts[part]
   const out: Flat = { staves: p.clefs.map(() => []), chords: [] }
   let base = 0
@@ -583,14 +683,15 @@ export function flatten(s: Score, part: number, from: number, to: number): Flat 
       st.forEach((v, vi) => {
         const dst = (out.staves[si][vi] ??= [])
         let t = base
-        for (const e of v) {
-          const d = evTicks(e, len)
-          const prev = dst[dst.length - 1]
-          if (e.notes.length && prev && prev.start + prev.len === t && prev.notes.length === e.notes.length && prev.notes.every((n, i) => n.tie && midiOf(n) === midiOf(e.notes[i])) && !e.lyrics && !e.artics) {
-            prev.len += d
-            prev.notes = prev.notes.map((n, i) => ({ ...n, tie: e.notes[i].tie }))
-          } else if (e.notes.length || e.text || e.dyn) dst.push({ ...contentOf(e), start: t, len: d })
+        for (let i = 0; i < v.length; ) {
+          const tup = whole ? v[i].tuplet?.id : undefined
+          const next = tup ? v.findIndex((e, k) => k > i && e.tuplet?.id !== tup) : i + 1
+          const group = v.slice(i, next < 0 ? v.length : next)
+          const d = group.reduce((a, e) => a + evTicks(e, len), 0)
+          if (!tup) addFlat(dst, v[i], t, d)
+          else if (group.some((e) => e.notes.length || e.text || e.dyn || e.artics)) dst.push({ notes: [], start: t, len: d, group })
           t += d
+          i += group.length
         }
       }),
     )
@@ -598,7 +699,17 @@ export function flatten(s: Score, part: number, from: number, to: number): Flat 
   }
   return out
 }
-/** Writes absolute-time notes into measures [from, to), choosing readable note values and ties. */
+interface Seg {
+  a: number
+  b: number
+  c: FlatEv
+  first: boolean
+  last: boolean
+}
+/**
+ * Writes absolute-time notes into measures [from, to), choosing readable note values and ties. Notes keep their ids, and
+ * so slurs and hairpins stay. Tuplets stay as they are unless a barline cuts them.
+ */
 export function unflatten(s: Score, part: number, from: number, to: number, f: Flat, strict = true) {
   const p = s.parts[part]
   const starts: number[] = []
@@ -620,11 +731,17 @@ export function unflatten(s: Score, part: number, from: number, to: number, f: F
     const { at, ...x } = c
     p.measures[from + k].chords.push({ ...x, tick: at - starts[k] })
   }
+  const inOneBar = (e: FlatEv) => {
+    const k = locate(e.start)
+    const at = e.start - starts[k]
+    return at >= 0 && at + e.len <= measureLen(s, from + k) && (at + measureOffset(s, from + k)) % FINE === 0 && e.len % FINE === 0
+  }
+  const written = new Map<FlatEv, string[]>()
   f.staves.forEach((st, staff) =>
     st.forEach((list, voice) => {
       const l = { part, staff, voice }
-      const byM: { a: number; b: number; c: Content; first: boolean; last: boolean }[][] = starts.map(() => [])
-      for (const e of [...list].sort((a, b) => a.start - b.start)) {
+      const byM: Seg[][] = starts.map(() => [])
+      for (const e of list.flatMap((x) => (x.group && !inOneBar(x) ? ungroup(x) : [x])).sort((a, b) => a.start - b.start)) {
         let a = Math.max(0, e.start)
         const end = Math.min(e.start + e.len, total)
         let first = true
@@ -639,36 +756,60 @@ export function unflatten(s: Score, part: number, from: number, to: number, f: F
       byM.forEach((segs, k) => {
         if (!segs.length) return
         const m = from + k
-        s.parts[part].measures[m].staves[staff][voice] = notateMeasure(segs, measureLen(s, m), measureOffset(s, m), meterAt(s, m), strict)
+        s.parts[part].measures[m].staves[staff][voice] = notateMeasure(segs, measureLen(s, m), measureOffset(s, m), meterAt(s, m), strict, written)
         const stv = s.parts[part].measures[m].staves[staff]
         for (let v = 0; v < stv.length; v++) stv[v] ??= []
         tidyMeasure(s, l, m)
       })
     }),
   )
+  // a slur to a note that is written with ties now, or was before, goes to its end
+  const starting = new Map<string, string>()
+  const ending = new Map<string, string>()
+  for (const [e, now] of written)
+    e.ids?.forEach((id, i, all) => {
+      starting.set(id, now[Math.min(i, now.length - 1)])
+      ending.set(id, now[i === all.length - 1 ? now.length - 1 : Math.min(i, now.length - 1)])
+    })
+  for (const x of p.spans) {
+    x.start = starting.get(x.start) ?? x.start
+    x.end = ending.get(x.end) ?? x.end
+  }
+  dropSpans(p)
 }
 
-/** Turns segments (ticks within a measure) into events, writing beats with triplet boundaries as triplets. */
-function notateMeasure(segs: { a: number; b: number; c: Content; first: boolean; last: boolean }[], len: number, off: number, meter: Meter, strict: boolean): Ev[] {
+/**
+ * Turns segments (ticks within a measure) into events, writing beats with triplet boundaries as triplets. `written`
+ * learns the ids of the events that stand for each note.
+ */
+function notateMeasure(segs: Seg[], len: number, off: number, meter: Meter, strict: boolean, written: Map<FlatEv, string[]>): Ev[] {
   const BEAT = PPQ
   const TRIP = PPQ / 6 // triplet sixteenth
-  const FINE = PPQ / 16 // 64th
+  const groups = segs.filter((x) => x.c.group)
+  const single = segs.filter((x) => !x.c.group)
   const onTrip = (t: number) => t % (PPQ / 4) !== 0 && t % FINE !== 0 && t % TRIP === 0
   const tripBeats = new Set<number>()
-  for (const sg of segs) for (const t of [sg.a, sg.b]) if (onTrip(t + off)) tripBeats.add(Math.floor((t + off) / BEAT))
+  for (const sg of single) for (const t of [sg.a, sg.b]) if (onTrip(t + off)) tripBeats.add(Math.floor((t + off) / BEAT))
   const isTrip = (t: number) => tripBeats.has(Math.floor((t + off) / BEAT))
   const snap = (t: number) => {
     const g = isTrip(t) ? TRIP : FINE
     return Math.min(len, Math.max(0, Math.round((t + off) / g) * g - off))
   }
-  const list = segs.map((x) => ({ ...x, a: snap(x.a), b: snap(x.b) })).filter((x) => x.b > x.a)
+  const list = single.map((x) => ({ ...x, a: snap(x.a), b: snap(x.b) })).filter((x) => x.b > x.a)
 
   const out: Ev[] = []
   let t = 0
   while (t < len) {
+    const group = groups.find((x) => x.a === t)
+    if (group) {
+      out.push(...group.c.group!)
+      t = group.b
+      continue
+    }
+    const stop = Math.min(len, ...groups.filter((x) => x.a > t).map((x) => x.a))
     const trip = isTrip(t)
-    let end = Math.min(len, (Math.floor((t + off) / BEAT) + 1) * BEAT - off)
-    if (!trip) while (end < len && !isTrip(end)) end = Math.min(len, end + BEAT)
+    let end = Math.min(stop, (Math.floor((t + off) / BEAT) + 1) * BEAT - off)
+    if (!trip) while (end < stop && !isTrip(end)) end = Math.min(stop, end + BEAT)
     const tuplet: Tuplet | undefined = trip ? { id: uid('t'), num: 3, den: 2 } : undefined
     const durs = (a: number, b: number, isRest: boolean) =>
       trip ? splitTicks(0, ((b - a) * 3) / 2, { beats: 4, unit: 4 }) : splitTicks(off + a, b - a, meter, isRest ? { rest: true } : { strict })
@@ -680,12 +821,15 @@ function notateMeasure(segs: { a: number; b: number; c: Content; first: boolean;
       if (b <= a || a < p) continue
       if (a > p) pushRests(p, a)
       const ds = durs(a, b, !sg.c.notes.length)
+      const ids = written.get(sg.c) ?? []
+      written.set(sg.c, ids)
       ds.forEach((dur, i) => {
         const first = sg.first && a === sg.a && i === 0
         const last = sg.last && b === sg.b && i === ds.length - 1
-        const e: Ev = { id: uid(), dur, notes: sg.c.notes.map((n) => ({ ...note(n), ...((last ? n.tie : true) && { tie: true }) })), ...(tuplet && { tuplet }) }
-        if (first) for (const k of ['lyrics', 'artics', 'dyn', 'text', 'graces'] as const) if (sg.c[k]) Object.assign(e, { [k]: sg.c[k] })
-        out.push(e)
+        const id = sg.c.ids?.[ids.length] ?? uid()
+        const notes = sg.c.notes.map(({ tie, ...n }): Note => ({ ...(ids.length ? note(n) : n), ...((!last || tie) && { tie: true }) }))
+        ids.push(id)
+        out.push({ id, dur, notes, ...(tuplet && { tuplet }), ...(first && signsOf(sg.c)) })
       })
       p = b
     }
@@ -708,7 +852,7 @@ export function shiftMusic(s: Score, ticks: number) {
   setClock(s, 0, s.measures.length, clock, ticks)
   setSlashMap(s, 0, s.measures.length, slashes, (t) => t - ticks)
   flats.forEach((f, p) => {
-    f.staves.forEach((st) => st.forEach((v, i) => (st[i] = v.map((e) => ({ ...e, start: e.start + ticks, len: e.start + ticks < 0 ? e.len + e.start + ticks : e.len })).map((e) => ({ ...e, start: Math.max(0, e.start) })).filter((e) => e.len > 0))))
+    f.staves.forEach((st) => st.forEach((v, i) => (st[i] = v.flatMap((e) => (e.start + ticks < 0 ? ungroup(e) : [e])).map((e) => ({ ...e, start: e.start + ticks, len: e.start + ticks < 0 ? e.len + e.start + ticks : e.len })).map((e) => ({ ...e, start: Math.max(0, e.start) })).filter((e) => e.len > 0))))
     f.chords = f.chords.map((c) => ({ ...c, at: c.at + ticks })).filter((c) => c.at >= 0)
     unflatten(s, p, 0, s.measures.length, f)
   })
@@ -718,10 +862,14 @@ export function scaleDurations(s: Score, factor: 2 | 0.5) {
   const n = s.measures.length
   const flats = s.parts.map((_, p) => flatten(s, p, 0, n))
   const slashes = slashMap(s, 0, n)
+  const rescaled = (e: FlatEv): FlatEv[] => {
+    const group = e.group?.map((x) => ({ ...x, dur: { ...x.dur, base: (x.dur.base / factor) as Base } }))
+    return group?.every((x) => BASES.includes(x.dur.base)) ? [{ ...e, group }] : ungroup(e)
+  }
   for (const m of s.measures) if (m.tempo) m.tempo = Math.round(m.tempo * factor)
   if (factor === 2) appendMeasures(s, n)
   flats.forEach((f, p) => {
-    f.staves.forEach((st) => st.forEach((v) => v.forEach((e) => ((e.start *= factor), (e.len *= factor)))))
+    f.staves.forEach((st) => st.forEach((v, i) => (st[i] = v.flatMap(rescaled).map((e) => ({ ...e, start: e.start * factor, len: e.len * factor })))))
     f.chords.forEach((c) => (c.at *= factor))
     unflatten(s, p, 0, s.measures.length, f)
   })
@@ -797,7 +945,9 @@ export function changeInstrument(s: Score, i: number, inst: Instrument) {
 }
 
 // ---------- clipboard ----------
-export const cloneEvents = (v: Ev[]): Ev[] => {
+const copyNotes = (ns: Note[]): Note[] => ns.map((n) => ({ ...n, id: uid('n') }))
+/** Copies with new ids; `ids` learns which copy belongs to which event. */
+export const cloneEvents = (v: Ev[], ids?: Map<string, string>): Ev[] => {
   const tups = new Map<string, Tuplet>()
   return v.map((e) => {
     let tuplet = e.tuplet
@@ -805,16 +955,20 @@ export const cloneEvents = (v: Ev[]): Ev[] => {
       if (!tups.has(tuplet.id)) tups.set(tuplet.id, { ...tuplet, id: uid('t') })
       tuplet = tups.get(tuplet.id)
     }
-    return { ...e, id: uid(), notes: freshNotes(e.notes), ...(tuplet && { tuplet }), ...(e.graces && { graces: e.graces.map((g) => ({ ...g, id: uid('g'), notes: freshNotes(g.notes) })) }) }
+    const id = uid()
+    ids?.set(e.id, id)
+    return { ...e, id, notes: copyNotes(e.notes), ...(tuplet && { tuplet }), ...(e.graces && { graces: e.graces.map((g) => ({ ...g, id: uid('g'), notes: copyNotes(g.notes) })) }) }
   })
 }
-type Reads = Pick<Part, 'transpose' | 'percussion'>
-/** Copies of events for a part that may be written in another transposition; they sound the same. */
+type Reads = Pick<Part, 'transpose' | 'percussion' | 'tab'>
+/** Copies of events for a part that may be written in another transposition or have other strings; they sound the same. */
 export function rewritten(v: Ev[], from: Reads, to: Reads): Ev[] {
   const dia = from.transpose.dia - to.transpose.dia
   const chrom = from.transpose.chrom - to.transpose.chrom
-  if (!chrom || from.percussion || to.percussion) return v
-  const f = (n: Note) => transposePitch(n, dia, chrom)
+  const restrung = !!from.tab && !!to.tab && from.tab !== to.tab
+  const moved = !!chrom && !from.percussion && !to.percussion
+  if (!moved && !restrung) return v
+  const f = ({ string, ...n }: Note): Note => ({ ...(moved ? transposePitch(n, dia, chrom) : n), ...(string && !restrung && { string }) })
   return v.map((e) => ({ ...e, notes: e.notes.map(f), ...(e.graces && { graces: e.graces.map((g) => ({ ...g, notes: g.notes.map(f) })) }) }))
 }
 export function rewrittenChord(c: ChordSym, from: Reads, to: Reads): ChordSym {
@@ -823,7 +977,7 @@ export function rewrittenChord(c: ChordSym, from: Reads, to: Reads): ChordSym {
   if (!(chrom % 12) || from.percussion || to.percussion) return c
   return { ...c, root: transposeName(c.root, dia, chrom), ...(c.bass && { bass: transposeName(c.bass, dia, chrom) }), voicing: undefined }
 }
-export const reads = (p: Part): Reads => ({ transpose: { ...p.transpose }, percussion: p.percussion })
+export const reads = (p: Part): Reads => ({ transpose: { ...p.transpose }, percussion: p.percussion, tab: p.tab })
 export interface Clip {
   evs: { ev: Ev; ticks: number }[]
   chords: { c: ChordSym; at: number }[]
@@ -861,16 +1015,19 @@ export function pasteAt(s: Score, l: Loc, m: number, tick: number, clip: Clip, i
   let last = ''
   const at0 = { m, tick }
   // tuplets are pasted as a block so they are never cut
-  const groups: { evs: Ev[]; ticks: number; old: string }[] = []
+  const groups: { evs: Ev[]; ticks: number; old: string[] }[] = []
   cloneEvents(rewritten(clip.evs.map((x) => x.ev), clip.from, s.parts[l.part])).forEach((ev, i) => {
     const g = groups[groups.length - 1]
     ids?.set(clip.evs[i].ev.id, ev.id)
     if (ev.tuplet && g?.evs[0].tuplet?.id === ev.tuplet.id) {
       g.evs.push(ev)
       g.ticks += clip.evs[i].ticks
-    } else groups.push({ evs: [ev], ticks: clip.evs[i].ticks, old: clip.evs[i].ev.id })
+      g.old.push(clip.evs[i].ev.id)
+    } else groups.push({ evs: [ev], ticks: clip.evs[i].ticks, old: [clip.evs[i].ev.id] })
   })
-  for (const g of groups) {
+  // a part of a tuplet that would leave the grid becomes plain notes
+  const plain = groups.flatMap((g) => (g.evs[0].tuplet && g.ticks % FINE ? g.evs.map(({ tuplet: _, ...e }, i) => ({ evs: [e as Ev], ticks: durTicks(e.dur), old: [g.old[i]] })) : [g]))
+  for (const g of plain) {
     if (m >= s.measures.length) appendMeasures(s, 1)
     const e = g.evs[0]
     if (e.tuplet) {
@@ -887,7 +1044,7 @@ export function pasteAt(s: Score, l: Loc, m: number, tick: number, clip: Clip, i
       const durs = e.full ? splitTicks(0, g.ticks, meterAt(s, m), { rest: true }) : [e.dur]
       for (const d of durs) {
         const r = writeAt(s, l, m, tick, d, { ...contentOf(e), notes: e.notes })
-        ids?.set(g.old, r.id)
+        ids?.set(g.old[0], r.id)
         first ||= r.id
         last = r.id
         m = r.m
