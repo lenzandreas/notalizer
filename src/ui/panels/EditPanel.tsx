@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp, ClipboardPaste, Copy, CopyPlus, Eraser, Scissors, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, ClipboardPaste, Copy, CopyPlus, Eraser, Scissors, Trash2, UnfoldHorizontal, X } from 'lucide-react'
+import { useState } from 'react'
 import * as E from '../../model/edit'
 import { keyName, pitchLabel } from '../../model/pitch'
 import { barName, barNumber, clefAt, keyAt, meterAt, tempoAt } from '../../model/score'
@@ -33,8 +34,37 @@ const CLEFS: [ClefName, string][] = [
   ['perc', 'Percussion'],
 ]
 
+/** The selected bars, with fields for the first and last one as soon as there are several */
+function Range({ a, b }: { a: number; b: number }) {
+  const score = useStore((s) => s.score)
+  // the fields stay while a number is typed that makes it one bar for a moment
+  const [typing, setTyping] = useState(false)
+  const first = barNumber(score, 0)
+  const last = score.measures.length - 1
+  if (a === b && !typing)
+    return (
+      <div className="line head">
+        <h3>{barName(score, a)}</h3>
+        {last > 0 && (
+          <Btn tip="Select more bars" onClick={() => S.selectBars(b < last ? { to: b + 1 } : { from: a - 1 })}>
+            <UnfoldHorizontal />
+          </Btn>
+        )}
+      </div>
+    )
+  return (
+    <div className="line head" onFocus={() => setTyping(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setTyping(false)}>
+      <h3>Bars</h3>
+      <Num label="From bar" min={first} max={barNumber(score, b)} value={barNumber(score, a)} set={(v) => S.selectBars({ from: v - first })} />
+      –
+      <Num label="To bar" min={barNumber(score, a)} max={barNumber(score, last)} value={barNumber(score, b)} set={(v) => S.selectBars({ to: v - first })} />
+    </div>
+  )
+}
+
 export function EditPanel() {
   const s = useStore((x) => x)
+  const [more, setMore] = useState(() => S.saved('more') === '1')
   const { score } = s
   if (s.sel.kind === 'chord') return <ChordEditor id={s.sel.id} />
   const [a, b] = S.selMeasures(s)
@@ -51,6 +81,10 @@ export function EditPanel() {
   const slash = S.slashStyle(s)
   const range = f && (score.measures.length > 1 || staves.several)
   const times = score.measures[b].repeatEnd
+  const barline = score.measures[b].barline
+  const next = score.measures[b + 1]?.break
+  // what is set below "More", to be seen while that is closed
+  const rare = [info.volta && `${info.volta.join('. ')}. ending`, info.jump && JUMPS.find(([v]) => v === info.jump)![1], barline && `${barline} barline`, next && (next === 'page' ? 'new page' : 'new line')]
   return (
     <>
       {score.parts[part]?.percussion && s.write && <DrumPads />}
@@ -108,18 +142,7 @@ export function EditPanel() {
         </section>
       )}
       <section className="edit">
-        <div className="line head">
-          {range ? (
-            <>
-              <h3>{a === b ? 'Bar' : 'Bars'}</h3>
-              <Num label="From bar" min={barNumber(score, 0)} max={barNumber(score, b)} value={barNumber(score, a)} set={(v) => S.selectBars({ from: v - barNumber(score, 0) })} />
-              –
-              <Num label="To bar" min={barNumber(score, a)} max={barNumber(score, score.measures.length - 1)} value={barNumber(score, b)} set={(v) => S.selectBars({ to: v - barNumber(score, 0) })} />
-            </>
-          ) : (
-            <h3>{barName(score, a, b)}</h3>
-          )}
-        </div>
+        {range ? <Range a={a} b={b} /> : <h3>{barName(score, a, b)}</h3>}
         {range && staves.several && <Switch label="In all staves" on={staves.on} set={(all) => S.selectBars({ all })} />}
         <div className="line">
           <Btn tip="Add a bar before" onClick={() => S.edit((d) => E.insertMeasures(d, a, 1))}>
@@ -158,38 +181,6 @@ export function EditPanel() {
             </select>
           )}
         </Row>
-        <Field label="Ending" row>
-          <Seg
-            label="Ending"
-            value={info.volta?.join(',') ?? ''}
-            items={[['', '–', 'None'], ['1', '1.'], ['2', '2.'], ['3', '3.'], ['1,2', '1. 2.']]}
-            set={(v) =>
-              S.edit((d) => {
-                for (let m = a; m <= b; m++) d.measures[m].volta = v ? v.split(',').map(Number) : undefined
-              })
-            }
-          />
-        </Field>
-        <Field label="Jump" row>
-          <select value={info.jump ?? ''} onChange={(e) => both((m) => void (m.jump = (e.target.value as Jump) || undefined))}>
-            {JUMPS.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Barline" row>
-          <Seg
-            label="Barline"
-            value={score.measures[b].barline ?? ''}
-            items={[['', <BarlineIcon key="single" line="single" />, 'Single'], ['double', <BarlineIcon key="double" line="double" />, 'Double'], ['final', <BarlineIcon key="final" line="final" />, 'Final']]}
-            set={(v) => S.edit((d) => void (d.measures[b].barline = (v as 'double') || undefined))}
-          />
-        </Field>
-        <Field label="Break after" row>
-          <Seg label="Break after" value={score.measures[b + 1]?.break ?? ''} items={[['', 'Auto'], ['system', 'Line'], ['page', 'Page']]} set={(v) => S.edit((d) => void (d.measures[b + 1] && (d.measures[b + 1].break = (v as 'system') || undefined)))} />
-        </Field>
         <Field label="Show" row>
           <Seg label="Show" value={slash ?? ''} items={[['', 'Notes'], ['beats', 'Slashes'], ['rhythm', 'Rhythm']]} set={(v) => S.setSlashes(v || undefined)} />
         </Field>
@@ -205,6 +196,55 @@ export function EditPanel() {
             })
           }
         />
+        <button
+          type="button"
+          className="more"
+          aria-expanded={more}
+          onClick={() => {
+            setMore(!more)
+            S.keep('more', !more)
+          }}
+        >
+          <ChevronRight />
+          More
+          {!more && <small>{rare.filter(Boolean).join(' · ')}</small>}
+        </button>
+        {more && (
+          <>
+            <Field label="Ending" row>
+              <Seg
+                label="Ending"
+                value={info.volta?.join(',') ?? ''}
+                items={[['', '–', 'None'], ['1', '1.'], ['2', '2.'], ['3', '3.'], ['1,2', '1. 2.']]}
+                set={(v) =>
+                  S.edit((d) => {
+                    for (let m = a; m <= b; m++) d.measures[m].volta = v ? v.split(',').map(Number) : undefined
+                  })
+                }
+              />
+            </Field>
+            <Field label="Jump" row>
+              <select value={info.jump ?? ''} onChange={(e) => both((m) => void (m.jump = (e.target.value as Jump) || undefined))}>
+                {JUMPS.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Barline" row>
+              <Seg
+                label="Barline"
+                value={barline ?? ''}
+                items={[['', <BarlineIcon key="single" line="single" />, 'Single'], ['double', <BarlineIcon key="double" line="double" />, 'Double'], ['final', <BarlineIcon key="final" line="final" />, 'Final']]}
+                set={(v) => S.edit((d) => void (d.measures[b].barline = (v as 'double') || undefined))}
+              />
+            </Field>
+            <Field label="Break after" row>
+              <Seg label="Break after" value={next ?? ''} items={[['', 'Auto'], ['system', 'Line'], ['page', 'Page']]} set={(v) => S.edit((d) => void (d.measures[b + 1] && (d.measures[b + 1].break = (v as 'system') || undefined)))} />
+            </Field>
+          </>
+        )}
       </section>
       <section className="edit">
         <h3>From here on</h3>
