@@ -112,9 +112,10 @@ export async function removeEntry(e: Saved): Promise<() => Promise<void>> {
 /**
  * Several threads are only available once the service worker serves the page (it adds a header this host cannot send).
  * On the first visit it does not yet, so the page is loaded again, unless something would be lost.
+ * Only once: browsers that do not know the header would load it again forever. An empty mark means that it has been tried.
  */
 export function isolate(reopen: Dialog) {
-  if (crossOriginIsolated || !navigator.serviceWorker?.controller || hasHistory() || sessionStorage.getItem('nz-again')) return
+  if (crossOriginIsolated || !navigator.serviceWorker?.controller || hasHistory() || sessionStorage.getItem('nz-again') !== null) return
   sessionStorage.setItem('nz-again', reopen ?? '')
   void flush().then(() => location.reload())
 }

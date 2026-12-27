@@ -139,7 +139,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .original header { display: flex; align-items: center; gap: 2px; padding: 2px 6px 2px 14px; background: var(--bar); border-bottom: 1px solid var(--line); }
 .original header p { flex: 1; min-width: 0; display: flex; gap: 12px; white-space: nowrap; color: var(--soft); font-size: 13px; }
 .original header b { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.original .leaves { flex: 1; min-height: 0; overflow: auto; background: var(--desk); position: relative; }
+.original .leaves { flex: 1; min-height: 0; overflow: auto scroll; background: var(--desk); position: relative; }
 .leaf { position: relative; margin: 0 auto 8px; background: #fff; cursor: pointer; }
 .leaf img, .leaf canvas { display: block; width: 100%; height: 100%; }
 .leaf .mark, .leaf .now { position: absolute; border-radius: 3px; pointer-events: none; }
@@ -158,7 +158,8 @@ progress::-moz-progress-bar { background: var(--accent); }
 .review { display: flex; align-items: center; gap: 4px; padding: 5px 10px 5px 14px; background: var(--mark); border-bottom: 1px solid var(--line); }
 .review p { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 12px; }
 .review .labelled { border-color: var(--line); background: var(--raised); }
-.scroller { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--desk); }
+/* the scroll bar always has its place, as for the original above: the lines are fitted to the width, and if it came and went with their height, they would be set again forever */
+.scroller { flex: 1; min-height: 0; overflow: auto scroll; position: relative; background: var(--desk); }
 .desk { position: relative; width: max-content; min-width: 100%; min-height: 100%; padding: 20px; user-select: none; -webkit-user-select: none; }
 .desk.flow { padding: 12px 0; }
 .flow .page svg { height: auto; }

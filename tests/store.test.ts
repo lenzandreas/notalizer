@@ -3,6 +3,7 @@ import * as E from '../src/model/edit'
 import { instrument, newScore } from '../src/model/score'
 import * as library from '../src/ui/library'
 import * as S from '../src/ui/store'
+import { reopened } from '../src/ui/store/state'
 
 vi.mock('../src/ui/library')
 vi.mock('../src/audio/player', () => ({ player: { setScore() {}, setOptions() {}, setSound() {}, pause() {}, seek() {} } }))
@@ -54,4 +55,20 @@ it('steps through the beats of the metre with chord names', () => {
   // an upbeat of three eighths
   expect(steps({ beats: 4, unit: 4 }, 3 * 5040)).toEqual([['0:1', '1:0', '1:2', '1:4'], ['1:2', '1:0', '0:1', '0:0']])
   expect(steps({ beats: 2, unit: 2 })[0]).toEqual(['0:2', '0:4', '0:6', '1:0'])
+})
+it('loads the page again only once to get several threads', async () => {
+  const reload = vi.fn()
+  vi.stubGlobal('crossOriginIsolated', false)
+  vi.stubGlobal('navigator', { serviceWorker: { controller: {} } })
+  vi.stubGlobal('location', { reload })
+  sessionStorage.clear()
+  S.isolate('song')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(reload).toHaveBeenCalledTimes(1)
+  // the page opens the dialog again, in a browser that does not know the header
+  expect(reopened()).toBe('song')
+  S.isolate('song')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(reload).toHaveBeenCalledTimes(1)
+  vi.unstubAllGlobals()
 })
