@@ -92,25 +92,29 @@ export function realIfft(re: Float64Array, im: Float64Array): Float64Array {
 export function hann(n: number) {
   return Float64Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n))
 }
-/** Linear-phase low-pass + interpolation resampler, good enough for analysis. */
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
+/** Linear-phase low-pass + interpolation resampler for whole rates, good enough for analysis. */
 export function resample(x: Float32Array, from: number, to: number): Float32Array {
   if (from === to) return x
-  const ratio = from / to
-  const n = Math.floor(x.length / ratio)
+  const n = Math.floor((x.length * to) / from)
   const out = new Float32Array(n)
   const cut = Math.min(1, to / from) * 0.95
   const W = Math.ceil(12 / cut)
+  // places between two samples repeat, and with them the weights of the samples around
+  const step = from / gcd(from, to)
+  const phases = to / gcd(from, to)
+  const weights: Float64Array[] = []
   for (let i = 0; i < n; i++) {
-    const c = i * ratio
-    const a = Math.max(0, Math.ceil(c - W))
-    const b = Math.min(x.length - 1, Math.floor(c + W))
-    let s = 0
-    for (let k = a; k <= b; k++) {
-      const d = k - c
-      const w = 0.5 + 0.5 * Math.cos((Math.PI * d) / W)
+    const phase = (i * step) % phases
+    const h = (weights[phase] ??= Float64Array.from({ length: 2 * W }, (_, j) => {
+      const d = j + 1 - W - phase / phases
       const y = Math.PI * d * cut
-      s += x[k] * w * cut * (y === 0 ? 1 : Math.sin(y) / y)
-    }
+      return (0.5 + 0.5 * Math.cos((Math.PI * d) / W)) * cut * (y === 0 ? 1 : Math.sin(y) / y)
+    }))
+    const first = (i * step - phase) / phases + 1 - W
+    const end = Math.min(2 * W, x.length - first)
+    let s = 0
+    for (let j = Math.max(0, -first); j < end; j++) s += x[first + j] * h[j]
     out[i] = s
   }
   return out
