@@ -13,15 +13,19 @@ self.addEventListener('install', (e) => {
       await app.addAll(['./', ...FILES.filter((f) => f !== 'index.html')].map((f) => new Request(f, { cache: 'no-cache' })))
       const data = await caches.open(DATA)
       for (const f of ['sounds/notalizer.sf3', 'sounds/spessasynth_processor.min.js', 'fonts/NotalizerText-Regular.ttf', 'fonts/NotalizerText-Bold.ttf', 'fonts/NotalizerText-Italic.ttf']) if (!(await data.match(f))) await data.add(f)
+      await self.skipWaiting()
     })(),
   )
 })
-// a new version takes over once all windows of the old one are closed, so that no window loses its files
-self.addEventListener('activate', (e) => {
+// a new version takes over at once, so that loading the page again is enough to get it: on phones, windows are hardly ever closed
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
+// windows of an older version still find their files in its cache; it goes once a window of this version (which tells its script) is the only one
+self.addEventListener('message', (e) => {
+  if (!FILES.some((f) => HOME + f === e.data)) return
   e.waitUntil(
     (async () => {
+      if ((await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).length > 1) return
       for (const k of await caches.keys()) if (k.startsWith('notalizer-') && k !== APP && k !== DATA && k !== SHARED) await caches.delete(k)
-      await self.clients.claim()
     })(),
   )
 })
@@ -55,7 +59,8 @@ async function shared(request) {
 }
 async function stored(request, name, refresh) {
   const cache = await caches.open(name)
-  const old = await cache.match(request, { ignoreVary: true })
+  // the names of the app's files differ between versions, so any cache may answer
+  const old = await (name === APP ? caches : cache).match(request, { ignoreVary: true })
   const load = async () => {
     const r = await fetch(request)
     if (r.ok && r.status === 200) await cache.put(request, r.clone())
