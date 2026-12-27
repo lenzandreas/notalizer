@@ -1,0 +1,26 @@
+/** Finds bars in the original. */
+import type { Score } from '../model/types'
+import type { Place } from '../omr/page'
+
+/** The places of the bars a..b, joined where they stand next to each other */
+export function runs(s: Score, places: Record<string, Place>, a: number, b: number): Place[] {
+  const out: Place[] = []
+  for (let m = Math.max(0, a); m <= Math.min(b, s.measures.length - 1); m++) {
+    const p = places[s.measures[m].id]
+    if (!p) continue
+    const last = out[out.length - 1]
+    // the next line begins further left
+    if (last && last.page === p.page && p.x0 >= last.x1 - 0.02 && p.y0 < last.y1 && p.y1 > last.y0) Object.assign(last, { x1: p.x1, y0: Math.min(last.y0, p.y0), y1: Math.max(last.y1, p.y1) })
+    else out.push({ ...p })
+  }
+  return out
+}
+/** The bar at a point of the original, or the one straight above or below it; none if that bar has been deleted */
+export function barAt(s: Score, places: Record<string, Place>, page: number, x: number, y: number): number | undefined {
+  const far = (p: Place) => Math.max(p.y0 - y, y - p.y1, 0)
+  const [best] = Object.entries(places)
+    .filter(([, p]) => p.page === page && x >= p.x0 && x <= p.x1)
+    .sort(([, a], [, b]) => far(a) - far(b))
+  const m = best ? s.measures.findIndex((q) => q.id === best[0]) : -1
+  return m < 0 ? undefined : m
+}

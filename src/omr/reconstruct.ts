@@ -6,7 +6,7 @@ import { CLEF_MID, diaOf, keyAlter, midiOf, pitchFromDia } from '../model/pitch'
 import { DEFAULT_SETTINGS, emptyMeasure, INSTRUMENTS, newPart, uid, validate, type Instrument } from '../model/score'
 import type { Artic, Base, ClefName, Dynamic, Ev, Jump, MeasureInfo, Meter, Note, Part, Score, SylType } from '../model/types'
 import { PPQ } from '../model/types'
-import { printed, type Curve, type PageArt, type Segment, type Word } from './page'
+import { placeOf, printed, type Curve, type PageArt, type Place, type Segment, type Word } from './page'
 import type { Matcher } from './shape'
 import { findBars, findStaves, findSystems, type Bar, type Staff, type System } from './staves'
 
@@ -56,6 +56,8 @@ export interface Recognised {
   score: Score
   /** Bars whose note values did not add up */
   doubtful: number[]
+  /** Where each bar stands */
+  places: Place[]
 }
 
 const HEADS = new Set(['black', 'half', 'whole', 'x'])
@@ -282,7 +284,7 @@ interface BarData {
   x0: number
   x1: number
   sys: number
-  page: number
+  place: Place
 }
 
 export function reconstruct(pages: Page[]): Recognised {
@@ -302,9 +304,9 @@ export function reconstruct(pages: Page[]): Recognised {
   const carry: boolean[][] = []
   const eventsOf: Group[][] = Array.from({ length: count }, () => [])
 
-  pages.forEach((page, pageNo) => {
+  pages.forEach((page, no) => {
     const { art, systems } = page
-    if (pageNo === 0) readHeading(art, systems[0], heading)
+    if (no === 0) readHeading(art, systems[0], heading)
     // chord names are claimed first, so that they are not mistaken for lyrics of the line above
     const chordRows = systems.map((sys, si) => {
       const rows = findChords(page, sys, si ? systems[si - 1].staves[systems[si - 1].staves.length - 1].lines[4] : -Infinity)
@@ -406,7 +408,7 @@ export function reconstruct(pages: Page[]): Recognised {
           return
         }
         if (newMeter) meter = newMeter
-        const bar: BarData = { groups: [], clef: [...newClef], keys: [...newKeys], meter: newMeter, info: {}, chords: [], x0, x1, sys: sysNo, page: pageNo }
+        const bar: BarData = { groups: [], clef: [...newClef], keys: [...newKeys], meter: newMeter, info: {}, chords: [], x0, x1, sys: sysNo, place: placeOf(art, sys.page, { x0, x1, y0: st0.lines[0] - st0.s * 2, y1: sys.staves[n - 1].lines[4] + st0.s * 2 }) }
         if (pendingRepeat) bar.info.repeatStart = true
         pendingRepeat = edge.startRepeat
         if (edge.endRepeat) bar.info.repeatEnd = 2
@@ -1141,7 +1143,7 @@ function assemble(d: {
   if (!last.repeatEnd) last.barline ??= undefined
   const problems = validate(score)
   if (problems.length) console.warn('Recognised score is inconsistent', problems.slice(0, 5))
-  return { score, doubtful }
+  return { score, doubtful, places: bars.map((b) => b.place) }
 }
 function tickAt(x: number, b: BarData, len: number, meter: Meter): number {
   const pts: [number, number][] = []

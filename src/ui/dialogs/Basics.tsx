@@ -9,7 +9,7 @@ import { barName, INSTRUMENTS, keyAt, meterAt, newScore, staffList } from '../..
 import { transposition } from '../../model/pitch'
 import { exportAs, openAny, print } from '../actions'
 import { Btn, Field, Modal, Num, Seg } from '../bits'
-import { listEntries, saveEntry, type Entry } from '../library'
+import { listEntries, type Entry } from '../library'
 import { InstrumentOptions, KeySelect, MeterSelect } from '../Panel'
 import { HELP } from '../shortcuts'
 import * as S from '../store'
@@ -31,7 +31,7 @@ const ago = (t: number) => {
 }
 export function StartDialog() {
   const [list, setList] = useState<Entry[]>()
-  const [gone, setGone] = useState<Entry>()
+  const [gone, setGone] = useState<{ title: string; back: () => Promise<void> }>()
   const [find, setFind] = useState('')
   const current = useStore((s) => s.id)
   const install = useStore((s) => s.install)
@@ -88,10 +88,9 @@ export function StartDialog() {
             <Btn
               tip={`Delete ${e.title || 'Untitled'}`}
               onClick={async () => {
-                await S.removeEntry(e.id)
-                setGone(e)
+                setGone({ title: e.title, back: await S.removeEntry(e) })
                 setList(await listEntries())
-                if (e.id === current) await S.openScore(newScore(), undefined, false).then(() => S.set({ dialog: 'start' }))
+                if (e.id === current) await S.openScore(newScore(), undefined, false, 'start')
               }}
             >
               <Trash2 />
@@ -104,7 +103,7 @@ export function StartDialog() {
             <Btn
               className="labelled"
               onClick={async () => {
-                await saveEntry(gone)
+                await gone.back()
                 setGone(undefined)
                 setList(await listEntries())
               }}

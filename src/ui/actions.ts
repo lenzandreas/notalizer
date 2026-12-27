@@ -14,7 +14,9 @@ export async function openAny(f: File) {
   show(0, `Opening ${f.name}`)
   try {
     const r = await unlessCancelled(signal, () => openFile(f, show, signal))
+    const data = r.places && (await f.arrayBuffer())
     await S.openScore(r.score)
+    if (data) void S.addOriginal({ name: f.name, type: f.type, data, places: r.places! })
     if (r.note) S.toast(r.note)
   } catch (e) {
     // back to where the file was chosen; the open score has not been touched

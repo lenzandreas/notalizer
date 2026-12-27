@@ -26,6 +26,13 @@ test('staves are found and made level', () => {
       expect(Math.abs(st.x1 - 1480)).toBeLessThan(18)
       st.lines.slice(1).forEach((y, i) => expect(Math.abs(y - st.lines[i] - 18)).toBeLessThan(1.5))
     }
+    // and points on them are found again in the crooked picture
+    r.staves.forEach((st, i) => {
+      for (const x of [200, 800, 1400]) {
+        const [px, py] = r.origin(x, st.lines[4])
+        expect(Math.abs(py - (tops[i] + 72 + (px - 800) * (look.slope ?? 0)))).toBeLessThan(3)
+      }
+    })
   }
 })
 test('ledger lines above each other are not a staff', () => {

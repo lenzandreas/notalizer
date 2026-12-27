@@ -1,7 +1,7 @@
 /** Reads a scanned page. The result has the same form as the drawing of a PDF, so that the music is put together in the same way. */
 import type { Runtime } from '../nets/runtime'
-import type { Curve, PageArt, Segment } from './page'
-import { binarize, inkOf, levelPage, type Pixels } from './raster'
+import type { Curve, Origin, PageArt, Segment } from './page'
+import { binarize, inkOf, levelPage, type Level, type Pixels } from './raster'
 import { findSigns, SPACE, SURE, type Found, type Picture, type Sign } from './symbols'
 
 export async function readBitmap(img: Pixels, r: Runtime, progress?: (x: number) => void): Promise<PageArt | undefined> {
@@ -22,6 +22,7 @@ export async function readBitmap(img: Pixels, r: Runtime, progress?: (x: number)
     width: w,
     height: h,
     raster: true,
+    origin: originOf(page),
     space: s,
     h: [
       ...page.staves.flatMap((st) => st.lines.map((y) => ({ x0: st.x0, x1: st.x1, y0: y, y1: y, w: t }))),
@@ -48,6 +49,17 @@ export async function readBitmap(img: Pixels, r: Runtime, progress?: (x: number)
   // the sharps and flats of chord names belong to the text as well
   for (const q of signs) if (q.cls === 'sharp' || q.cls === 'flat') if (page.staves.every((st) => q.y1 / k < st.lines[0] - s || q.y0 / k > st.lines[4] + s)) for (let y = Math.max(0, Math.floor(q.y0)); y < Math.min(ink.h, q.y1); y++) layers.text.fill(1, y * ink.w + Math.max(0, Math.floor(q.x0)), y * ink.w + Math.min(ink.w, Math.ceil(q.x1)))
   return { ...art, ...lettersOf(layers.text, ink.w, ink.h, binarize(page.grey, w, h).d, w, h, k) }
+}
+
+function originOf({ w, h, origin }: Level): Origin {
+  const [cols, rows] = [25, 65]
+  const at = new Float32Array(2 * cols * rows)
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const [x, y] = origin((c / (cols - 1)) * w, (r / (rows - 1)) * h)
+      at.set([x / w, y / h], 2 * (r * cols + c))
+    }
+  return { cols, rows, at }
 }
 
 /** Thin ink outside the staves that the network takes for nothing it knows, such as the lines of repeat endings */

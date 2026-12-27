@@ -10,7 +10,7 @@ import { diaOf, midiOf } from '../model/pitch'
 import { DEFAULT_SETTINGS, eventAt, findChord, findEvent, graceNote, iterVoice, measureLen, neighbour, newScore, note, rangeIds, staffList, uid, voiceOf, type Pos } from '../model/score'
 import { timeOf } from '../model/timeline'
 import type { Base, Dynamic, Ev, Loc, Pitch, Score, Step } from '../model/types'
-import { deleteEntry, loadEntry, saveEntry } from './library'
+import { deleteEntry, deleteOriginal, loadEntry, loadOriginal, saveEntry, saveOriginal, type Original, type Entry as Saved } from './library'
 
 setAutoFreeze(false)
 
@@ -74,13 +74,25 @@ export interface State {
   piano: boolean
   /** Lines fitted to the window instead of paper pages */
   flow: boolean
+  /** The scan or PDF the score was read from */
+  original?: Original
+  /** Shows the original, above the score or beside it */
+  compare: boolean
+  beside: boolean
 }
 
-const saved = (k: string) => {
+export const saved = (k: string) => {
   try {
     return localStorage.getItem('nz-' + k)
   } catch {
     return null
+  }
+}
+export function keep(k: string, v: string | boolean) {
+  try {
+    localStorage.setItem('nz-' + k, typeof v === 'string' ? v : v ? '1' : '0')
+  } catch {
+    /* private mode */
   }
 }
 let state: State = {
@@ -108,6 +120,8 @@ let state: State = {
   viewPart: null,
   piano: false,
   flow: saved('flow') ? saved('flow') === '1' : typeof innerWidth === 'number' && innerWidth < 700,
+  compare: saved('compare') ? saved('compare') === '1' : typeof innerWidth === 'number' && innerWidth >= 900,
+  beside: saved('beside') ? saved('beside') === '1' : typeof innerWidth === 'number' && (innerWidth >= 1500 || (innerHeight < 500 && innerWidth > innerHeight)),
 }
 const subs = new Set<() => void>()
 export const get = () => state
@@ -202,29 +216,55 @@ export function redo() {
   apply(p.score, p.sel)
   touch()
 }
-export async function openScore(score: Score, id = uid('s') + Date.now().toString(36), store = true) {
+export async function openScore(score: Score, id = uid('s') + Date.now().toString(36), store = true, dialog: Dialog = null) {
   await flush()
   player.pause()
   past.length = 0
   future = []
   lastKey = ''
-  set({ id, sel: { kind: 'none' }, caret: undefined, entry: undefined, write: false, repitch: false, dialog: null, playing: false, loop: undefined, viewPart: null, voice: 0 })
+  set({ id, sel: { kind: 'none' }, caret: undefined, entry: undefined, write: false, repitch: false, dialog, playing: false, loop: undefined, viewPart: null, voice: 0, original: undefined })
   player.seek(0)
   apply(score, { kind: 'none' })
   if (store) touch()
-  try {
-    localStorage.setItem('nz-last', id)
-  } catch {
-    /* private mode */
-  }
+  keep('last', id)
 }
 export async function openEntry(id: string) {
   const e = await loadEntry(id)
-  if (e) await openScore({ ...e.score, settings: { ...DEFAULT_SETTINGS, ...e.score.settings } }, e.id, false)
+  if (!e) return
+  await openScore({ ...e.score, settings: { ...DEFAULT_SETTINGS, ...e.score.settings } }, e.id, false)
+  const original = await loadOriginal(id).catch(() => undefined)
+  if (original && state.id === id) set({ original })
 }
-export async function removeEntry(id: string) {
-  if (id === state.id) dirty = false
-  await deleteEntry(id)
+/** Keeps the file the open score was read from. */
+export async function addOriginal(o: Omit<Original, 'id'>) {
+  const original = { ...o, id: state.id }
+  set({ original })
+  try {
+    await saveOriginal(original)
+  } catch {
+    toast('There is no room to store the original. You can compare with it until you open another score.', true)
+  }
+}
+export async function dropOriginal() {
+  const id = state.id
+  try {
+    await deleteOriginal(id)
+  } catch {
+    return toast('The original could not be removed.', true)
+  }
+  if (state.id === id) set({ original: undefined })
+  toast('The original is removed. The score stays.')
+}
+/** Deletes a score with its original, and returns how to bring both back. */
+export async function removeEntry(e: Saved): Promise<() => Promise<void>> {
+  if (e.id === state.id) dirty = false
+  const original = await loadOriginal(e.id).catch(() => undefined)
+  await deleteEntry(e.id)
+  if (original) await deleteOriginal(e.id).catch(() => {})
+  return async () => {
+    await saveEntry(e)
+    if (original) await saveOriginal(original)
+  }
 }
 
 // ---------------------------------------------------------------- selection
@@ -898,30 +938,24 @@ export function practice(o: Partial<Pick<State, 'speed' | 'metronome' | 'countIn
 export function setZoom(z: number) {
   const zoom = Math.min(3, Math.max(0.4, z))
   set({ zoom })
-  try {
-    localStorage.setItem('nz-zoom', String(zoom))
-  } catch {
-    /* private mode */
-  }
+  keep('zoom', String(zoom))
 }
 export function setFlow(flow: boolean) {
   set({ flow })
-  try {
-    localStorage.setItem('nz-flow', flow ? '1' : '0')
-  } catch {
-    /* private mode */
-  }
+  keep('flow', flow)
 }
 export function setDark(dark: boolean) {
   set({ dark })
-  try {
-    localStorage.setItem('nz-dark', dark ? '1' : '0')
-  } catch {
-    /* private mode */
-  }
+  keep('dark', dark)
 }
-
-
+export function setCompare(compare: boolean) {
+  set({ compare })
+  keep('compare', compare)
+}
+export function setBeside(beside: boolean) {
+  set({ beside })
+  keep('beside', beside)
+}
 /**
  * Several threads are only available once the service worker serves the page (it adds a header this host cannot send).
  * On the first visit it does not yet, so the page is loaded again, unless something would be lost.

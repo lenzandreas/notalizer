@@ -1,5 +1,6 @@
-/** Scores kept in the browser (IndexedDB). */
+/** Scores kept in the browser (IndexedDB), and the scans and PDFs they were read from. */
 import type { Score } from '../model/types'
+import type { Place } from '../omr/page'
 
 export interface Entry {
   id: string
@@ -7,18 +8,30 @@ export interface Entry {
   updated: number
   score: Score
 }
-const open = () =>
+/** The file a score was read from */
+export interface Original {
+  /** The same as that of the score */
+  id: string
+  name: string
+  type: string
+  data: ArrayBuffer
+  /** Where the bars stand, by their ids */
+  places: Record<string, Place>
+}
+type Store = 'scores' | 'originals'
+// two databases, so that older versions of the app can still open the scores
+const open = (store: Store) =>
   new Promise<IDBDatabase>((ok, no) => {
-    const r = indexedDB.open('notalizer', 1)
-    r.onupgradeneeded = () => r.result.createObjectStore('scores', { keyPath: 'id' })
+    const r = indexedDB.open(store === 'scores' ? 'notalizer' : 'notalizer-originals', 1)
+    r.onupgradeneeded = () => r.result.createObjectStore(store, { keyPath: 'id' })
     r.onsuccess = () => ok(r.result)
     r.onerror = () => no(r.error)
   })
-async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await open()
+async function run<T>(store: Store, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await open(store)
   return new Promise<T>((ok, no) => {
-    const tx = db.transaction('scores', mode)
-    const r = fn(tx.objectStore('scores'))
+    const tx = db.transaction(store, mode)
+    const r = fn(tx.objectStore(store))
     tx.oncomplete = () => {
       db.close()
       ok(r.result)
@@ -29,7 +42,11 @@ async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRe
     }
   })
 }
-export const saveEntry = (e: Entry) => run('readwrite', (s) => s.put(e))
-export const loadEntry = (id: string) => run('readonly', (s) => s.get(id) as IDBRequest<Entry | undefined>)
-export const deleteEntry = (id: string) => run('readwrite', (s) => s.delete(id))
-export const listEntries = async () => ((await run('readonly', (s) => s.getAll())) as Entry[]).sort((a, b) => b.updated - a.updated)
+export const saveEntry = (e: Entry) => run('scores', 'readwrite', (s) => s.put(e))
+export const loadEntry = (id: string) => run('scores', 'readonly', (s) => s.get(id) as IDBRequest<Entry | undefined>)
+export const deleteEntry = (id: string) => run('scores', 'readwrite', (s) => s.delete(id))
+export const listEntries = async () => ((await run('scores', 'readonly', (s) => s.getAll())) as Entry[]).sort((a, b) => b.updated - a.updated)
+
+export const saveOriginal = (o: Original) => run('originals', 'readwrite', (s) => s.put(o))
+export const loadOriginal = (id: string) => run('originals', 'readonly', (s) => s.get(id) as IDBRequest<Original | undefined>)
+export const deleteOriginal = (id: string) => run('originals', 'readwrite', (s) => s.delete(id))

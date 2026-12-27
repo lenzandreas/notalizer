@@ -28,6 +28,8 @@ export interface Level {
   s: number
   t: number
   staves: { x0: number; x1: number; lines: number[] }[]
+  /** The point of the picture that has come to a point of the level page */
+  origin(x: number, y: number): [number, number]
 }
 /** Finds the staves of a picture and turns and bends it until they are level. */
 export function levelPage(img: Pixels): Level | undefined {
@@ -38,12 +40,25 @@ export function levelPage(img: Pixels): Level | undefined {
   const s = spacing(strips.list)
   if (!s) return
   const tilt = tiltOf(strips, h)
-  if (Math.abs(tilt) > 0.0006) grey = shear(grey, w, h, tilt)
+  const turned = Math.abs(tilt) > 0.0006
+  if (turned) grey = shear(grey, w, h, tilt)
   const lines = findLines(thinLines(grey, w, h, t), w, h, s)
   if (!lines.length) return
-  grey = straighten(grey, w, h, lines)
+  const flat = straighten(grey, w, h, lines)
+  grey = flat.grey
   const thin = thinLines(grey, w, h, t)
-  return { w, h, grey, s, t, staves: lines.map((l) => ({ x0: l.x0, x1: l.x1, lines: exact(thin, w, h, l, s) })) }
+  return {
+    w,
+    h,
+    grey,
+    s,
+    t,
+    staves: lines.map((l) => ({ x0: l.x0, x1: l.x1, lines: exact(thin, w, h, l, s) })),
+    origin: (x, y) => {
+      const sy = flat.from(x, y)
+      return turned ? [x - (sy - h / 2) * tilt, sy + (x - w / 2) * tilt] : [x, sy]
+    },
+  }
 }
 /** Line heights: the clearest rows near the expected places */
 function exact(thin: Float32Array, w: number, h: number, l: Line5, s: number): number[] {
@@ -317,23 +332,32 @@ function shear(g: Uint8Array, w: number, h: number, k: number): Uint8Array {
   return o
 }
 /** Moves every column so that the staves become level. */
-function straighten(g: Uint8Array, w: number, h: number, lines: Line5[]): Uint8Array {
+function straighten(g: Uint8Array, w: number, h: number, lines: Line5[]): { grey: Uint8Array; from: (x: number, y: number) => number } {
   const level = lines.map((l) => median(Array.from(l.mid.subarray(l.x0, l.x1 + 1)).filter((_, i) => i % 8 === 0)))
+  const mids = lines.map((l) => l.mid.slice())
+  /** The height a point comes from; `k` is the last staff that is not below it */
+  const source = (x: number, y: number, k: number) => {
+    const [i, j] = y < level[k] ? [Math.max(0, k - 1), k] : [k, Math.min(lines.length - 1, k + 1)]
+    const f = i === j ? 0 : Math.max(0, Math.min(1, (y - level[i]) / (level[j] - level[i] || 1)))
+    return y + (mids[i][x] - level[i]) * (1 - f) + (mids[j][x] - level[j]) * f
+  }
+  const next = (y: number, k: number) => {
+    while (k + 1 < lines.length && y > (level[k] + level[k + 1]) / 2) k++
+    return k
+  }
   const o = new Uint8Array(w * h).fill(255)
   for (let x = 0; x < w; x++) {
     let k = 0
     for (let y = 0; y < h; y++) {
-      while (k + 1 < lines.length && y > (level[k] + level[k + 1]) / 2) k++
-      const [i, j] = y < level[k] ? [Math.max(0, k - 1), k] : [k, Math.min(lines.length - 1, k + 1)]
-      const f = i === j ? 0 : Math.max(0, Math.min(1, (y - level[i]) / (level[j] - level[i] || 1)))
-      const sy = y + (lines[i].mid[x] - level[i]) * (1 - f) + (lines[j].mid[x] - level[j]) * f
+      k = next(y, k)
+      const sy = source(x, y, k)
       const y0 = Math.floor(sy)
       if (y0 < 0 || y0 + 1 >= h) continue
       o[y * w + x] = g[y0 * w + x] * (1 - sy + y0) + g[(y0 + 1) * w + x] * (sy - y0)
     }
   }
   lines.forEach((l, i) => l.mid.fill(level[i]))
-  return o
+  return { grey: o, from: (x, y) => source(Math.max(0, Math.min(w - 1, Math.round(x))), y, next(y, 0)) }
 }
 /** How much darker than the paper around it every pixel is, in a picture of another size */
 export function inkOf({ w, h, grey }: Level, k: number): { w: number; h: number; d: Float32Array } {

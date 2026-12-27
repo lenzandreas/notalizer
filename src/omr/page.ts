@@ -47,7 +47,24 @@ export interface Word {
   /** Pieces it was drawn in */
   runs?: { text: string; x0: number; x1: number }[]
 }
+/** Where a bar stands in the original: the page, and the box as shares of its width and height */
+export interface Place {
+  page: number
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+/** Points of the page before it was made level, for a grid of points that covers the level one; x and y in turn, as shares of its size */
+export interface Origin {
+  cols: number
+  rows: number
+  at: Float32Array
+}
 export interface PageArt {
+  /** Which page of the file it is, from 0 */
+  page?: number
+  origin?: Origin
   width: number
   height: number
   /** Horizontal and vertical lines */
@@ -67,6 +84,24 @@ export interface PageArt {
   letters?: Uint8Array
   /** Where the letters are */
   marks?: { x0: number; y0: number; x1: number; y1: number }[]
+}
+/** The place of a box, in units of the page, on the original page */
+export function placeOf(art: PageArt, page: number, b: { x0: number; y0: number; x1: number; y1: number }): Place {
+  const share = (v: number) => Math.min(1, Math.max(0, v))
+  const back = (x: number, y: number): [number, number] => {
+    const o = art.origin
+    if (!o) return [x, y]
+    const [i, j] = [Math.min(o.cols - 2, Math.floor(x * (o.cols - 1))), Math.min(o.rows - 2, Math.floor(y * (o.rows - 1)))]
+    const [fx, fy] = [x * (o.cols - 1) - i, y * (o.rows - 1) - j]
+    const q = (k: number) => {
+      const v = (c: number, r: number) => o.at[2 * ((j + r) * o.cols + i + c) + k]
+      return (v(0, 0) * (1 - fx) + v(1, 0) * fx) * (1 - fy) + (v(0, 1) * (1 - fx) + v(1, 1) * fx) * fy
+    }
+    return [q(0), q(1)]
+  }
+  const at = [b.x0, b.x1].flatMap((x) => [b.y0, b.y1].map((y) => back(share(x / art.width), share(y / art.height))))
+  const [xs, ys] = [at.map((p) => share(p[0])), at.map((p) => share(p[1]))]
+  return { page, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }
 }
 /** Brings a scan to the size of a printed page, whose staff lines are five points apart. */
 export function printed(art: PageArt): PageArt {

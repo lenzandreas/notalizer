@@ -1,6 +1,7 @@
 /** Opening and exporting files. Heavy modules load on demand. */
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate'
 import type { Score } from '../model/types'
+import type { Place } from '../omr/page'
 import { engraveAsync, textToMei } from '../render/client'
 import { fromMei } from './foreign'
 import { fromMuseScore } from './musescore'
@@ -19,6 +20,8 @@ export interface Opened {
   score: Score
   /** Shown to the user, e.g. how reliable a recognised PDF is */
   note?: string
+  /** Where the bars stand in the file, by their ids, if it is a picture of the score */
+  places?: Record<string, Place>
 }
 export async function openFile(f: File, progress: (x: number, text: string) => void, signal: AbortSignal): Promise<Opened> {
   const ext = f.name.split('.').pop()?.toLowerCase() ?? ''

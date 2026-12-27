@@ -1,17 +1,15 @@
 /** Opens PDF scores: our own without loss, others by reading their drawing. */
-import * as pdfjs from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { attachment } from './attachment'
 import type { Opened } from '../io/files'
 import { fromMusicXml } from '../io/musicxml-read'
 import glyphs from './glyphs.json'
 import type { PageArt } from './page'
+import { pdfjs } from './pdfjs'
 import { analysePage, reconstruct, type Recognised } from './reconstruct'
 import { Scanner } from './scanner'
 import { Matcher } from './shape'
 import { isMusicPdf, readVector } from './vector'
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 const matcher = new Matcher(glyphs)
 type Progress = (x: number, text: string) => void
 
@@ -34,7 +32,7 @@ export async function readPdf(data: Uint8Array, progress: Progress, signal: Abor
       progress((i - 1) / doc.numPages, `Reading page ${i} of ${doc.numPages}`)
       const page = await doc.getPage(i)
       const art = await readVector(pdfjs, page)
-      if (isMusicPdf(art)) arts.push(art)
+      if (isMusicPdf(art)) arts.push({ ...art, page: i - 1 })
       else {
         const canvas = document.createElement('canvas')
         const scale = 2400 / page.getViewport({ scale: 1 }).width
@@ -45,7 +43,7 @@ export async function readPdf(data: Uint8Array, progress: Progress, signal: Abor
         const r = await scanner.read(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height), (x) => progress((i - 1 + x) / doc.numPages, `Reading page ${i} of ${doc.numPages}`))
         if (r) {
           r.words = art.words.map((w) => ({ ...w, x0: w.x0 * scale, x1: w.x1 * scale, y: w.y * scale, size: w.size * scale }))
-          arts.push(r)
+          arts.push({ ...r, page: i - 1 })
           scanned++
         }
       }
@@ -94,15 +92,16 @@ async function finish(arts: PageArt[], scanned: boolean, progress: Progress, sig
       noText = ' The text could not be read, so chord names and lyrics are missing.'
     }
   }
-  const { score, doubtful } = recognise(arts)
+  const { score, doubtful, places: list } = recognise(arts)
+  const places = Object.fromEntries(list.map((p, m) => [score.measures[m].id, p]))
   for (const m of doubtful) score.measures[m].check = 'rhythm'
   if (scanned && (coarse || (doubtful.length > score.measures.length * 0.4 && score.measures.length > 3)))
-    return { score, note: `${coarse ? 'This picture is too coarse to be read well.' : 'Most of this scan could not be read reliably.'} Scan it again with 300 dpi, straight and evenly lit, or use a PDF made by a notation program.` }
+    return { score, places, note: `${coarse ? 'This picture is too coarse to be read well.' : 'Most of this scan could not be read reliably.'} Scan it again with 300 dpi, straight and evenly lit, or use a PDF made by a notation program.` }
   const where = doubtful.length ? ` ${doubtful.length === 1 ? 'One bar is' : `${doubtful.length} bars are`} marked, where the note values do not add up.` : ''
-  return { score, note: (scanned ? 'Read from a scan. Expect mistakes and compare it with the original.' : 'Read from the PDF. Please compare it with the original.') + noText + where }
+  return { score, places, note: (scanned ? 'Read from a scan. Expect mistakes and compare it with the original.' : 'Read from the PDF. Please compare it with the original.') + noText + where }
 }
 export function recognise(arts: PageArt[]): Recognised {
-  const pages = arts.map((a, i) => analysePage(a, matcher, i)).filter((p) => !!p)
+  const pages = arts.map((a, i) => analysePage(a, matcher, a.page ?? i)).filter((p) => !!p)
   if (!pages.length) throw new Error('No staves were found in this file.')
   return reconstruct(pages)
 }
