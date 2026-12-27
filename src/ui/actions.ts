@@ -28,7 +28,7 @@ export async function attach(f: File) {
     S.setCompare(true)
   })
 }
-async function reading(f: File, use: (r: Opened) => Promise<void>) {
+async function reading(f: File, done: (r: Opened) => Promise<void>) {
   const { dialog } = S.get()
   const stop = new AbortController()
   const { signal } = stop
@@ -36,7 +36,7 @@ async function reading(f: File, use: (r: Opened) => Promise<void>) {
   S.set({ dialog: null })
   show(0, `Opening ${f.name}`)
   try {
-    await use(await unlessCancelled(signal, () => openFile(f, show, signal)))
+    await done(await unlessCancelled(signal, () => openFile(f, show, signal)))
   } catch (e) {
     // back to where the file was chosen; the open score has not been touched
     if (signal.aborted) return S.set({ dialog })

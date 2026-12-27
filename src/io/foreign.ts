@@ -143,8 +143,8 @@ export function fromMei(src: string): Score {
       if (c.localName === 'scoreDef' && c !== def) {
         const k = keyFifths(c) ?? keyFifths(all(c, 'staffDef')[0])
         const t = meterOf(c) ?? meterOf(all(c, 'staffDef')[0])
-        if (k !== undefined) (key = k), (pendingKey = true)
-        if (t) (meter = t), (pendingMeter = true)
+        if (k !== undefined) [key, pendingKey] = [k, true]
+        if (t) [meter, pendingMeter] = [t, true]
       } else if (c.localName === 'measure') measure(c)
       else walk(c)
     }
