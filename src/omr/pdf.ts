@@ -16,7 +16,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 const matcher = new Matcher(glyphs)
 type Progress = (x: number, text: string) => void
 
-export async function readPdf(data: Uint8Array, progress: Progress): Promise<Opened> {
+export async function readPdf(data: Uint8Array, progress: Progress, signal: AbortSignal): Promise<Opened> {
   const task = pdfjs.getDocument({ data, fontExtraProperties: true, disableFontFace: true, verbosity: 0 })
   let doc: pdfjs.PDFDocumentProxy
   try {
@@ -24,13 +24,14 @@ export async function readPdf(data: Uint8Array, progress: Progress): Promise<Ope
   } catch (e) {
     throw new Error(e instanceof Error && e.name === 'PasswordException' ? 'This PDF is protected with a password.' : 'This PDF is damaged and cannot be read.')
   }
-  const scanner = new Scanner()
+  const scanner = new Scanner(signal)
   try {
     const own = await attachment(doc)
     if (own) return { score: fromMusicXml(own) }
     const arts: PageArt[] = []
     let scanned = 0
     for (let i = 1; i <= doc.numPages; i++) {
+      signal.throwIfAborted()
       progress((i - 1) / doc.numPages, `Reading page ${i} of ${doc.numPages}`)
       const page = await doc.getPage(i)
       const art = await readVector(pdfjs, page)
@@ -51,13 +52,13 @@ export async function readPdf(data: Uint8Array, progress: Progress): Promise<Ope
       }
       page.cleanup()
     }
-    return await finish(arts, scanned > 0, progress)
+    return await finish(arts, scanned > 0, progress, signal)
   } finally {
     scanner.close()
     void task.destroy()
   }
 }
-export async function readImage(f: File, progress: Progress): Promise<Opened> {
+export async function readImage(f: File, progress: Progress, signal: AbortSignal): Promise<Opened> {
   progress(0.1, 'Reading the picture')
   let img: ImageBitmap
   try {
@@ -74,21 +75,22 @@ export async function readImage(f: File, progress: Progress): Promise<Opened> {
   g.fillRect(0, 0, c.width, c.height)
   g.imageSmoothingQuality = 'high'
   g.drawImage(img, 0, 0, c.width, c.height)
-  const scanner = new Scanner()
+  const scanner = new Scanner(signal)
   const r = await scanner.read(g.getImageData(0, 0, c.width, c.height), (x) => progress(x / 2, 'Reading the picture')).finally(() => scanner.close())
   // six pixels from line to line are needed to tell the symbols apart
   const coarse = !!r && r.space! / k < 6
-  return finish(r ? [r] : [], true, progress, coarse)
+  return finish(r ? [r] : [], true, progress, signal, coarse)
 }
-async function finish(arts: PageArt[], scanned: boolean, progress: Progress, coarse = false): Promise<Opened> {
+async function finish(arts: PageArt[], scanned: boolean, progress: Progress, signal: AbortSignal, coarse = false): Promise<Opened> {
   const silent = arts.filter((a) => a.letters && !a.words.length)
   let noText = ''
   if (silent.length) {
     progress(0.5, 'Reading the text')
     try {
       const { readText } = await import('./ocr')
-      await readText(silent, (x) => progress(0.5 + x / 2, 'Reading the text'))
+      await readText(silent, (x) => progress(0.5 + x / 2, 'Reading the text'), signal)
     } catch (e) {
+      signal.throwIfAborted()
       console.warn('Reading the text of the scan failed', e)
       noText = ' The text could not be read, so chord names and lyrics are missing.'
     }

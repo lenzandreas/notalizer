@@ -277,6 +277,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .beats i.now { background: var(--warm); }
 .beats meter { width: 200px; }
 .busy { inset: auto 0 90px; margin: 0 auto; width: 300px; border: 1px solid var(--line); background: var(--raised); color: var(--ink); border-radius: 12px; box-shadow: var(--shadow); padding: 14px 18px; display: grid; gap: 8px; }
+.busy .btn { justify-self: end; border-color: var(--line); padding: 0 14px; }
 .toasts { position: fixed; left: 50%; translate: -50%; bottom: 68px; display: grid; gap: 6px; justify-items: center; z-index: 40; pointer-events: none; width: max-content; max-width: 92vw; }
 .toasts p { background: #1b2528; color: #fff; padding: 8px 14px; border-radius: 9px; box-shadow: var(--shadow); text-wrap: pretty; }
 .toasts p.bad { background: #a62a17; }

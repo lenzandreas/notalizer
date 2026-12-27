@@ -1,4 +1,5 @@
 /** Text in scans: titles, chord names and lyrics. */
+import { unlessCancelled } from '../io/cancel'
 import type { PageArt, Word } from './page'
 
 interface Box {
@@ -149,7 +150,7 @@ function space(art: PageArt): number {
 }
 
 /** Runs the text recognition in the browser. The program and its data are only loaded here. */
-export async function readText(arts: PageArt[], progress: (x: number) => void) {
+export async function readText(arts: PageArt[], progress: (x: number) => void, signal: AbortSignal) {
   const [{ createWorker, OEM }, worker, core] = await Promise.all([
     import('tesseract.js'),
     import('tesseract.js/dist/worker.min.js?url'),
@@ -161,10 +162,12 @@ export async function readText(arts: PageArt[], progress: (x: number) => void) {
   try {
     for (const [i, a] of arts.entries()) {
       progress(i / arts.length)
-      a.words = await ocrPage(a, async (image, mode) => {
-        await w.setParameters({ tessedit_pageseg_mode: mode as never })
-        return (await w.recognize(new Blob([image]), {}, { text: false, blocks: true })).data as never as OcrPage
-      })
+      a.words = await ocrPage(a, (image, mode) =>
+        unlessCancelled(signal, async () => {
+          await w.setParameters({ tessedit_pageseg_mode: mode as never })
+          return (await w.recognize(new Blob([image]), {}, { text: false, blocks: true })).data as never as OcrPage
+        }),
+      )
       a.letters = undefined
     }
   } finally {

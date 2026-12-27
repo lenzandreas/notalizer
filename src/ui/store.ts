@@ -55,7 +55,7 @@ export interface State {
   canRedo: boolean
   viewPart: number | null
   /** Long-running file work, shown over the score */
-  busy?: { text: string; x: number }
+  busy?: { text: string; x: number; cancel?: () => void }
   /** Audio file handed to the song dialog */
   songFile?: File
   /** YouTube link handed to the song dialog */

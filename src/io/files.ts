@@ -20,7 +20,7 @@ export interface Opened {
   /** Shown to the user, e.g. how reliable a recognised PDF is */
   note?: string
 }
-export async function openFile(f: File, progress: (x: number, text: string) => void = () => {}): Promise<Opened> {
+export async function openFile(f: File, progress: (x: number, text: string) => void, signal: AbortSignal): Promise<Opened> {
   const ext = f.name.split('.').pop()?.toLowerCase() ?? ''
   const data = new Uint8Array(await f.arrayBuffer())
   const text = () => {
@@ -50,11 +50,11 @@ export async function openFile(f: File, progress: (x: number, text: string) => v
   if (strFromU8(data.subarray(0, 4)) === 'MThd' || ext === 'mid' || ext === 'midi') return titled({ score: fromMidi(data), note: 'Imported from MIDI. Note values were rounded to a readable grid.' })
   if (strFromU8(data.subarray(0, 1024)).includes('%PDF')) {
     const { readPdf } = await import('../omr/pdf')
-    return titled(await readPdf(data, progress))
+    return titled(await readPdf(data, progress, signal))
   }
   if (/^(png|jpe?g|webp)$/.test(ext) || f.type.startsWith('image/')) {
     const { readImage } = await import('../omr/pdf')
-    return titled(await readImage(f, progress))
+    return titled(await readImage(f, progress, signal))
   }
   const t = text()
   if (t.includes('<museScore')) return titled({ score: fromMuseScore(t) })

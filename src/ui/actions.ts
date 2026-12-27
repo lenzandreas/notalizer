@@ -1,16 +1,24 @@
 import { exportScore, isAudio, openFile, type Format } from '../io/files'
+import { unlessCancelled } from '../io/cancel'
 import * as S from './store'
 
 const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
 
 export async function openAny(f: File) {
   if (isAudio(f)) return S.set({ dialog: 'song', songFile: f })
-  S.set({ dialog: null, busy: { text: `Opening ${f.name}`, x: 0 } })
+  const { dialog } = S.get()
+  const stop = new AbortController()
+  const { signal } = stop
+  const show = (x: number, text: string) => signal.aborted || S.set({ busy: { text, x, cancel: () => stop.abort() } })
+  S.set({ dialog: null })
+  show(0, `Opening ${f.name}`)
   try {
-    const r = await openFile(f, (x, text) => S.set({ busy: { text, x } }))
+    const r = await unlessCancelled(signal, () => openFile(f, show, signal))
     await S.openScore(r.score)
     if (r.note) S.toast(r.note)
   } catch (e) {
+    // back to where the file was chosen; the open score has not been touched
+    if (signal.aborted) return S.set({ dialog })
     console.error(e)
     S.toast(message(e, 'This file could not be read.'), true)
   } finally {

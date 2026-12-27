@@ -84,6 +84,11 @@ function Busy() {
     <div className="busy" role="status" popover="manual" ref={(e) => void (e?.isConnected && !e.matches(':popover-open') && e.showPopover())}>
       <p>{busy.text}…</p>
       <progress value={busy.x || undefined} max={1} />
+      {busy.cancel && (
+        <button type="button" className="btn" onClick={busy.cancel}>
+          Cancel
+        </button>
+      )}
     </div>
   )
 }
