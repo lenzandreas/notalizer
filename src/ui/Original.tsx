@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { player } from '../audio/player'
 import type { Pictures } from '../omr/pdfjs'
 import type { Place } from '../omr/page'
-import { Btn, Menu, size } from './bits'
+import { Btn, Menu, size, useZoomWheel } from './bits'
 import type { Original as Stored } from './library'
 import { barAt, runs } from './places'
 import * as S from './store'
@@ -121,6 +121,7 @@ export function Original() {
     setShare(to)
     S.keep('share', to.toFixed(3))
   }
+  useZoomWheel(scroller, (by) => scale(zoom * by))
   const count = ready ? leaves.sizes.length : 0
   return (
     <>
@@ -161,7 +162,6 @@ export function Original() {
             const list = [...el.querySelectorAll<HTMLElement>('.leaf')]
             setLeaf(Math.max(0, list.findLastIndex((q) => q.offsetTop < el.scrollTop + el.clientHeight / 2)))
           }}
-          onWheel={(e) => (e.ctrlKey || e.metaKey) && scale(zoom * Math.exp(-e.deltaY * 0.002))}
         >
           {ready &&
             !!width &&

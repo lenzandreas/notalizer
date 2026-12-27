@@ -8,7 +8,7 @@ import { shiftWords, versesOf } from '../model/lyrics'
 import { DRUMS, keyName, midiOf, pitchLabel, spellMidi, transposition } from '../model/pitch'
 import { barName, barNumber, clefAt, findChord, INSTRUMENTS, keyAt, meterAt, tempoAt } from '../model/score'
 import { diagramStrings, FRETTED, landings, openOf, placesOf, stringNames, tabOf, TUNED, tuningName } from '../model/tab'
-import type { ChordSym, ClefName, Ev, Fretted, Jump, Loc, MeasureInfo, Note, Play, Score, ScoreSettings, Step } from '../model/types'
+import { PPQ, type ChordSym, type ClefName, type Ev, type Fretted, type Jump, type Loc, type MeasureInfo, type Note, type Play, type Score, type ScoreSettings, type Step } from '../model/types'
 import { fretDiagram } from '../render/fretdiagram'
 import { attach } from './actions'
 import { Btn, Field, Num, pickFile, Seg, size, Switch } from './bits'
@@ -468,7 +468,7 @@ function EditPanel() {
         </Field>
       </section>
       <section>
-        <h3>From bar {a + 1} on</h3>
+        <h3>From {barNumber(score, a) ? `bar ${barNumber(score, a)}` : 'the upbeat'} on</h3>
         <Field label="Time" row>
           <MeterSelect value={meter} none={a ? `${nowMeter.beats}/${nowMeter.unit}, as before` : undefined} set={(m) => S.edit((d) => (m ? E.setMeter(d, a, m) : a && d.measures[a].meter ? (E.setMeter(d, a, meterAt(d, a - 1)), void delete d.measures[a].meter) : undefined))} />
         </Field>
@@ -594,7 +594,7 @@ function ScorePanel() {
             <option value="">None</option>
             {Array.from({ length: Math.ceil(meterTicks(m0) / beat) - 1 }, (_, i) => (i + 1) * beat).map((t) => (
               <option key={t} value={t}>
-                {t / (40320 / m0.unit)} × 1/{m0.unit}
+                {(t * m0.unit) / (4 * PPQ)} × 1/{m0.unit}
               </option>
             ))}
           </select>
@@ -711,7 +711,7 @@ function ChordEditor({ id }: { id: string }) {
     <>
       <section>
         <h3>
-          {chordLabel(c)} <small>bar {f.m + 1}</small>
+          {chordLabel(c)} <small>{barName(score, f.m).toLowerCase()}</small>
         </h3>
         <div className="line">
           <Btn className="labelled" onClick={S.startChord}>
@@ -928,6 +928,7 @@ function Heard() {
 function PracticePanel() {
   const s = useStore((x) => x)
   const n = s.score.measures.length
+  const first = barNumber(s.score, 0)
   const setLoop = (a: number, b: number) => S.practice({ loop: [Math.max(0, Math.min(a, b, n - 1)), Math.min(n - 1, Math.max(a, b))] })
   const sections = s.score.measures.flatMap((m, i) => (m.section ? [{ name: m.section, from: i }] : []))
   return (
@@ -954,9 +955,9 @@ function PracticePanel() {
         {s.loop && (
           <Field label="Bars" row>
             <span className="line">
-              <Num label="From bar" min={1} max={n} value={s.loop[0] + 1} set={(v) => setLoop(v - 1, Math.max(v - 1, s.loop![1]))} />
+              <Num label="From bar" min={first} max={n - 1 + first} value={s.loop[0] + first} set={(v) => setLoop(v - first, Math.max(v - first, s.loop![1]))} />
               to
-              <Num label="To bar" min={1} max={n} value={s.loop[1] + 1} set={(v) => setLoop(Math.min(v - 1, s.loop![0]), v - 1)} />
+              <Num label="To bar" min={first} max={n - 1 + first} value={s.loop[1] + first} set={(v) => setLoop(Math.min(v - first, s.loop![0]), v - first)} />
             </span>
           </Field>
         )}

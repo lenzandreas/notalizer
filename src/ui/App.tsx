@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { openAny } from './actions'
+import { Guard } from './bits'
 import { ExportDialog, HelpDialog, NewDialog, StartDialog, TransposeDialog } from './dialogs/Basics'
 import { HumDialog } from './dialogs/Hum'
 import { LyricsDialog } from './dialogs/Lyrics'
@@ -65,10 +66,18 @@ export function App() {
       <NoteBar />
       <main>
         <div className={beside ? 'compare beside' : 'compare'}>
-          {compare && <Original />}
-          <ScoreView />
+          {compare && (
+            <Guard>
+              <Original />
+            </Guard>
+          )}
+          <Guard>
+            <ScoreView />
+          </Guard>
         </div>
-        <Panel />
+        <Guard>
+          <Panel />
+        </Guard>
       </main>
       {piano && (
         <Suspense>
@@ -76,7 +85,11 @@ export function App() {
         </Suspense>
       )}
       <Transport />
-      {D && <D key={dialog} />}
+      {D && (
+        <Guard key={dialog}>
+          <D />
+        </Guard>
+      )}
       <Busy />
       <Toasts />
       {over && !dialog && <div className="dropzone">Drop a score or a song to open it</div>}

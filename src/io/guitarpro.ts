@@ -1,7 +1,9 @@
 /** Guitar Pro files (gp3 to gp8), read with the loader of alphaTab. */
 import * as alphaTab from '@coderline/alphatab/core'
 import { parseChord } from '../model/chords'
+import { tempoUnit } from '../model/duration'
 import { DRUMS, spellMidi } from '../model/pitch'
+import { meterAt } from '../model/score'
 import { neckOf, setTab, setTuning } from '../model/tab'
 import { PPQ, type Jump, type Play, type Score } from '../model/types'
 import { emit, harmonyXml, type XEvent, type XPart } from './foreign'
@@ -46,10 +48,13 @@ export function fromGuitarPro(data: Uint8Array): Score {
   if (gp.subTitle) s.subtitle = gp.subTitle
   // facts about bars are clearer to set directly than to write as MusicXML
   let bpm = 0
+  let quarters = gp.tempo
   gp.masterBars.forEach((b, m) => {
     const info = s.measures[m]
     if (!info) return
-    const tempo = Math.round(b.tempoAutomations[0]?.value ?? (m ? bpm : gp.tempo))
+    // counted in quarters here
+    quarters = b.tempoAutomations[0]?.value ?? quarters
+    const tempo = Math.round(quarters / tempoUnit(meterAt(s, m)))
     if (tempo && tempo !== bpm) info.tempo = bpm = tempo
     if (b.isRepeatStart) info.repeatStart = true
     if (b.repeatCount > 0) info.repeatEnd = Math.max(2, b.repeatCount)

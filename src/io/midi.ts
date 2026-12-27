@@ -1,3 +1,4 @@
+import { tempoUnit } from '../model/duration'
 import { buildScore, type RawNote } from '../model/quantize'
 import { meterAt } from '../model/score'
 import { buildTimeline, WHEEL, wheelValue } from '../model/timeline'
@@ -156,12 +157,11 @@ export function fromMidi(data: Uint8Array): Score {
   if (names.has(0) && ![...groups.values()].some((g) => g.tr === 0)) title = names.get(0)!
   const list = [...groups.values()]
   if (!list.length) throw new Error('The MIDI file contains no notes.')
-  const quarter = meter && meter.unit >= 8 && meter.beats % 3 === 0 && meter.beats > 3 ? 1.5 : 1
   const s = buildScore({
     title: title === 'Score' ? '' : title,
     meter,
     key,
-    tempo: (tempo ?? 120) / quarter,
+    tempo: (tempo ?? 120) / (meter ? tempoUnit(meter) : 1),
     tracks: list.map((g) => ({ name: names.get(g.tr) || '', program: g.program, percussion: g.ch === 9, notes: g.notes })),
     quant: { legato: PPQ / 8 },
   })

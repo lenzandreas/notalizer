@@ -13,7 +13,7 @@ import { measureGeometry, onTab, slashesOf, staffAt, xOfTick, type Geometry, typ
 import * as S from './store'
 import { useStore } from './store'
 import { EntryField } from './EntryField'
-import { Btn } from './bits'
+import { Btn, useZoomWheel } from './bits'
 
 const PX = 96 / 25.4 // CSS pixels per mm at zoom 1
 
@@ -263,6 +263,8 @@ export function ScoreView() {
     if (t.closest('g.pgHead')) S.set({ panel: 'score' })
   }
 
+  useZoomWheel(scroller, (by) => S.setZoom(zoom * by))
+
   const caretBox = useMemo(() => {
     if (!caret || !write) return
     const sb = geo.staves.find((q) => q.m === caret.m && q.part === caret.part && q.staff === caret.staff)
@@ -284,10 +286,7 @@ export function ScoreView() {
   return (
     <div className="score">
     <Review />
-    <div className="scroller" ref={scroller} onWheel={(e) => {
-      if (!e.ctrlKey && !e.metaKey) return
-      S.setZoom(zoom * Math.exp(-e.deltaY * 0.002))
-    }}>
+    <div className="scroller" ref={scroller}>
       <div className={`desk${write ? ' writing' : ''}${flow ? ' flow' : ''}`} onPointerDown={down} onPointerMove={moveP} onPointerUp={() => ((drag.current = undefined), (sweep.current = ''))} onPointerCancel={() => ((drag.current = undefined), (sweep.current = ''))} onPointerLeave={() => setGhost(undefined)} onDoubleClick={dbl}>
         <div className="stage">
         <div ref={pages} className="pages" />

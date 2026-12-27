@@ -4,7 +4,9 @@ import { toChordPro } from '../src/io/text'
 import { amazingGrace } from '../src/model/demos'
 import { setPickup } from '../src/model/edit'
 import { buildScore, estimateKey } from '../src/model/quantize'
-import { validate, voiceOf } from '../src/model/score'
+import { toMusicXml } from '../src/io/musicxml-write'
+import { fromMusicXml } from '../src/io/musicxml-read'
+import { newScore, validate, voiceOf } from '../src/model/score'
 import { PPQ } from '../src/model/types'
 import { dump, richScore } from './helpers'
 
@@ -43,4 +45,15 @@ it('writes ChordPro', () => {
   const t = toChordPro(amazingGrace())
   expect(t).toContain('{key: G}')
   expect(t).toContain('A[G]mazing [G7]grace! How [C]sweet the [G]sound,')
+})
+
+it('names every key in ChordPro', () => {
+  for (const [fifths, minor, name] of [[5, true, 'G#m'], [7, true, 'A#m'], [-7, true, 'Abm'], [0, true, 'Am'], [-7, false, 'Cb'], [7, false, 'C#']] as const)
+    expect(toChordPro(newScore({ fifths, minor }))).toContain(`{key: ${name}}`)
+})
+it('reads tempo in quarters, whatever the beat of the meter is', () => {
+  const xml = toMusicXml(newScore({ measures: 1, meter: { beats: 6, unit: 8 }, tempo: 80 }))
+  const bare = xml.replace(/<direction [^>]*><direction-type><metronome>.*?<\/direction>/s, '<sound tempo="120"/>')
+  expect(bare).not.toContain('metronome')
+  expect(fromMusicXml(bare).measures[0].tempo).toBe(80)
 })

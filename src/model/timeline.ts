@@ -1,6 +1,6 @@
 /** Unrolls repeats and turns the score into timed events for playback, MIDI and audio export. */
 import { chordMidi, transposeChord } from './chords'
-import { beatTicks, evTicks, isCompound } from './duration'
+import { beatTicks, evTicks, isCompound, tempoUnit } from './duration'
 import { heardAt, isHeard } from './heard'
 import { drumOf, midiOf } from './pitch'
 import { measureLen, measureOffset, meterAt } from './score'
@@ -172,8 +172,7 @@ export function buildTimeline(s: Score, live = false): Timeline {
   for (const m of order) {
     const meter = meterAt(s, m)
     const len = measureLen(s, m)
-    // tempo marks count the beat unit: dotted quarters in compound time
-    const spt = 60 / tempoOf[m] / (isCompound(meter) ? PPQ * 1.5 : PPQ)
+    const spt = 60 / tempoOf[m] / (PPQ * tempoUnit(meter))
     const info = s.measures[m]
     const heard = live && isHeard(info) ? info.heard : undefined
     const sl: Slot = { m, t, dur: heard ? heard[heard.length - 1] - heard[0] : len * spt, tick, len, ...(heard && { heard }) }

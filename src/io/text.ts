@@ -2,6 +2,7 @@
 import { capoChord, chordLabel } from '../model/chords'
 import { evTicks } from '../model/duration'
 import { keyAt, measureLen, tempoAt, meterAt } from '../model/score'
+import { MAJOR_KEYS, MINOR_KEYS } from '../model/pitch'
 import type { Score } from '../model/types'
 
 const ascii = (x: string) => x.replaceAll('♭', 'b').replaceAll('♯', '#')
@@ -11,12 +12,11 @@ export function toChordPro(s: Score): string {
   if (!p) return ''
   const mt = meterAt(s, 0)
   const key = keyAt(s, 0)
-  const names = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#']
   const out = [`{title: ${s.title || 'Untitled'}}`]
   if (s.subtitle) out.push(`{subtitle: ${s.subtitle}}`)
   if (s.composer) out.push(`{composer: ${s.composer}}`)
   if (s.lyricist) out.push(`{lyricist: ${s.lyricist}}`)
-  out.push(`{key: ${key.minor ? names[key.fifths + 10] + 'm' : names[key.fifths + 7]}}`, `{time: ${mt.beats}/${mt.unit}}`, `{tempo: ${tempoAt(s, 0)}}`)
+  out.push(`{key: ${ascii(key.minor ? MINOR_KEYS[key.fifths + 7] + 'm' : MAJOR_KEYS[key.fifths + 7])}}`, `{time: ${mt.beats}/${mt.unit}}`, `{tempo: ${tempoAt(s, 0)}}`)
   if (s.settings.capo) out.push(`{capo: ${s.settings.capo}}`)
   const verses = Math.max(1, ...p.measures.flatMap((m) => m.staves[0][0].map((e) => e.lyrics?.length ?? 0)))
   const hasLyrics = p.measures.some((m) => m.staves[0][0].some((e) => e.lyrics?.length))
