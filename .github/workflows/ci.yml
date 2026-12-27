@@ -1,7 +1,14 @@
 name: CI
 on:
   push:
+    # there the Pages workflow runs these tests
+    branches-ignore: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      publish:
+        description: Keep the built app for GitHub Pages
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -17,3 +24,6 @@ jobs:
       # some tests compare with what MuseScore reads
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musescore3
       - run: npm test
+      - if: inputs.publish
+        uses: actions/upload-pages-artifact@v3
+        with: { path: dist }
