@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { expect, it } from 'vitest'
-import { fft, realFft, realIfft } from '../src/transcribe/dsp'
+import { fft, realFft, realIfft, resample } from '../src/transcribe/dsp'
 import { findPulse, pitchCurve, separate } from '../src/transcribe/nets'
 import type { Runtime } from '../src/nets/runtime'
 import { pulseBars, pulseBeats } from '../src/transcribe/rhythm'
@@ -74,4 +74,15 @@ it('hears the beat of a click track in three', async () => {
   const near = beats.times.filter((t) => t > 0.4 && t < 29).map((t) => (t - 0.5) / 0.6)
   expect(near.filter((v) => Math.abs(v - Math.round(v)) < 0.12).length / near.length).toBeGreaterThan(0.9)
   expect(pulseBars(pulse, beats.times, [4, 3]).beats).toBe(3)
+})
+it('resamples without changing what is heard', () => {
+  const tone = (rate: number, hz: number) => Float32Array.from({ length: rate / 5 }, (_, i) => Math.sin((2 * Math.PI * hz * i) / rate))
+  for (const [from, to] of [[44100, 22050], [48000, 22050], [48000, 44100], [16000, 44100]]) {
+    const [got, want] = [resample(tone(from, 1000), from, to), tone(to, 1000)]
+    expect(got.length).toBe(want.length)
+    // the ends lack neighbours
+    expect(Math.max(...got.slice(100, -100).map((x, i) => Math.abs(x - want[i + 100])))).toBeLessThan(0.01)
+  }
+  // too high for the new rate
+  expect(Math.max(...resample(tone(48000, 15000), 48000, 22050).slice(100, -100).map(Math.abs))).toBeLessThan(0.01)
 })
