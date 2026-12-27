@@ -32,9 +32,10 @@ export function toMidi(s: Score): Uint8Array {
     if (key) conductor.push({ t, o: 1, d: meta(0x59, [key.fifths & 255, key.minor ? 1 : 0]) })
   }
   const tracks: E[][] = [conductor]
-  const add = (name: string, ch: number, program: number, vol: number, pan: number, notes: typeof tl.notes, wheel: typeof tl.wheel = []) => {
+  const add = (name: string, [ch, port]: [number, number], program: number, vol: number, pan: number, notes: typeof tl.notes, wheel: typeof tl.wheel = []) => {
     const ev: E[] = [
       { t: 0, o: 0, d: meta(3, str(name)) },
+      ...(port ? [{ t: 0, o: 0, d: meta(0x21, [port]) }] : []),
       { t: 0, o: 0, d: [0xc0 | ch, program] },
       { t: 0, o: 0, d: [0xb0 | ch, 7, Math.round(vol * 127)] },
       { t: 0, o: 0, d: [0xb0 | ch, 10, Math.round(64 + pan * 63)] },
@@ -47,14 +48,17 @@ export function toMidi(s: Score): Uint8Array {
     for (const w of wheel) ev.push({ t: secToTick(w.t), o: 2.5, d: [0xe0 | ch, wheelValue(w.by) & 127, wheelValue(w.by) >> 7] })
     tracks.push(ev)
   }
+  // 15 channels besides the drums, then the same again on another port
   let next = 0
+  const place = (): [number, number] => {
+    const k = next % 15
+    return [k < 9 ? k : k + 1, Math.floor(next++ / 15)]
+  }
   s.parts.forEach((p, i) => {
-    if (next === 9) next++
-    const ch = p.percussion ? 9 : next++ % 16
-    add(p.name, ch, p.program, p.volume, p.pan, tl.notes.filter((n) => n.part === i), tl.wheel.filter((w) => w.part === i))
+    add(p.name, p.percussion ? [9, 0] : place(), p.program, p.volume, p.pan, tl.notes.filter((n) => n.part === i), tl.wheel.filter((w) => w.part === i))
   })
   const ch = tl.notes.filter((n) => n.part === -1)
-  if (ch.length) add('Chords', next === 9 ? 10 : next % 16, s.settings.chordProgram, 0.6, 0, ch)
+  if (ch.length) add('Chords', place(), s.settings.chordProgram, 0.6, 0, ch)
 
   const bytes: number[] = [...str('MThd'), 0, 0, 0, 6, 0, 1, 0, tracks.length, DIV >> 8, DIV & 255]
   for (const tr of tracks) {

@@ -22,7 +22,7 @@ export function PartsPanel() {
               <Btn tip="Show only this part" on={s.viewPart === i} disabled={parts.length < 2} onClick={() => S.set({ viewPart: s.viewPart === i ? null : i })}>
                 <Eye />
               </Btn>
-              <Btn tip="Remove this part" disabled={parts.length < 2} onClick={() => S.edit((d) => void d.parts.splice(i, 1), { sel: { kind: 'none' } })}>
+              <Btn tip="Remove this part" disabled={parts.length < 2} onClick={() => S.edit((d) => E.removePart(d, i), { sel: { kind: 'none' } })}>
                 <Trash2 />
               </Btn>
             </div>

@@ -320,8 +320,11 @@ export function buildTimeline(s: Score, live = false): Timeline {
   const cp = s.parts.findIndex((p) => p.measures.some((m) => m.chords.length))
   if (cp >= 0 && s.settings.chordPlayback !== 'off') {
     const tr = s.parts[cp].transpose
-    const list: { t: number; notes: number[]; m: number }[] = []
-    for (const sl of out.slots) for (const c of s.parts[cp].measures[sl.m].chords) list.push({ t: within(sl, c.tick), notes: chordMidi(transposeChord(c, tr.dia, tr.chrom)), m: sl.m })
+    const list: { t: number; notes: number[] }[] = []
+    for (const sl of out.slots) {
+      const off = measureOffset(s, sl.m)
+      for (const c of s.parts[cp].measures[sl.m].chords) list.push({ t: within(sl, swung(c.tick + off, swing(sl.m)) - off), notes: chordMidi(transposeChord(c, tr.dia, tr.chrom)) })
+    }
     const strum = (t: number, until: number, vel: number, notes: number[], id?: string) =>
       notes.forEach((midi, k) => t + k * 0.012 < until && out.notes.push({ t: t + k * 0.012, dur: until - t - k * 0.012, midi, vel, part: -1, ...(id && { id }) }))
     const written = writtenRhythm(s, out.slots, cp)

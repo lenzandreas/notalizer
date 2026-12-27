@@ -1,6 +1,7 @@
 /** Arranges the notes of one bar in voices that add up. */
 import { durTicks, exactDur, splitTicks } from '../model/duration'
 import { PPQ, type Base, type Dynamic, type Grace, type Meter, type Tuplet } from '../model/types'
+import { uid } from '../model/score'
 import type { Segment } from './page'
 
 export interface Written {
@@ -190,7 +191,7 @@ function fitTuplets(list: Written[], len: number) {
     if (sum(list) <= len + 1) break
     if (own.length % 3 || own.some((q) => q.tup || q.dots || q.base !== own[0].base)) continue
     for (let i = 0; i < own.length; i += 3) {
-      const tup: Tuplet = { id: `t${Math.random().toString(36).slice(2, 9)}`, num: 3, den: 2 }
+      const tup: Tuplet = { id: uid('t'), num: 3, den: 2 }
       for (const q of own.slice(i, i + 3)) q.tup = tup
     }
     made.push(...own)

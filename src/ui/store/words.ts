@@ -2,8 +2,10 @@
 import { player } from '../../audio/player'
 import { parseChord } from '../../model/chords'
 import * as E from '../../model/edit'
-import { findChord, findEvent, measureLen, neighbour } from '../../model/score'
+import { beatTicks, isCompound } from '../../model/duration'
+import { findChord, findEvent, measureLen, measureOffset, meterAt, neighbour } from '../../model/score'
 import { hiddenIds } from '../../model/slash'
+import { PPQ } from '../../model/types'
 import { edit } from './history'
 import { selEvent } from './selection'
 import { set, state, toast } from './state'
@@ -71,22 +73,27 @@ export function chordStep(dir: 1 | -1, unit: 'beat' | 'measure') {
   const e = state.entry
   if (e?.kind !== 'chord') return
   const s = state.score
-  const len = measureLen(s, e.m)
-  const beat = 10080
   if (unit === 'measure') {
     const m = e.m + dir
     if (m < 0 || m >= s.measures.length) return set({ entry: undefined })
     return set({ entry: { ...e, m, tick: 0 } })
   }
-  let tick = dir > 0 ? (Math.floor(e.tick / beat) + 1) * beat : Math.ceil(e.tick / beat - 1) * beat
-  let m = e.m
-  if (tick >= len) {
+  // beats are counted from the bar line, also in an upbeat
+  const next = (m: number, tick: number) => {
+    const meter = meterAt(s, m)
+    const beat = isCompound(meter) ? beatTicks(meter) : Math.min(PPQ, beatTicks(meter))
+    const off = measureOffset(s, m)
+    return (dir > 0 ? Math.floor((tick + off) / beat) + 1 : Math.ceil((tick + off) / beat) - 1) * beat - off
+  }
+  let { m } = e
+  let tick = next(m, e.tick)
+  if (tick >= measureLen(s, m)) {
     m++
     tick = 0
-  } else if (tick < 0) {
-    m--
-    if (m >= 0) tick = Math.max(0, Math.ceil(measureLen(s, m) / beat - 1) * beat)
+  } else if (dir < 0 && e.tick <= 0) {
+    if (--m >= 0) tick = next(m, measureLen(s, m))
   }
   if (m < 0 || m >= s.measures.length) return set({ entry: undefined })
+  tick = Math.max(0, tick)
   set({ entry: { ...e, m, tick } })
 }

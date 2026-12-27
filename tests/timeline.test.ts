@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { writeAt, toggleSpan, toggleTie, makeTuplet } from '../src/model/edit'
+import { putChord, writeAt, toggleSpan, toggleTie, makeTuplet } from '../src/model/edit'
 import { instrument, newScore, note } from '../src/model/score'
 import { buildTimeline, playOrder } from '../src/model/timeline'
 import type { MeasureInfo, Score } from '../src/model/types'
@@ -75,4 +75,16 @@ describe('dynamics', () => {
     expect(loud(s).slice(5, 8)).toEqual([92, 70, 47])
     expect(loud(s).slice(13)).toEqual([92, 87, 82])
   })
+})
+it('swings chords between the beats with the melody', () => {
+  const s = newScore({ measures: 1, tempo: 60 })
+  const c = { root: { step: 'C', alter: 0 }, kind: '' } as const
+  putChord(s, 0, 0, 0, c)
+  putChord(s, 0, 0, 1.5 * PPQ, c)
+  writeAt(s, { part: 0, staff: 0, voice: 0 }, 0, 1.5 * PPQ, { base: 8, dots: 0 }, { notes: [note({ step: 'C', alter: 0, octave: 4 })] })
+  Object.assign(s.settings, { swing: 2 / 3, chordPlayback: 'sustain' })
+  const { notes } = buildTimeline(s)
+  const starts = (part: number) => [...new Set(notes.filter((n) => (n.part < 0) === part < 0).map((n) => n.t))]
+  expect(starts(0)[0]).toBeCloseTo(1 + 2 / 3)
+  expect(starts(-1).some((t) => Math.abs(t - 1 - 2 / 3) < 1e-6)).toBe(true)
 })

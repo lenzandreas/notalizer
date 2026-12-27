@@ -1,7 +1,8 @@
 /** Score → MEI, the input format of the Verovio engraver. Every element keeps its model id. */
 import { capoChord, chordLabel } from '../model/chords'
 import { beatTicks, evTicks, isCompound } from '../model/duration'
-import { drumOf, keyAlter, midiOf, writtenFifths } from '../model/pitch'
+import { accidentals } from '../model/accidentals'
+import { drumOf, midiOf, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, measureOffset, meterAt } from '../model/score'
 import { drawn } from '../model/slash'
 import { articId, tabId, tabOf, tuningText, type Tab } from '../model/tab'
@@ -116,12 +117,11 @@ function measure(s: Score, m: number, parts: number[], staffNo: Map<string, numb
   const staves: string[] = []
   parts.forEach((pi, order) => {
     const p = s.parts[pi]
-    const fifths = p.percussion ? 0 : writtenFifths(keyAt(s, m).fifths, p.transpose)
     const tab = tabs.get(pi)
     if (!tab?.only) p.clefs.forEach((_, st) => {
       const no = staffNo.get(`${pi}.${st}`)!
       const clefCh = m > 0 ? p.measures[m].clefs?.[st] : undefined
-      const accs = accidentals(p.measures[m].staves[st], len, fifths, prevTied(s, pi, st, m))
+      const accs = accidentals(s, pi, st, m)
       const voices = p.measures[m].staves[st]
       const look: Look = p.measures[m].slash?.[st] ?? (p.percussion ? 'drums' : undefined)
       const layers = voices.map((v, vi) => (v.length ? `<layer n="${vi + 1}">${vi === 0 && clefCh ? `<clef ${CLEF[clefCh]}/>` : ''}${layer(v, len, off, meter, (e) => event(e, accs, look, voices.length > 1 ? (vi % 2 ? 'down' : 'up') : '', ctl, no))}</layer>` : ''))
@@ -167,36 +167,6 @@ function measure(s: Score, m: number, parts: number[], staffNo: Map<string, numb
 }
 const number = (s: Score, m: number) => (s.measures[0].length ? m : m + 1)
 const exists = (s: Score, part: number, id: string) => s.parts[part].measures.some((pm) => pm.staves.some((st) => st.some((v) => v.some((e) => e.id === id))))
-
-/** Notes tied over from the previous measure need no new accidental. */
-function prevTied(s: Score, part: number, staff: number, m: number): Set<string> {
-  const out = new Set<string>()
-  if (m === 0) return out
-  s.parts[part].measures[m - 1].staves[staff]?.forEach((v, vi) => v[v.length - 1]?.notes.forEach((n) => n.tie && out.add(`${vi}:${n.step}${n.octave}:${n.alter}`)))
-  return out
-}
-/** Notes that need a printed accidental. */
-function accidentals(voices: Ev[][], len: number, fifths: number, tied: Set<string>): Set<string> {
-  const show = new Set<string>()
-  const list: { t: number; v: number; n: Note; first: boolean }[] = []
-  voices.forEach((v, vi) => {
-    let t = 0
-    v.forEach((e, i) => {
-      e.graces?.forEach((g) => g.notes.forEach((n) => list.push({ t: t - 1, v: vi, n, first: false })))
-      e.notes.forEach((n) => list.push({ t, v: vi, n, first: i === 0 }))
-      t += evTicks(e, len)
-    })
-  })
-  list.sort((a, b) => a.t - b.t)
-  const state = new Map<string, number>()
-  for (const { v, n, first } of list) {
-    if (first && tied.has(`${v}:${n.step}${n.octave}:${n.alter}`)) continue
-    const k = n.step + n.octave
-    if ((state.get(k) ?? keyAlter(fifths, n.step)) !== n.alter) show.add(n.id)
-    state.set(k, n.alter)
-  }
-  return show
-}
 
 /** Heads other than the usual ones */
 type Look = Slash | 'drums' | undefined
