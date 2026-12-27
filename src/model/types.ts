@@ -68,12 +68,16 @@ export interface ChordSym {
   voicing?: Voicing
 }
 export type ClefName = 'G' | 'F' | 'C' | 'T' | 'G8vb' | 'perc'
+/** Slashes instead of the notes: one for each beat, or with stems in the rhythm of the notes */
+export type Slash = 'beats' | 'rhythm'
 export interface PartMeasure {
   /** voices[staff][voice] → events. Voice 0 is always complete; others may be empty. */
   staves: Ev[][][]
   chords: ChordSym[]
   /** Clef change at the start of this measure, per staff. */
   clefs?: (ClefName | null)[]
+  /** Staves that show slashes in this bar */
+  slash?: (Slash | null)[]
 }
 export interface Span {
   id: string

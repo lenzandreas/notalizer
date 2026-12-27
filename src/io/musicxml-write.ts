@@ -3,7 +3,7 @@ import { qualityOf, voicingFor } from '../model/chords'
 import { evTicks } from '../model/duration'
 import { drumOf, keyAlter, midiOf, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, meterAt } from '../model/score'
-import { PPQ, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score } from '../model/types'
+import { PPQ, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score, type Slash } from '../model/types'
 import { esc, JUMP_TEXT } from './mei'
 
 const TYPE: Record<number, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th' }
@@ -74,6 +74,12 @@ function measure(s: Score, p: Part, pi: number, m: number): string {
     const oct = Math.trunc(p.transpose.chrom / 12)
     attr += `<transpose><diatonic>${p.transpose.dia - 7 * oct}</diatonic><chromatic>${p.transpose.chrom - 12 * oct}</chromatic>${oct ? `<octave-change>${oct}</octave-change>` : ''}</transpose>`
   }
+  p.clefs.forEach((_, i) => {
+    const [was, now] = [p.measures[m - 1]?.slash?.[i] ?? undefined, pm.slash?.[i] ?? undefined]
+    if (was === now) return
+    const style = (type: string, x: Slash) => `<measure-style${p.clefs.length > 1 ? ` number="${i + 1}"` : ''}><slash type="${type}" use-stems="${x === 'rhythm' ? 'yes' : 'no'}"/></measure-style>`
+    attr += (was ? style('stop', was) : '') + (now ? style('start', now) : '')
+  })
   if (attr) out.push(`<attributes>${attr}</attributes>`)
   if (pi === 0) {
     if (info.tempo) {
@@ -159,7 +165,7 @@ function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: numbe
   const pitch = (n: Note) =>
     p.percussion ? `<unpitched><display-step>${n.step}</display-step><display-octave>${n.octave}</display-octave></unpitched>` : `<pitch><step>${n.step}</step>${n.alter ? `<alter>${n.alter}</alter>` : ''}<octave>${n.octave}</octave></pitch>`
   const inst = (n: Note) => (p.percussion ? `<instrument id="P${pi + 1}-I${drumOf(n).midi}"/>` : '')
-  const head = (n: Note) => (p.percussion && drumOf(n).x ? '<notehead>x</notehead>' : '')
+  const head = (n: Note) => (p.measures[m].slash?.[staff] === 'rhythm' ? '<notehead>slash</notehead>' : p.percussion && drumOf(n).x ? '<notehead>x</notehead>' : '')
   const beam = e.beam ? `<?notalizer beam-${e.beam}?>` : ''
   const graces = (e.graces ?? [])
     .map((g) => g.notes.map((n, k) => `<note><grace${g.slash ? ' slash="yes"' : ''}/>${k ? '<chord/>' : ''}${pitch(n)}${inst(n)}${v}<type>${TYPE[g.base]}</type>${stf}</note>`).join(''))

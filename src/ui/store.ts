@@ -4,14 +4,15 @@ import { pack, unpack } from '../audio/pack'
 import { player, type Sound } from '../audio/player'
 import { parseChord } from '../model/chords'
 
-import { barVoices, clearBars, copyBars, pasteBars, type Bars, type Block } from '../model/blocks'
+import { barVoices, clearBars, copyBars, pasteBars, slashBars, type Bars, type Block } from '../model/blocks'
 import * as E from '../model/edit'
 export { findEvent } from '../model/score'
 import { diaOf, midiOf } from '../model/pitch'
 import { DEFAULT_SETTINGS, eventAt, findChord, findEvent, graceNote, iterVoice, measureLen, neighbour, newScore, note, rangeIds, staffList, uid, voiceOf, type Pos } from '../model/score'
+import { hiddenIds, slashAt } from '../model/slash'
 import { timeOf } from '../model/timeline'
 import type { Recording } from '../transcribe/client'
-import type { Base, Dynamic, Ev, Loc, Pitch, Score, Step } from '../model/types'
+import type { Base, Dynamic, Ev, Loc, Pitch, Score, Slash, Step } from '../model/types'
 import { deleteEntry, deleteOriginal, loadEntry, loadOriginal, saveEntry, saveOriginal, type Original, type Entry as Saved } from './library'
 
 setAutoFreeze(false)
@@ -374,6 +375,12 @@ export function select(evId: string, noteId?: string, extend = false) {
     set({ sel: { kind: 'ev', a: (state.sel as { a: string }).a, b: evId }, entry: undefined })
     return
   }
+  // under slashes there is no single note to be seen
+  if (!state.write && slashAt(state.score, f.pos.part, f.pos.staff, f.pos.m) === 'beats') {
+    selectMeasure(f.pos.part, f.pos.staff, f.pos.m)
+    if (!state.playing) seekTo(f.pos.m, 0)
+    return
+  }
   set({ sel: { kind: 'ev', a: evId, b: evId, ...(noteId && (f.ev.notes.length > 1 || graceNote(f.ev, noteId)) && { note: noteId }) }, entry: undefined, voice: f.pos.voice, caret: { part: f.pos.part, staff: f.pos.staff, voice: f.pos.voice, m: f.pos.m, tick: f.pos.tick }, ...(!state.write && !f.ev.full && { dur: f.ev.dur.base, dots: f.ev.dur.dots }) })
   if (!state.playing) seekTo(f.pos.m, f.pos.tick)
 }
@@ -424,7 +431,40 @@ function preview(score = state.score) {
   const s = state.sel
   if (s.kind !== 'ev') return
   const f = findEvent(score, s.a)
-  if (f) player.preview(score, f.pos.part, sounding(f.ev, s.note))
+  if (f && !slashAt(score, f.pos.part, f.pos.staff, f.pos.m)) player.preview(score, f.pos.part, sounding(f.ev, s.note))
+}
+/** The selected notes that can be changed: what is under slashes stays as it is, and slashes with stems have no pitch */
+function reach(pitch = false): string[][] {
+  const all = selVoices()
+  const hidden = hiddenIds(state.score, pitch)
+  if (!hidden.size) return all
+  const left = all.map((v) => v.filter((i) => !hidden.has(i))).filter((v) => v.length)
+  if (all.length && !left.length) toast('There are slashes here. Press H to see the notes before you change them.')
+  return left
+}
+/** Bars and staves for the slashes: the selected ones, or the bar of the selected chord name */
+function slashBox(s = state): Bars | undefined {
+  if (s.sel.kind === 'bars') return selBars(s)
+  const at = s.sel.kind === 'chord' ? findChord(s.score, s.sel.id) : (selEvent(s)?.pos ?? s.caret)
+  if (!at) return
+  const row = staffList(s.score).findIndex((r) => r.part === at.part && r.staff === ('staff' in at ? at.staff : 0))
+  const [from, to] = selMeasures(s)
+  return { from, to, top: row, bottom: row }
+}
+export function slashStyle(s = state): Slash | undefined {
+  const b = slashBox(s)
+  const r = b && staffList(s.score)[b.top]
+  return r && slashAt(s.score, r.part, r.staff, b.from)
+}
+/** Shows the selected bars with notes, with a slash for each beat, or with slashes in the rhythm of the notes. */
+export function setSlashes(style: Slash | undefined) {
+  const b = slashBox()
+  if (!b) return toast('Select a bar first.')
+  edit((d) => slashBars(d, b, style), { sel: { kind: 'bars', a: { m: b.from, row: b.top }, b: { m: b.to, row: b.bottom } } })
+}
+export function nextSlashes() {
+  const now = slashStyle()
+  setSlashes(now === undefined ? 'beats' : now === 'beats' ? 'rhythm' : undefined)
 }
 /** The one note that is meant, or all of an event */
 export function sounding(e: Ev, id?: string) {
@@ -610,6 +650,7 @@ export function grace() {
   const f = selEvent()
   if (!f || state.sel.kind !== 'ev') return toast('Select a note first.')
   if (!f.ev.notes.length) return toast('A grace note needs a note to lead to.')
+  if (!reach(true).length) return
   let id: string | undefined
   edit((d) => void (id = E.addGrace(d, f.ev.id)))
   set({ sel: { kind: 'ev', a: f.ev.id, b: f.ev.id, note: id } })
@@ -655,7 +696,7 @@ export function setDur(base: Base) {
   const s = state
   if (s.repitch) return
   if (s.write || !hasSel()) return set({ dur: base, dots: 0 })
-  const ids = selIds()
+  const ids = reach().flat()
   edit((d) => {
     // from the back, so that lengthening one note does not swallow the next change
     for (const id of ids.length > 1 ? [...ids].reverse() : ids) if (findEvent(d, id)) E.setDuration(d, id, { base, dots: 0 })
@@ -667,7 +708,7 @@ export function toggleDots(n: number) {
   if (s.repitch) return
   const dots = s.dots === n ? 0 : n
   if (!s.write && hasSel()) {
-    const ids = selIds()
+    const ids = reach().flat()
     edit((d) => {
       for (const id of [...ids].reverse()) {
         const f = findEvent(d, id)
@@ -679,7 +720,7 @@ export function toggleDots(n: number) {
 }
 const noteId = () => (state.sel.kind === 'ev' && state.sel.a === state.sel.b ? state.sel.note : undefined)
 export function move(dir: number, how: E.Move) {
-  let ids = selIds()
+  let ids = reach(true).flat()
   const bars = selBars()
   if (bars) {
     // the staff positions of drums are instruments, not pitches
@@ -707,7 +748,7 @@ export function alter(a: number) {
     }
     return set({ alter: state.alter === a ? undefined : a })
   }
-  const ids = selIds()
+  const ids = reach(true).flat()
   if (!ids.length) return
   const f = findEvent(state.score, ids[0])
   const same = f && sounding(f.ev, noteId()).every((n) => n.alter === a)
@@ -721,23 +762,31 @@ export function remove() {
     return edit((d) => E.removeChord(d, id), { sel: { kind: 'none' } })
   }
   const bars = selBars()
-  if (bars) return edit((d) => clearBars(d, bars))
+  if (bars) {
+    const under = hiddenIds(s.score)
+    const lost = barVoices(s.score, bars).flat().some((e) => e.notes.length && under.has(e.id))
+    edit((d) => clearBars(d, bars))
+    if (lost) toast('The notes under the slashes are cleared too. Undo brings them back.')
+    return
+  }
   const n = noteId()
-  const ids = selIds()
+  const ids = reach().flat()
   if (!ids.length) return
   edit((d) => (n ? E.removeNote(d, n) : E.clearEvents(d, ids)))
 }
 export const command = (fn: (d: Score, ids: string[], note?: string) => void) => {
-  const ids = selIds()
-  if (!ids.length) return toast('Select a note first.')
+  if (!hasSel()) return toast('Select a note first.')
+  const ids = reach().flat()
+  if (!ids.length) return
   const n = noteId()
   edit((d) => fn(d, ids, n))
 }
 /** The notes from first to last in each selected voice; signs for a whole staff need its first voice only */
 function runs(first: boolean): string[][] {
-  if (!selBars()) return selVoices()
+  const list = reach()
+  if (!selBars()) return list
   const at = (id: string) => findEvent(state.score, id)!
-  return selVoices().map((v) => v.filter((id) => at(id).ev.notes.length)).filter((v) => v.length && (!first || !at(v[0]).pos.voice))
+  return list.map((v) => v.filter((id) => at(id).ev.notes.length)).filter((v) => v.length && (!first || !at(v[0]).pos.voice))
 }
 export function span(kind: 'slur' | 'cresc' | 'dim') {
   if (!hasSel()) return toast('Select a note first.')
@@ -770,6 +819,7 @@ export function tuplet(num: number) {
   }
   const f = selEvent()
   if (!f) return toast('Select a note first.')
+  if (!reach().length) return
   edit((d) => {
     if (!E.makeTuplet(d, f.ev.id, num)) toast('This note value cannot be divided like that.')
   })
@@ -862,7 +912,8 @@ export function settle(m = selMeasures()[0]) {
 // ---------------------------------------------------------------- lyrics and chords
 export function startLyrics(verse = 0) {
   const f = selEvent()
-  const start = f?.ev.notes.length ? f.ev : state.score.parts[f?.pos.part ?? 0].measures.flatMap((m) => m.staves[0][0]).find((e) => e.notes.length)
+  const hidden = hiddenIds(state.score)
+  const start = f?.ev.notes.length && !hidden.has(f.ev.id) ? f.ev : state.score.parts[f?.pos.part ?? 0].measures.slice(f && hidden.has(f.ev.id) ? f.pos.m : 0).flatMap((m) => m.staves[0][0]).find((e) => e.notes.length && !hidden.has(e.id))
   if (!start) return toast('Lyrics need notes to attach to.')
   set({ entry: { kind: 'lyric', ev: start.id, verse }, write: false, sel: { kind: 'ev', a: start.id, b: start.id } })
 }
@@ -911,7 +962,8 @@ export function lyricStep(dir: 1 | -1, hyphen: boolean) {
   let f = findEvent(state.score, e.ev)
   let n = f && neighbour(state.score, f.pos, dir)
   // skip rests and tied continuations
-  while (n && (!n.ev.notes.length || isContinuation(state.score, n.pos))) n = neighbour(state.score, n.pos, dir)
+  const hidden = hiddenIds(state.score)
+  while (n && (!n.ev.notes.length || hidden.has(n.ev.id) || isContinuation(state.score, n.pos))) n = neighbour(state.score, n.pos, dir)
   if (!n) return set({ entry: undefined })
   f = findEvent(state.score, n.ev.id)
   if (hyphen && f && !f.ev.lyrics?.[e.verse]) edit((d) => E.setLyric(d, f!.ev.id, e.verse, { text: '', syl: 'end' }), { key: 'lyric' })

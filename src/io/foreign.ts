@@ -1,5 +1,5 @@
 /** Common ground of the importers, which translate to MusicXML and read that, and the importer for MEI and ABC. */
-import { PPQ, type Score, type Step } from '../model/types'
+import { PPQ, type Score, type Slash, type Step } from '../model/types'
 import { esc } from './mei'
 import { fromMusicXml } from './musicxml-read'
 import { kid, kids, parseXml, text } from './xml'
@@ -20,6 +20,8 @@ export interface XEvent {
   tuplet?: { num: number; den: number; start: boolean; stop: boolean }
   grace?: boolean
   slash?: boolean
+  /** Slashes instead of note heads */
+  heads?: Slash
   lyrics?: { verse: number; text: string; syl: string }[]
   /** Raw MusicXML placed in front of the note and behind it */
   before?: string
@@ -77,7 +79,7 @@ export function emit(meta: { title?: string; composer?: string; lyricist?: strin
           if (!e.notes.length) o += `<note${e.hidden ? ' print-object="no"' : ''}><rest${e.full ? ' measure="yes"' : ''}/><duration>${d}</duration>${tail}${nt ? `<notations>${nt}</notations>` : ''}</note>`
           e.notes.forEach((n, i) => {
             const pitch = p.percussion ? `<unpitched><display-step>${n.step}</display-step><display-octave>${n.octave}</display-octave></unpitched>` : `<pitch><step>${n.step}</step><alter>${n.alter}</alter><octave>${n.octave}</octave></pitch>`
-            o += `<note>${e.grace ? `<grace${e.slash === false ? '' : ' slash="yes"'}/>` : ''}${i ? '<chord/>' : ''}${pitch}${e.grace ? '' : `<duration>${d}</duration>`}${n.tie ? '<tie type="start"/>' : ''}${tail}${i === 0 && nt ? `<notations>${nt}</notations>` : ''}${i === 0 ? ly : ''}</note>`
+            o += `<note>${e.grace ? `<grace${e.slash === false ? '' : ' slash="yes"'}/>` : ''}${i ? '<chord/>' : ''}${pitch}${e.grace ? '' : `<duration>${d}</duration>`}${n.tie ? '<tie type="start"/>' : ''}${tail}${e.heads ? `${e.heads === 'beats' ? '<stem>none</stem>' : ''}<notehead>slash</notehead>` : ''}${i === 0 && nt ? `<notations>${nt}</notations>` : ''}${i === 0 ? ly : ''}</note>`
           })
           o += e.after ?? ''
         }

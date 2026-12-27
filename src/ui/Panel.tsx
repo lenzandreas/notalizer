@@ -191,12 +191,13 @@ function EditPanel() {
   const both = (fn: (m: MeasureInfo) => void) => S.edit((d) => fn(d.measures[a]))
   const meter = info.meter ? `${info.meter.beats}/${info.meter.unit}` : undefined
   const nowMeter = meterAt(score, a)
+  const slash = S.slashStyle(s)
   return (
     <>
       {score.parts[part]?.percussion && s.write && <DrumPads />}
       {f && (
         <section>
-          <h3>{ids.length > 1 ? `${ids.length} notes and rests` : f.ev.notes.length ? f.ev.notes.map(pitchLabel).join(' ') : 'Rest'}</h3>
+          <h3>{slash === 'beats' ? 'Slashes' : ids.length > 1 ? `${ids.length} notes and rests` : slash && f.ev.notes.length ? 'Slash' : f.ev.notes.length ? f.ev.notes.map(pitchLabel).join(' ') : 'Rest'}</h3>
           <div className="line">
             <Btn className="labelled" tip="Copy (Ctrl+C)" onClick={() => S.copy()}>
               Copy
@@ -211,26 +212,26 @@ function EditPanel() {
               Clear
             </Btn>
           </div>
-          <div className="line">
+          {!slash && <div className="line">
             <Btn className="labelled" onClick={() => S.move(1, 'octave')}>
               Octave up
             </Btn>
             <Btn className="labelled" onClick={() => S.move(-1, 'octave')}>
               Octave down
             </Btn>
-          </div>
-          <div className="line">
-            <Btn className="labelled" tip="Same sound, other note name (J)" onClick={() => S.command((d, i, n) => E.respell(d, i, n))}>
+          </div>}
+          {slash !== 'beats' && <div className="line">
+            {!slash && <Btn className="labelled" tip="Same sound, other note name (J)" onClick={() => S.command((d, i, n) => E.respell(d, i, n))}>
               Respell
-            </Btn>
+            </Btn>}
             <Btn className="labelled" tip="Join beams" onClick={() => S.command((d, i) => E.setBeam(d, i, 'join'))}>
               Beam
             </Btn>
             <Btn className="labelled" tip="Separate the beam before this note" onClick={() => S.command((d, i) => E.setBeam(d, i.slice(0, 1), 'break'))}>
               Split beam
             </Btn>
-          </div>
-          {single && ids.length === 1 && f.ev.notes.length > 0 && <Graces ev={f.ev} chosen={(s.sel as { note?: string }).note} />}
+          </div>}
+          {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && <Graces ev={f.ev} chosen={(s.sel as { note?: string }).note} />}
           {single && <Field label="Text above">
             <input value={f.ev.text ?? ''} placeholder="rit., dolce, …" onChange={(e) => S.edit((d) => void (S.findEvent(d, f.ev.id)!.ev.text = e.target.value || undefined), { key: 'text' })} />
           </Field>}
@@ -268,6 +269,9 @@ function EditPanel() {
             <Plus /> 4 at the end
           </Btn>
         </div>
+        <span>{a === b ? 'Show this bar with' : 'Show these bars with'}</span>
+        <Seg label="Show with" value={slash ?? ''} items={[['', 'Notes'], ['beats', 'Slashes'], ['rhythm', 'Rhythm']]} set={(v) => S.setSlashes(v || undefined)} />
+        {slash && <p className="tip">{slash === 'beats' ? 'A slash for each beat, to play along with the chords.' : 'Slashes in the rhythm of the notes; the chords are played in it. Write notes of any pitch to change it.'} The notes stay underneath and are not heard.</p>}
         <Switch
           label={a === b ? 'Mark to look at again' : 'Mark them to look at again'}
           on={score.measures.slice(a, b + 1).every((m) => m.check)}

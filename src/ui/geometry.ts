@@ -1,4 +1,6 @@
 /** Where things are on the engraved pages, in CSS pixels relative to the pages container (unzoomed). */
+import { measureLen } from '../model/score'
+import { slashAt, slashBeats, slashId } from '../model/slash'
 import type { Score } from '../model/types'
 
 export interface Box {
@@ -65,11 +67,16 @@ export function staffAt(g: Geometry, x: number, y: number): StaffBox | undefined
   }
   return best && cost < best.gap * 9 ? best : undefined
 }
+/** The slashes of a bar that shows one for each beat, with their places */
+export const slashesOf = (g: Geometry, s: Score, sb: StaffBox) =>
+  slashAt(s, sb.part, sb.staff, sb.m) === 'beats' ? slashBeats(s, sb.m).map((b, i) => ({ ...b, x: g.items.get(slashId(sb.m, sb.part, sb.staff, i))?.x ?? sb.x + (b.tick / measureLen(s, sb.m)) * sb.w })) : undefined
 /** Horizontal position of a tick, interpolated between the engraved events of the measure. */
 export function xOfTick(g: Geometry, s: Score, sb: StaffBox, tick: number, len: number, ticksOf: (e: Score['parts'][0]['measures'][0]['staves'][0][0][0]) => number): number {
   const pts: [number, number][] = []
   const pm = s.parts[sb.part]?.measures[sb.m]
-  for (const v of pm?.staves[sb.staff] ?? []) {
+  const slashes = pm && slashesOf(g, s, sb)
+  slashes?.forEach((b) => pts.push([b.tick, b.x]))
+  for (const v of (!slashes && pm?.staves[sb.staff]) || []) {
     let t = 0
     for (const e of v) {
       const b = g.items.get(e.id)

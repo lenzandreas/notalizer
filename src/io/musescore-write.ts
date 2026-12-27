@@ -5,6 +5,7 @@ import { evTicks } from '../model/duration'
 import { drumOf, lofOf, midiOf, writtenFifths } from '../model/pitch'
 import { isCompound } from '../model/duration'
 import { measureLen, meterAt } from '../model/score'
+import { drawn } from '../model/slash'
 import { PPQ, type Artic, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score } from '../model/types'
 import { esc, JUMP_TEXT } from './mei'
 
@@ -31,7 +32,8 @@ function way(a: Place, b: Place): string {
 const line = (type: string, body: string, from: Place, to: Place) => `<Spanner type="${type}">${body}<next>${way(from, to)}</next></Spanner>`
 const lineEnd = (type: string, from: Place, to: Place) => `<Spanner type="${type}"><prev>${way(to, from)}</prev></Spanner>`
 
-export function toMuseScore(s: Score): string {
+export function toMuseScore(score: Score): string {
+  const s = drawn(score)
   const wide = s.settings.paper === 'letter' ? [8.5, 11] : [8.27, 11.69]
   const style = `<Style><pageWidth>${wide[0]}</pageWidth><pageHeight>${wide[1]}</pageHeight><pagePrintableWidth>${wide[0] - 1.18}</pagePrintableWidth>${s.settings.swing > 0.5 ? `<swingUnit>eighth</swingUnit><swingRatio>${Math.round(s.settings.swing * 100)}</swingRatio>` : ''}${s.settings.measureNumbers ? '' : '<showMeasureNumber>0</showMeasureNumber>'}<Spatium>${((1.75 * s.settings.staffSize) / 100).toFixed(3)}</Spatium></Style>`
   const meta = Object.entries({ workTitle: s.title, composer: s.composer, lyricist: s.lyricist, copyright: s.copyright, source: '' }).map(([k, v]) => `<metaTag name="${k}">${esc(v)}</metaTag>`)
@@ -200,7 +202,9 @@ function event(s: Score, p: Part, pi: number, si: number, vi: number, at: Place,
   const length = e.full ? `<durationType>measure</durationType><duration>${frac(ticks)}</duration>` : `${e.dur.dots ? `<dots>${e.dur.dots}</dots>` : ''}<durationType>${TYPE[e.dur.base]}</durationType>`
   if (!e.notes.length) o += `<Rest>${length}</Rest>`
   else {
+    const slash = p.measures[at.m].slash?.[si]
     const spell = (n: Note) => {
+      if (slash) return `<pitch>${midiOf(n) + p.transpose.chrom}</pitch><tpc>${tpc(n) + 7 * p.transpose.chrom - 12 * p.transpose.dia}</tpc>${p.transpose.chrom ? `<tpc2>${tpc(n)}</tpc2>` : ''}<head>slash</head><play>0</play><fixed>1</fixed><fixedLine>4</fixedLine>`
       if (p.percussion) return `<pitch>${drumOf(n).midi}</pitch><tpc>14</tpc>${drumOf(n).x ? '<head>cross</head>' : ''}`
       // written → sounding, in fifths
       const shift = 7 * p.transpose.chrom - 12 * p.transpose.dia
@@ -227,7 +231,7 @@ function event(s: Score, p: Part, pi: number, si: number, vi: number, at: Place,
       const into = start && before!.notes.some((x) => x.tie && same(x)) ? lineEnd('Tie', start, at) : ''
       return `<Note>${into}${out}${spell(n)}</Note>`
     })
-    o += `<Chord>${e.beam ? `<BeamMode>${e.beam === 'break' ? 'begin' : 'mid'}</BeamMode>` : ''}${length}${lyrics}${artics}${slurs}${notes.join('')}</Chord>`
+    o += `<Chord>${e.beam ? `<BeamMode>${e.beam === 'break' ? 'begin' : 'mid'}</BeamMode>` : ''}${length}${slash === 'beats' ? '<noStem>1</noStem>' : ''}${lyrics}${artics}${slurs}${notes.join('')}</Chord>`
   }
   if (tu && next?.tuplet?.id !== tu.id) o += '<endTuplet/>'
   return o

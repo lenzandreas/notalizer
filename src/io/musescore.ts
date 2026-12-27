@@ -332,6 +332,7 @@ const endings = (v: Element | undefined) => {
 function notesOf(e: Element, ev: XEvent, chrom: number, drums: boolean, version: number) {
   for (const ne of kids(e, 'Note')) {
     const midi = num(ne, 'pitch') ?? 60
+    if (text(ne, 'head') === 'slash') ev.heads = text(e, 'noStem') === '1' ? 'beats' : 'rhythm'
     const tie = version >= 3 ? kids(ne, 'Spanner').some((s) => s.getAttribute('type') === 'Tie' && kid(s, 'next')) : !!kid(ne, 'Tie')
     if (drums) {
       const d = DRUMS.find((q) => q.midi === midi) ?? DRUMS.reduce((a, q) => (Math.abs(q.midi - midi) < Math.abs(a.midi - midi) ? q : a))

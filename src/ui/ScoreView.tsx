@@ -5,9 +5,10 @@ import { durTicks, evTicks } from '../model/duration'
 import * as E from '../model/edit'
 import { CLEF_MID, keyAlter, pitchFromDia, pitchLabel } from '../model/pitch'
 import { barNumber, clefAt, eventAt, findEvent, iterVoice, measureLen, staffList } from '../model/score'
+import { slashAt } from '../model/slash'
 import type { Engraving } from '../render/engrave'
 import { engraveAsync } from '../render/client'
-import { measureGeometry, staffAt, xOfTick, type Geometry, type StaffBox } from './geometry'
+import { measureGeometry, slashesOf, staffAt, xOfTick, type Geometry, type StaffBox } from './geometry'
 import * as S from './store'
 import { useStore } from './store'
 import { EntryField } from './EntryField'
@@ -135,7 +136,13 @@ export function ScoreView() {
     const l = { part: sb.part, staff: sb.staff, voice: st.voice }
     const list = [...iterVoice(sc, l, sb.m)].filter((q) => q.pos.m === sb.m)
     let tick = 0
-    if (list.length) {
+    const slashes = slashesOf(geo, sc, sb)
+    if (slashes) {
+      const i = Math.max(0, slashes.findLastIndex((q) => x > q.x - sb.gap * 0.7))
+      const [q, x1] = [slashes[i], slashes[i + 1]?.x ?? sb.x + sb.w]
+      const n = Math.max(1, Math.ceil(q.len / durTicks({ base: st.dur, dots: st.dots })))
+      tick = q.tick + Math.min(n - 1, Math.max(0, Math.floor(((x - q.x) / (x1 - q.x)) * n))) * durTicks({ base: st.dur, dots: st.dots })
+    } else if (list.length) {
       const xs = list.map((q) => (q.ev.full ? sb.x : (geo.items.get(q.ev.id)?.x ?? sb.x)))
       let i = 0
       while (i + 1 < xs.length && x > xs[i + 1] - sb.gap * 0.7) i++
@@ -188,6 +195,8 @@ export function ScoreView() {
       const f = findEvent(st.score, id)!
       const note = g!.classList.contains('note') ? id : undefined
       S.select(f.ev.id, note, e.shiftKey)
+      // slashes have no pitch to hear or to move
+      if (slashAt(st.score, f.pos.part, f.pos.staff, f.pos.m)) return
       player.preview(st.score, f.pos.part, S.sounding(f.ev, note))
       if (note && !e.shiftKey) {
         const sb = staffAt(geo, x, y)

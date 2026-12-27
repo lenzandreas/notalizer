@@ -44,6 +44,7 @@ export const HELP: [string, [string, string][]][] = [
   ]],
   ['Chords, words, playback', [
     ['K', 'Chord symbol at the selection'],
+    ['H', 'Slashes instead of the notes, then with their rhythm, then the notes again'],
     ['L', 'Lyrics from the selected note'],
     ['Shift + L', 'Lyrics from a text'],
     ['Space', 'Play or pause'],
@@ -158,6 +159,8 @@ export function onKey(e: KeyboardEvent) {
       return e.shiftKey ? S.settle() : S.nextMarked()
     case 'o':
       return S.toggleOriginal()
+    case 'h':
+      return S.nextSlashes()
     case 'j':
       return S.command((d, ids, n) => E.respell(d, ids, n))
     case 'k':

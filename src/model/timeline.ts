@@ -4,7 +4,7 @@ import { beatTicks, evTicks, isCompound } from './duration'
 import { heardAt, isHeard } from './heard'
 import { drumOf, midiOf } from './pitch'
 import { measureLen, measureOffset, meterAt } from './score'
-import { PPQ, type Score } from './types'
+import { PPQ, type Ev, type Score } from './types'
 
 export interface PlayNote {
   t: number
@@ -123,6 +123,41 @@ const swung = (x: number, ratio: number) => {
 /** Time at a tick of a slot */
 const within = (sl: Slot, tick: number) => (sl.heard ? sl.t + heardAt(sl.heard, sl.len, tick) - sl.heard[0] : sl.t + (tick * sl.dur) / sl.len)
 
+/** Bars with slashes that show a rhythm, and when the chords are struck in them */
+function writtenRhythm(s: Score, slots: Slot[], first: number) {
+  type Hit = { t: number; end: number; ev: Ev; chordAt: number }
+  const parts = [s.parts[first], ...s.parts.filter((_, i) => i !== first)]
+  const out: { t: number; end: number; hits: Hit[] }[] = []
+  let held: Hit | undefined
+  for (const sl of slots) {
+    const pm = parts.map((p) => p.measures[sl.m]).find((x) => x.slash?.includes('rhythm'))
+    if (!pm) {
+      held = undefined
+      continue
+    }
+    const w: (typeof out)[number] = { t: sl.t, end: sl.t + sl.dur, hits: [] }
+    out.push(w)
+    const off = measureOffset(s, sl.m)
+    let x = 0
+    for (const ev of pm.staves[pm.slash!.indexOf('rhythm')][0]) {
+      const d = evTicks(ev, sl.len)
+      const sw = ev.tuplet || isCompound(meterAt(s, sl.m)) ? 0.5 : s.settings.swing
+      const [t, end] = [within(sl, swung(x + off, sw) - off), within(sl, swung(x + d + off, sw) - off)]
+      x += d
+      if (!ev.notes.length) held = undefined
+      else {
+        if (held && Math.abs(held.end - t) < 1e-6) {
+          // a short note tied over a change brings the new chord early
+          if (held.chordAt === held.t && evTicks(held.ev, sl.len) <= PPQ) held.chordAt = t
+          held.end = end
+        } else w.hits.push((held = { t, end, ev, chordAt: t }))
+        if (!ev.notes.some((n) => n.tie)) held = undefined
+      }
+    }
+  }
+  return out
+}
+
 /** `live`: bars last as long as in the recording they come from. */
 export function buildTimeline(s: Score, live = false): Timeline {
   const order = playOrder(s)
@@ -159,23 +194,24 @@ export function buildTimeline(s: Score, live = false): Timeline {
       for (let voice = 0; voice < 4; voice++) {
         let level = DYN.mf
         const ringing = new Map<number, PlayNote>()
-        const events: { t: number; end: number; m: number; ev: Score['parts'][0]['measures'][0]['staves'][0][0][0]; tick: number }[] = []
+        const events: { t: number; end: number; m: number; ev: Ev; silent: boolean; tick: number }[] = []
         for (const sl of out.slots) {
           const v = p.measures[sl.m].staves[staff]?.[voice]
           if (!v?.length) continue
           const off = measureOffset(s, sl.m)
           let x = 0
+          const silent = !!p.measures[sl.m].slash?.[staff]
           for (const ev of v) {
             const d = evTicks(ev, sl.len)
             const sw = ev.tuplet ? 0.5 : swing(sl.m)
-            events.push({ ev, m: sl.m, tick: x, t: within(sl, swung(x + off, sw) - off), end: within(sl, swung(x + d + off, sw) - off) })
+            events.push({ ev, silent, m: sl.m, tick: x, t: within(sl, swung(x + off, sw) - off), end: within(sl, swung(x + d + off, sw) - off) })
             x += d
           }
         }
-        events.forEach(({ ev, t, end, m, tick }, i) => {
+        events.forEach(({ ev, silent, t, end, m, tick }, i) => {
           out.cues.push({ t, m, tick })
           if (ev.dyn) level = DYN[ev.dyn]
-          if (!ev.notes.length) return ringing.clear()
+          if (!ev.notes.length || silent) return ringing.clear()
           const next = events[i + 1]
           let vel = level
           let dur = end - t
@@ -210,14 +246,28 @@ export function buildTimeline(s: Score, live = false): Timeline {
     const tr = s.parts[cp].transpose
     const list: { t: number; notes: number[]; m: number }[] = []
     for (const sl of out.slots) for (const c of s.parts[cp].measures[sl.m].chords) list.push({ t: within(sl, c.tick), notes: chordMidi(transposeChord(c, tr.dia, tr.chrom)), m: sl.m })
+    const strum = (t: number, until: number, vel: number, notes: number[], id?: string) =>
+      notes.forEach((midi, k) => t + k * 0.012 < until && out.notes.push({ t: t + k * 0.012, dur: until - t - k * 0.012, midi, vel, part: -1, ...(id && { id }) }))
+    const written = writtenRhythm(s, out.slots, cp)
     list.forEach((c, i) => {
-      const end = list[i + 1]?.t ?? out.duration
-      const strum = (t: number, until: number, vel: number, notes: number[]) =>
-        notes.forEach((midi, k) => t + k * 0.012 < until && out.notes.push({ t: t + k * 0.012, dur: until - t - k * 0.012, midi, vel, part: -1 }))
-      if (s.settings.chordPlayback === 'sustain') return strum(c.t, end - 0.02, 0.5, c.notes)
-      const hits = [{ t: c.t, strong: true }, ...out.beats.filter((b) => b.t > c.t + 0.05 && b.t < end - 0.05)]
-      hits.forEach((h, k) => strum(h.t, (hits[k + 1]?.t ?? end) - 0.02, k === 0 || h.strong ? 0.52 : 0.38, k === 0 || h.strong ? c.notes : c.notes.slice(1)))
+      const last = list[i + 1]?.t ?? out.duration
+      // where a rhythm is written out, only that is played
+      let pieces = [[c.t, last]]
+      for (const w of written) if (w.t < last && w.end > c.t) pieces = pieces.flatMap(([a, b]) => [[a, Math.min(b, w.t)], [Math.max(a, w.end), b]].filter(([x, y]) => y > x + 1e-6))
+      for (const [from, end] of pieces) {
+        if (s.settings.chordPlayback === 'sustain') {
+          strum(from, end - 0.02, 0.5, c.notes)
+          continue
+        }
+        const hits = [{ t: from, strong: true }, ...out.beats.filter((b) => b.t > from + 0.05 && b.t < end - 0.05)]
+        hits.forEach((h, k) => strum(h.t, (hits[k + 1]?.t ?? end) - 0.02, k === 0 || h.strong ? 0.52 : 0.38, k === 0 || h.strong ? c.notes : c.notes.slice(1)))
+      }
     })
+    for (const h of written.flatMap((w) => w.hits)) {
+      const c = list.findLast((x) => x.t <= h.chordAt + 1e-3)
+      const loud = h.ev.artics?.some((a) => a === 'acc' || a === 'marc')
+      if (c) strum(h.t, h.ev.artics?.includes('stacc') ? (h.t + h.end) / 2 : h.end - 0.02, loud ? 0.65 : 0.5, c.notes, h.ev.id)
+    }
   }
   out.notes.sort((a, b) => a.t - b.t)
   out.cues.sort((a, b) => a.t - b.t)

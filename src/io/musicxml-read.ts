@@ -2,7 +2,8 @@ import { qualityByXml, qualityOf, QUALITIES } from '../model/chords'
 import { evTicks, exactDur, meterTicks, splitTicks } from '../model/duration'
 import { DRUMS, midiOf } from '../model/pitch'
 import { DEFAULT_SETTINGS, fullRest, INSTRUMENTS, measureLen, measureOffset, meterAt, note, rest, uid } from '../model/score'
-import { PPQ, type Artic, type Base, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Jump, type MeasureInfo, type Note, type Part, type PartMeasure, type Score, type Step, type Syllable, type Tuplet } from '../model/types'
+import { PPQ, type Artic, type Base, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Jump, type MeasureInfo, type Note, type Part, type PartMeasure, type Score, type Slash, type Step, type Syllable, type Tuplet } from '../model/types'
+import { putSlash } from '../model/slash'
 import { kid, kids, num, parseXml, path, text } from './xml'
 
 const BASE: Record<string, Base> = { whole: 1, half: 2, quarter: 4, eighth: 8, '16th': 16, '32nd': 32, '64th': 64 }
@@ -69,7 +70,7 @@ export function fromMusicXml(src: string): Score {
   const shortest: number[] = Array(count).fill(Infinity)
   // these programs write every bar in full, so one that falls short is meant to be short
   const careful = /MuseScore|Sibelius|Finale|Dorico/i.test(text(kid(kid(root, 'identification'), 'encoding'), 'software') ?? '')
-  const raws: { part: Part; bars: { voices: Map<string, Raw[]>; chords: ChordSym[]; clefs: (ClefName | null)[] }[] }[] = []
+  const raws: { part: Part; bars: { voices: Map<string, Raw[]>; chords: ChordSym[]; clefs: (ClefName | null)[]; slash: (Slash | undefined)[]; heads: Heads[] }[] }[] = []
 
   for (const xp of xmlParts) {
     const def = defs.get(xp.getAttribute('id') ?? '')
@@ -99,11 +100,12 @@ export function fromMusicXml(src: string): Score {
     let lastEv: Ev | undefined
     let openVolta: number[] | undefined
     let nextClefs: (ClefName | null)[] = []
+    const slashing: (Slash | undefined)[] = []
 
     kids(xp, 'measure').forEach((xm, m) => {
       const info = s.measures[m]
       const first = raws.length === 0
-      const bar: (typeof bars)[number] = { voices: new Map(), chords: [], clefs: nextClefs }
+      const bar: (typeof bars)[number] = { voices: new Map(), chords: [], clefs: nextClefs, slash: [], heads: [] }
       nextClefs = []
       bars.push(bar)
       let pos = 0
@@ -138,6 +140,11 @@ export function fromMusicXml(src: string): Score {
               else if (pos === 0) bar.clefs[i] = cn
               // within or at the end of a bar: it counts from the next bar on
               else nextClefs[i] = cn
+            }
+            for (const st of kids(e, 'measure-style')) {
+              const sl = kid(st, 'slash')
+              const no = Number(st.getAttribute('number'))
+              if (sl) for (const i of no ? [no - 1] : part.clefs.keys()) slashing[i] = sl.getAttribute('type') === 'stop' ? undefined : sl.getAttribute('use-stems') === 'yes' ? 'rhythm' : 'beats'
             }
             if (first) {
               const k = kid(e, 'key')
@@ -238,6 +245,12 @@ export function fromMusicXml(src: string): Score {
               break
             }
             if (kid(e, 'cue')) break
+            if (n) {
+              const h = (bar.heads[staff] ??= { notes: 0, slashes: 0, stems: 0 })
+              h.notes++
+              if (text(e, 'notehead') === 'slash') h.slashes++
+              if (text(e, 'stem') !== 'none') h.stems++
+            }
             const ties = [...kids(e, 'tie'), ...kids(kid(e, 'notations'), 'tied')].some((t) => t.getAttribute('type') === 'start')
             if (n && ties) n.tie = true
             const nt = kid(e, 'notations')
@@ -300,6 +313,7 @@ export function fromMusicXml(src: string): Score {
           }
         }
       }
+      bar.slash = [...slashing]
       if (openVolta) info.volta = openVolta
       lengths[m] = Math.max(lengths[m], maxPos)
       shortest[m] = Math.min(shortest[m], maxPos)
@@ -324,6 +338,11 @@ export function fromMusicXml(src: string): Score {
       const len = measureLen(s, m)
       const pm: PartMeasure = { staves: part.clefs.map(() => [[]]), chords: (bar?.chords ?? []).filter((c) => c.tick >= 0 && c.tick < len).sort((a, b) => a.tick - b.tick).filter((c, i, all) => i === 0 || c.tick !== all[i - 1].tick) }
       if (bar?.clefs.some(Boolean)) pm.clefs = part.clefs.map((_, i) => bar.clefs[i] ?? null)
+      part.clefs.forEach((_, i) => {
+        // other programs may only write the heads
+        const h = bar?.heads[i]
+        putSlash(pm, i, bar?.slash[i] ?? (h && h.slashes === h.notes ? (h.stems ? 'rhythm' : 'beats') : undefined))
+      })
       const perStaff = part.clefs.map(() => [] as Raw[][])
       for (const [key, list] of [...(bar?.voices ?? [])].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))) perStaff[Math.min(part.clefs.length - 1, +key.split(':')[0])]?.push(list)
       perStaff.forEach((lists, st) => {
@@ -345,6 +364,12 @@ const modShift = (chrom: number) => {
   return f
 }
 
+/** Counts for a staff in a bar */
+interface Heads {
+  notes: number
+  slashes: number
+  stems: number
+}
 /** Makes a voice fill its measure exactly. */
 function complete(list: Raw[], len: number, off: number, meter: { beats: number; unit: number }): Ev[] {
   const out: Ev[] = []

@@ -3,7 +3,8 @@ import { capoChord, chordLabel } from '../model/chords'
 import { beatTicks, evTicks, isCompound } from '../model/duration'
 import { drumOf, keyAlter, midiOf, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, measureOffset, meterAt } from '../model/score'
-import { PPQ, type ClefName, type Ev, type Jump, type Note, type Score } from '../model/types'
+import { drawn } from '../model/slash'
+import { PPQ, type ClefName, type Ev, type Jump, type Note, type Score, type Slash } from '../model/types'
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 const CLEF: Record<ClefName, string> = {
@@ -36,7 +37,8 @@ export interface MeiOptions {
 }
 export const staffId = (m: number, part: number, staff: number) => `st-${m}-${part}-${staff}`
 
-export function toMei(s: Score, o: MeiOptions = {}): string {
+export function toMei(score: Score, o: MeiOptions = {}): string {
+  const s = drawn(score)
   const parts = s.parts.map((p, i) => ({ p, i })).filter((x) => !o.parts || o.parts.includes(x.i))
   const staffNo = new Map<string, number>()
   let n = 0
@@ -93,7 +95,8 @@ function measure(s: Score, m: number, parts: number[], staffNo: Map<string, numb
       const clefCh = m > 0 ? p.measures[m].clefs?.[st] : undefined
       const accs = accidentals(p.measures[m].staves[st], len, fifths, prevTied(s, pi, st, m))
       const voices = p.measures[m].staves[st]
-      const layers = voices.map((v, vi) => (v.length ? `<layer n="${vi + 1}">${vi === 0 && clefCh ? `<clef ${CLEF[clefCh]}/>` : ''}${layer(v, len, off, meter, accs, !!p.percussion, voices.length > 1 ? (vi % 2 ? 'down' : 'up') : '', ctl, no)}</layer>` : ''))
+      const look: Look = p.measures[m].slash?.[st] ?? (p.percussion ? 'drums' : undefined)
+      const layers = voices.map((v, vi) => (v.length ? `<layer n="${vi + 1}">${vi === 0 && clefCh ? `<clef ${CLEF[clefCh]}/>` : ''}${layer(v, len, off, meter, accs, look, voices.length > 1 ? (vi % 2 ? 'down' : 'up') : '', ctl, no)}</layer>` : ''))
       staves.push(`<staff n="${no}" xml:id="${staffId(m, pi, st)}">${layers.join('')}</staff>`)
       voices.forEach((v, vi) => v.forEach((e, i) => ties(s, { part: pi, staff: st, voice: vi }, m, v, e, i, ctl)))
     })
@@ -158,7 +161,9 @@ function accidentals(voices: Ev[][], len: number, fifths: number, tied: Set<stri
   return show
 }
 
-function layer(v: Ev[], len: number, off: number, meter: { beats: number; unit: number }, accs: Set<string>, perc: boolean, stem: string, ctl: string[], staff: number): string {
+/** Heads other than the usual ones */
+type Look = Slash | 'drums' | undefined
+function layer(v: Ev[], len: number, off: number, meter: { beats: number; unit: number }, accs: Set<string>, look: Look, stem: string, ctl: string[], staff: number): string {
   // beam groups: ranges of event indices
   const beat = beatTicks(meter)
   const starts: number[] = []
@@ -204,16 +209,16 @@ function layer(v: Ev[], len: number, off: number, meter: { beats: number; unit: 
     const tup = e.tuplet
     if (tup && v[i - 1]?.tuplet?.id !== tup.id) out += `<tuplet xml:id="${tup.id}" num="${tup.num}" numbase="${tup.den}" num.format="count">`
     if (beamStart.has(i)) out += '<beam>'
-    out += event(e, accs, perc, stem, ctl, staff)
+    out += event(e, accs, look, stem, ctl, staff)
     if (beamEnd.has(i)) out += '</beam>'
     if (tup && v[i + 1]?.tuplet?.id !== tup.id) out += '</tuplet>'
   })
   return out
 }
-const noteAttrs = (n: Note, accs: Set<string>, perc: boolean) =>
-  `xml:id="${n.id}" pname="${n.step.toLowerCase()}" oct="${n.octave}"${perc ? (drumOf(n).x ? ' head.shape="x"' : '') : accs.has(n.id) ? ` accid="${ACC[n.alter]}"` : n.alter ? ` accid.ges="${ACC[n.alter]}"` : ''}`
+const noteAttrs = (n: Note, accs: Set<string>, look: Look) =>
+  `xml:id="${n.id}" pname="${n.step.toLowerCase()}" oct="${n.octave}"${look === 'drums' ? (drumOf(n).x ? ' head.shape="x"' : '') : look ? ' head.shape="slash"' : accs.has(n.id) ? ` accid="${ACC[n.alter]}"` : n.alter ? ` accid.ges="${ACC[n.alter]}"` : ''}`
 
-function event(e: Ev, accs: Set<string>, perc: boolean, stem: string, ctl: string[], staff: number): string {
+function event(e: Ev, accs: Set<string>, look: Look, stem: string, ctl: string[], staff: number): string {
   if (e.artics?.includes('fermata')) ctl.push(`<fermata startid="#${e.id}" place="above"/>`)
   if (e.dyn) ctl.push(`<dynam staff="${staff}" startid="#${e.id}" place="below">${e.dyn}</dynam>`)
   if (e.text) ctl.push(`<dir staff="${staff}" startid="#${e.id}" place="above">${esc(e.text)}</dir>`)
@@ -223,7 +228,7 @@ function event(e: Ev, accs: Set<string>, perc: boolean, stem: string, ctl: strin
   let pre = ''
   for (const g of e.graces ?? []) {
     const gd = `dur="${g.base}" grace="${g.slash ? 'unacc' : 'acc'}"${g.slash ? ' stem.mod="1slash"' : ''}`
-    pre += g.notes.length === 1 ? `<note ${gd} ${noteAttrs(g.notes[0], accs, perc)}/>` : `<chord ${gd} xml:id="${g.id}">${g.notes.map((n) => `<note ${noteAttrs(n, accs, perc)}/>`).join('')}</chord>`
+    pre += g.notes.length === 1 ? `<note ${gd} ${noteAttrs(g.notes[0], accs, look)}/>` : `<chord ${gd} xml:id="${g.id}">${g.notes.map((n) => `<note ${noteAttrs(n, accs, look)}/>`).join('')}</chord>`
   }
   const artic = e.artics?.filter((a) => a !== 'fermata') ?? []
   const inner =
@@ -235,9 +240,9 @@ function event(e: Ev, accs: Set<string>, perc: boolean, stem: string, ctl: strin
         return `<verse n="${i + 1}"><syl${wp}>${esc(l.text)}</syl></verse>`
       })
       .join('')
-  const sd = stem ? ` stem.dir="${stem}"` : ''
+  const sd = look === 'beats' ? ' stem.visible="false"' : stem ? ` stem.dir="${stem}"` : ''
   // the chord element carries the event id; a wrapper keeps it for single notes as well
-  return `${pre}<chord xml:id="${e.id}" ${d}${sd}>${e.notes.map((n) => `<note ${noteAttrs(n, accs, perc)}/>`).join('')}${inner}</chord>`
+  return `${pre}<chord xml:id="${e.id}" ${d}${sd}>${e.notes.map((n) => `<note ${noteAttrs(n, accs, look)}/>`).join('')}${inner}</chord>`
 }
 
 function ties(s: Score, l: { part: number; staff: number; voice: number }, m: number, v: Ev[], e: Ev, i: number, ctl: string[]) {

@@ -2,7 +2,8 @@
 import { evTicks } from './duration'
 import { appendMeasures, cleanTies, cloneEvents, copyEvents, pasteAt, putChord, reads, replaceSpan, restsFor, rewritten, rewrittenChord, type Clip } from './edit'
 import { fullRest, measureLen, measureOffset, meterAt, staffList, uid, voiceOf } from './score'
-import type { ChordSym, Ev, Score, Span } from './types'
+import { putSlash } from './slash'
+import type { ChordSym, Ev, Score, Slash, Span } from './types'
 
 /** Bars `from`..`to` of the staves `top`..`bottom`, counted from the top of the score; all inclusive */
 export interface Bars {
@@ -20,6 +21,7 @@ export interface Block {
     /** Chord names stand above the first staff of a part */
     chords: ChordSym[][]
     spans: Span[]
+    slash: (Slash | undefined)[]
     from: Clip['from']
   }[]
   /** The same as a run of notes, which can also begin within a bar */
@@ -47,6 +49,7 @@ export function copyBars(s: Score, b: Bars): Block {
       bars: copy(bars),
       chords: staff ? [] : copy(range(b.from, b.to).map((m) => p.measures[m].chords)),
       spans: copy(p.spans.filter((x) => own.has(x.start) && all.has(x.end))),
+      slash: range(b.from, b.to).map((m) => p.measures[m].slash?.[staff] ?? undefined),
       from: reads(p),
     }
   })
@@ -57,6 +60,10 @@ export function copyBars(s: Score, b: Bars): Block {
     ...(plain && { line: copyEvents(s, staves[0].bars.flat(2).map((e) => e.id)) }),
   }
 }
+/** Shows slashes instead of the notes, or the notes again. */
+export function slashBars(s: Score, b: Bars, style: Slash | undefined) {
+  for (const { part, staff } of stavesOf(s, b)) for (const m of range(b.from, b.to)) putSlash(s.parts[part].measures[m], staff, style)
+}
 /** Empties the bars; the chord names only go when they are wanted elsewhere. */
 export function clearBars(s: Score, b: Bars, chords = false) {
   for (const { part, staff } of stavesOf(s, b)) {
@@ -65,6 +72,7 @@ export function clearBars(s: Score, b: Bars, chords = false) {
     for (const m of range(b.from, b.to)) {
       p.measures[m].staves[staff].flat().forEach((e) => gone.add(e.id))
       p.measures[m].staves[staff] = [[fullRest()]]
+      putSlash(p.measures[m], staff, undefined)
       if (chords && !staff) p.measures[m].chords = []
     }
     p.spans = p.spans.filter((x) => !gone.has(x.start) && !gone.has(x.end))
@@ -102,6 +110,7 @@ export function pasteBars(s: Score, m: number, top: number, block: Block): { bar
           v.forEach((e, j) => ids.set(e.id, evs[j].id))
           return evs
         })
+        putSlash(p.measures[m + i], staff, src.slash[i])
       })
     else {
       wipe(s, part, staff, m, total)
@@ -111,6 +120,7 @@ export function pasteBars(s: Score, m: number, top: number, block: Block): { bar
         if (voice && evs.every((x) => !x.ev.notes.length)) continue
         pasteAt(s, { part, staff, voice }, m, 0, { evs: copy(evs), chords: [], from: src.from }, ids)
       }
+      if (src.slash.every((x) => x === src.slash[0])) for (const i of range(m, to)) putSlash(p.measures[i], staff, src.slash[0])
     }
     if (!staff && src.chords.some((c) => c.length)) {
       let base = 0
@@ -142,8 +152,10 @@ export function pasteBars(s: Score, m: number, top: number, block: Block): { bar
 function wipe(s: Score, part: number, staff: number, m: number, total: number) {
   for (let left = total; left > 0; m++) {
     const len = Math.min(left, measureLen(s, m))
-    if (len === measureLen(s, m)) s.parts[part].measures[m].staves[staff] = [[fullRest()]]
-    else
+    if (len === measureLen(s, m)) {
+      s.parts[part].measures[m].staves[staff] = [[fullRest()]]
+      putSlash(s.parts[part].measures[m], staff, undefined)
+    } else
       for (let voice = s.parts[part].measures[m].staves[staff].length - 1; voice >= 0; voice--)
         if (voiceOf(s, { part, staff, voice }, m).length) replaceSpan(s, { part, staff, voice }, m, 0, len, restsFor(measureOffset(s, m), len, meterAt(s, m)))
     left -= len

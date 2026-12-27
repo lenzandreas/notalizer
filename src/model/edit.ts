@@ -3,6 +3,7 @@ import { durTicks, evTicks, exactDur, meterTicks, splitTicks } from './duration'
 import { clockOf, setClock } from './heard'
 import { CLEF_MID, diaOf, keyAlter, midiOf, pitchFromDia, spellMidi, transposeName, transposePitch, transposition, writtenFifths } from './pitch'
 import { clefAt, emptyMeasure, findChord, findEvent, findEvents, fullRest, graceNote, iterVoice, keyAt, measureLen, measureOffset, meterAt, neighbour, newPart, note, rest, uid, voiceOf, type Instrument, type Pos } from './score'
+import { putSlash, setSlashMap, slashMap } from './slash'
 import { PPQ, type Artic, type ChordSym, type Dur, type Dynamic, type Ev, type Grace, type Loc, type Meter, type Note, type Part, type Pitch, type Score, type Span, type Syllable, type Tuplet } from './types'
 
 /** What to write into a slot. No notes = rest. */
@@ -37,6 +38,9 @@ export function tidyMeasure(s: Score, l: Loc, m: number) {
 
 /** Replaces [tick, tick+len) of one measure with the given events (whose lengths must sum to len). */
 export function replaceSpan(s: Score, l: Loc, m: number, tick: number, len: number, evs: Ev[]) {
+  // what is written must be seen
+  const bar = s.parts[l.part].measures[m]
+  if (bar.slash?.[l.staff] === 'beats' || (bar.slash?.[l.staff] && l.voice)) putSlash(bar, l.staff, undefined)
   const st = s.parts[l.part].measures[m].staves[l.staff]
   while (st.length <= l.voice) st.push([])
   const mLen = measureLen(s, m)
@@ -388,7 +392,7 @@ export function strokeGraces(s: Score, evId: string, slash: boolean) {
 const holds = (a: Ev, b: Ev) => a.notes.some((n) => n.tie && b.notes.some((x) => midiOf(x) === midiOf(n)))
 /** First note at or after a position */
 export function noteFrom(s: Score, l: Loc, m: number, tick: number) {
-  for (const x of iterVoice(s, l, m)) if (x.ev.notes.length && (x.pos.m > m || x.pos.tick + x.len > tick)) return x
+  for (const x of iterVoice(s, l, m)) if (x.ev.notes.length && !s.parts[l.part].measures[x.pos.m].slash?.[l.staff] && (x.pos.m > m || x.pos.tick + x.len > tick)) return x
 }
 /**
  * Gives a note, with all notes tied to it, other pitches; everything else about it stays. Without pitches it becomes
@@ -526,7 +530,7 @@ export function deleteMeasures(s: Score, from: number, to: number) {
 }
 export function duplicateMeasures(s: Score, from: number, to: number) {
   const n = to - from + 1
-  const copies = s.parts.map((p) => p.measures.slice(from, to + 1).map((pm) => ({ staves: pm.staves.map((st) => st.map(cloneEvents)), chords: pm.chords.map((c) => ({ ...c, id: uid('c') })) })))
+  const copies = s.parts.map((p) => p.measures.slice(from, to + 1).map((pm) => ({ staves: pm.staves.map((st) => st.map(cloneEvents)), chords: pm.chords.map((c) => ({ ...c, id: uid('c') })), ...(pm.slash && { slash: [...pm.slash] }) })))
   insertMeasures(s, to + 1, n)
   s.parts.forEach((p, k) => p.measures.splice(to + 1, n, ...copies[k]))
 }
@@ -537,6 +541,7 @@ export function setMeter(s: Score, m: number, meter: Meter) {
   const oldPickup = m === 0 ? s.measures[0].length : undefined
   const flat = s.parts.map((_, part) => flatten(s, part, m, end))
   const clock = clockOf(s, m, end)
+  const slashes = slashMap(s, m, end)
   const total = Array.from({ length: end - m }, (_, k) => measureLen(s, m + k)).reduce((a, b) => a + b, 0)
   s.measures[m].meter = meter
   const len = meterTicks(meter)
@@ -546,6 +551,7 @@ export function setMeter(s: Score, m: number, meter: Meter) {
   if (need > end - m) insertMeasures(s, end, need - (end - m))
   else if (need < end - m) deleteMeasures(s, m + need, end - 1)
   setClock(s, m, m + need, clock)
+  setSlashMap(s, m, m + need, slashes)
   flat.forEach((f, part) => unflatten(s, part, m, m + need, f))
 }
 export function setPickup(s: Score, len: number | undefined) {
@@ -693,12 +699,14 @@ function notateMeasure(segs: { a: number; b: number; c: Content; first: boolean;
 export function shiftMusic(s: Score, ticks: number) {
   const flats = s.parts.map((_, p) => flatten(s, p, 0, s.measures.length))
   const clock = clockOf(s, 0, s.measures.length)
+  const slashes = slashMap(s, 0, s.measures.length)
   if (ticks > 0) {
     const total = s.measures.reduce((a, _, m) => a + measureLen(s, m), 0)
     const end = Math.max(0, ...flats.flatMap((f) => f.staves.flat(2).map((e) => e.start + e.len)))
     if (end + ticks > total) appendMeasures(s, Math.ceil((end + ticks - total) / meterTicks(meterAt(s, s.measures.length - 1))))
   }
   setClock(s, 0, s.measures.length, clock, ticks)
+  setSlashMap(s, 0, s.measures.length, slashes, (t) => t - ticks)
   flats.forEach((f, p) => {
     f.staves.forEach((st) => st.forEach((v, i) => (st[i] = v.map((e) => ({ ...e, start: e.start + ticks, len: e.start + ticks < 0 ? e.len + e.start + ticks : e.len })).map((e) => ({ ...e, start: Math.max(0, e.start) })).filter((e) => e.len > 0))))
     f.chords = f.chords.map((c) => ({ ...c, at: c.at + ticks })).filter((c) => c.at >= 0)
@@ -709,6 +717,7 @@ export function shiftMusic(s: Score, ticks: number) {
 export function scaleDurations(s: Score, factor: 2 | 0.5) {
   const n = s.measures.length
   const flats = s.parts.map((_, p) => flatten(s, p, 0, n))
+  const slashes = slashMap(s, 0, n)
   for (const m of s.measures) if (m.tempo) m.tempo = Math.round(m.tempo * factor)
   if (factor === 2) appendMeasures(s, n)
   flats.forEach((f, p) => {
@@ -716,6 +725,7 @@ export function scaleDurations(s: Score, factor: 2 | 0.5) {
     f.chords.forEach((c) => (c.at *= factor))
     unflatten(s, p, 0, s.measures.length, f)
   })
+  setSlashMap(s, 0, s.measures.length, slashes, (t) => t / factor)
   if (factor === 0.5 && n > 1) deleteMeasures(s, Math.ceil(n / 2), n - 1)
 }
 
