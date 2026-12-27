@@ -2,12 +2,11 @@ import { Minus, Pause, Play, Plus, Repeat, SkipBack, Timer, LoaderCircle, WrapTe
 import { useEffect, useRef } from 'react'
 import { player } from '../audio/player'
 import { barName } from '../model/score'
-import { Btn } from './bits'
+import { Btn, clock } from './bits'
 import { toggleLoop } from './shortcuts'
 import * as S from './store'
 import { useStore } from './store'
 
-const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 export function Transport() {
   const s = useStore((x) => x)
   return (

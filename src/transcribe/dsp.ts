@@ -1,4 +1,6 @@
 /** Small signal-processing toolbox. */
+import { gcd } from '../model/numbers'
+
 export function fft(re: Float64Array, im: Float64Array) {
   const n = re.length
   for (let i = 1, j = 0; i < n; i++) {
@@ -92,7 +94,6 @@ export function realIfft(re: Float64Array, im: Float64Array): Float64Array {
 export function hann(n: number) {
   return Float64Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n))
 }
-const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
 /** Linear-phase low-pass + interpolation resampler for whole rates, good enough for analysis. */
 export function resample(x: Float32Array, from: number, to: number): Float32Array {
   if (from === to) return x
@@ -155,8 +156,4 @@ export function fluxes(x: Float32Array, rate: number, hop: number): { all: Float
     prev = cur
   }
   return { all, low }
-}
-export const median = (a: number[]) => {
-  const s = [...a].sort((x, y) => x - y)
-  return s.length ? s[s.length >> 1] : 0
 }

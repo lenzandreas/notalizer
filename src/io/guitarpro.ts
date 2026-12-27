@@ -5,14 +5,13 @@ import { tempoUnit } from '../model/duration'
 import { DRUMS, spellMidi } from '../model/pitch'
 import { meterAt } from '../model/score'
 import { neckOf, setTab, setTuning } from '../model/tab'
-import { PPQ, type Jump, type Play, type Score } from '../model/types'
+import { DYNAMICS, PPQ, type Base, type Jump, type Play, type Score } from '../model/types'
 import { emit, harmonyXml, type XEvent, type XPart } from './foreign'
 import { fromMusicXml } from './musicxml-read'
+import { TYPE } from './names'
 
 type Beat = alphaTab.model.Beat
 const { SlideOutType, GraceType, AccentuationType, Clef, Direction, TripletFeel } = alphaTab.model
-const TYPE: Record<number, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th' }
-const DYN = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff']
 const JUMPS: [alphaTab.model.Direction, Jump][] = [
   [Direction.TargetSegno, 'segno'],
   [Direction.TargetCoda, 'coda'],
@@ -142,7 +141,7 @@ function partOf(t: alphaTab.model.Track, lens: number[]): XPart {
         const beats = v.beats.filter((b) => !b.isEmpty)
         if (vi && !beats.some((b) => b.notes.length)) return
         const events = beats.map((b): XEvent => {
-          const e: XEvent = { notes: [], type: TYPE[Math.max(1, b.duration)] ?? 'quarter', dots: b.dots, grace: b.graceType !== GraceType.None, before: '' }
+          const e: XEvent = { notes: [], type: TYPE[Math.max(1, b.duration) as Base] ?? 'quarter', dots: b.dots, grace: b.graceType !== GraceType.None, before: '' }
           if (b.isFullBarRest || (beats.length === 1 && b.isRest)) e.full = true
           const c = b.chord && parseChord(b.chord.name)
           if (b.chord && !c) chord = ''
@@ -151,7 +150,7 @@ function partOf(t: alphaTab.model.Track, lens: number[]): XPart {
             chord = b.chord!.name
           }
           if (b.text && !(b.text === b.chord?.name)) e.before += `<direction><direction-type><words>${b.text.replace(/[<&]/g, ' ')}</words></direction-type></direction>`
-          const d = DYN[b.dynamics as number]
+          const d = DYNAMICS[b.dynamics as number]
           if (!vi && !si && b.notes.length && d && d !== loud) {
             if (loud) e.before += `<direction><direction-type><dynamics><${d}/></dynamics></direction-type></direction>`
             loud = d

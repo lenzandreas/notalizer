@@ -21,11 +21,11 @@ let sumF = 0
 let n = 0
 let sumN = 0
 for (const [name, make] of Object.entries(SONGS)) {
-  if (!name.includes(filter) || !fs.existsSync(`${cache}/${name}.contours`)) continue
+  if (!name.includes(filter) || !fs.existsSync(`${cache}/${name}.notes`)) continue
   const L = rd(name + '.L')
   const R = rd(name + '.R')
   const notes = rd(name + '.notes')
-  const a: Activations = { T: notes.length / 88, dt: HOP / RATE, notes, onsets: rd(name + '.onsets'), contours: rd(name + '.contours') }
+  const a: Activations = { T: notes.length / 88, dt: HOP / RATE, notes, onsets: rd(name + '.onsets') }
   const truth = make()
   const tl = buildTimeline(truth)
   const ref = tl.notes.filter((x) => x.part === 0)

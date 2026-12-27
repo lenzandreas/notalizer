@@ -90,10 +90,9 @@ export class Matcher {
     this.list = templates.map((t) => ({ ...t, v: Float32Array.from(t.g, (c) => parseInt(c, 16) / 15) }))
   }
   /** @param w,h size in staff spaces */
-  match(g: Float32Array, w: number, h: number, only?: (cls: string) => boolean): Match | undefined {
+  match(g: Float32Array, w: number, h: number): Match | undefined {
     let best: Match | undefined
     for (const t of this.list) {
-      if (only && !only(t.c)) continue
       for (const scale of SMALL.has(t.c) ? [1, 0.68] : [1]) {
         // small differences in size are normal between fonts, large ones are not
         const dw = Math.abs(Math.log(w / (t.w * scale)))

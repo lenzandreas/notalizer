@@ -5,20 +5,11 @@ import { accidentals } from '../model/accidentals'
 import { drumOf, midiOf, spellMidi, writtenFifths } from '../model/pitch'
 import { measureLen, meterAt } from '../model/score'
 import { diagramStrings, tabOf, tuningText, type Sign, type Tab } from '../model/tab'
-import { PPQ, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score, type Slash } from '../model/types'
-import { esc, JUMP_TEXT } from './mei'
+import { PPQ, type ChordSym, type Ev, type Note, type Part, type Score, type Slash } from '../model/types'
+import { CLEF, JUMP_TEXT, TYPE } from './names'
+import { esc, tag } from './xml'
 
-const TYPE: Record<number, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th' }
-const CLEF: Record<ClefName, string> = {
-  G: '<sign>G</sign><line>2</line>',
-  F: '<sign>F</sign><line>4</line>',
-  C: '<sign>C</sign><line>3</line>',
-  T: '<sign>C</sign><line>4</line>',
-  G8vb: '<sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change>',
-  perc: '<sign>percussion</sign>',
-}
 const ACC: Record<string, string> = { '-2': 'flat-flat', '-1': 'flat', '0': 'natural', '1': 'sharp', '2': 'double-sharp' }
-const tag = (n: string, v: string | number | undefined, attr = '') => (v === undefined || v === '' ? '' : `<${n}${attr}>${typeof v === 'string' ? esc(v) : v}</${n}>`)
 
 export function toMusicXml(s: Score): string {
   const st = s.settings

@@ -69,7 +69,6 @@ export function parseChord(text: string): ChordName | undefined {
   return out
 }
 export const chordLabel = (c: ChordName) => nameOf(c.root) + c.kind + (c.bass ? '/' + nameOf(c.bass) : '')
-export const sameChord = (a: ChordName, b: ChordName) => chordLabel(a) === chordLabel(b)
 
 export function chordPcs(c: ChordName): number[] {
   const root = pcOf(c.root)

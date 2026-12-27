@@ -24,7 +24,7 @@ export interface System {
   bars: Bar[]
   page: number
 }
-const near = (a: number, b: number, t: number) => Math.abs(a - b) <= t
+export const near = (a: number, b: number, t: number) => Math.abs(a - b) <= t
 
 export function findStaves(art: PageArt): Staff[] {
   // join pieces of the same line

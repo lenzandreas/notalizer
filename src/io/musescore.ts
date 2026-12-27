@@ -1,12 +1,12 @@
 /** Reads MuseScore files of versions 1 to 4 (.mscx, or taken out of .mscz). */
 import { exactDur } from '../model/duration'
-import { DRUMS, fromLof } from '../model/pitch'
+import { DRUMS, fromLof, midiOf } from '../model/pitch'
 import { neckOf, setTab, setTuning, tuningText } from '../model/tab'
 import { PPQ, type Fretted, type Jump, type MeasureInfo, type Play, type Score } from '../model/types'
-import { CLEFS, emit, harmonyXml, ticksOf, TYPES, type XEvent, type XPart } from './foreign'
+import { CLEFS, emit, harmonyXml, ticksOf, type XEvent, type XPart } from './foreign'
 import { fromMusicXml } from './musicxml-read'
-import { esc } from './mei'
-import { kid, kids, num, parseXml, path, text } from './xml'
+import { TYPE } from './names'
+import { esc, kid, kids, num, parseXml, path, text } from './xml'
 
 /** MuseScore's tonal pitch class counts fifths with C = 14. */
 const fromTpc = (tpc: number) => fromLof(tpc - 14)
@@ -259,7 +259,7 @@ export function fromMuseScore(src: string): Score {
               // notes joined by a tremolo look twice as long as they are
               const pair = kids(e, 'Tremolo').some((q) => text(q, 'subtype')?.startsWith('c'))
               const real = (pair || joined) && !mark ? exactDur(Math.round(fraction(text(e, 'duration')))) : undefined
-              if (real) Object.assign(ev, { type: Object.keys(TYPES).find((k) => TYPES[k] === real.base), dots: real.dots })
+              if (real) Object.assign(ev, { type: TYPE[real.base], dots: real.dots })
               joined = pair
               if (mark) Object.assign(ev, { grace: true, slash: mark === 'acciaccatura' })
               const key = old ? text(e, 'Tuplet') : tup
@@ -392,8 +392,7 @@ function notesOf(e: Element, ev: XEvent, chrom: number, drums: boolean, version:
     }
     // the file stores sounding pitch; tpc2 is the written spelling of transposing instruments
     const p = fromTpc((chrom && num(ne, 'tpc2')) || (num(ne, 'tpc') ?? 14))
-    const pc = [0, 2, 4, 5, 7, 9, 11]['CDEFGAB'.indexOf(p.step)] + p.alter
-    ev.notes.push({ ...p, octave: Math.round((midi - chrom - pc) / 12) - 1, tie })
+    ev.notes.push({ ...p, octave: Math.round((midi - chrom - midiOf({ ...p, octave: 0 })) / 12), tie })
   }
 }
 function harmony(e: Element, box?: Element, offset = 0): string {

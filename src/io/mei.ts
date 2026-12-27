@@ -6,9 +6,10 @@ import { drumOf, midiOf, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, measureOffset, meterAt } from '../model/score'
 import { drawn } from '../model/slash'
 import { articId, tabId, tabOf, tuningText, type Tab } from '../model/tab'
-import { PPQ, type ClefName, type Ev, type Jump, type Note, type Score, type Slash } from '../model/types'
+import { PPQ, type ClefName, type Ev, type Note, type Score, type Slash } from '../model/types'
+import { JUMP_TEXT } from './names'
+import { esc } from './xml'
 
-export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 const CLEF: Record<ClefName, string> = {
   G: 'shape="G" line="2"',
   F: 'shape="F" line="4"',
@@ -19,10 +20,6 @@ const CLEF: Record<ClefName, string> = {
 }
 const ACC: Record<string, string> = { '-2': 'ff', '-1': 'f', '0': 'n', '1': 's', '2': 'x' }
 const sig = (f: number) => (f === 0 ? '0' : Math.abs(f) + (f > 0 ? 's' : 'f'))
-export const JUMP_TEXT: Record<Jump, string> = {
-  segno: 'Segno', coda: 'Coda', toCoda: 'To Coda', fine: 'Fine', dc: 'D.C.', ds: 'D.S.',
-  dcFine: 'D.C. al Fine', dsFine: 'D.S. al Fine', dcCoda: 'D.C. al Coda', dsCoda: 'D.S. al Coda',
-}
 export const DIAGRAM_LINES = 3
 
 export interface MeiOptions {

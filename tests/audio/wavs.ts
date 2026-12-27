@@ -39,5 +39,5 @@ for (const f of files) {
   const peak = a.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
   if (peak < 0.5) for (let i = 0; i < a.length; i++) a[i] *= 0.5 / (peak || 1)
   const r = await runPitchModel(model, a)
-  for (const [k, v] of Object.entries({ audio: a, notes: r.notes, onsets: r.onsets, contours: r.contours })) fs.writeFileSync(`${cache}/${basename(f, '.wav')}${suffix === '-' ? '' : suffix}.${k}`, Buffer.from(v.buffer, v.byteOffset, v.byteLength))
+  for (const [k, v] of Object.entries({ audio: a, notes: r.notes, onsets: r.onsets })) fs.writeFileSync(`${cache}/${basename(f, '.wav')}${suffix === '-' ? '' : suffix}.${k}`, Buffer.from(v.buffer, v.byteOffset, v.byteLength))
 }

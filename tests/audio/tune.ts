@@ -10,7 +10,7 @@ const [cache, seed, secs] = process.argv.slice(2)
 const rd = (n: string) => { const b = fs.readFileSync(`${cache}/${n}`); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)) }
 const data = Object.keys(SONGS).map((name) => {
   const notes = rd(name + '.notes'); const L = rd(name + '.L')
-  const a = { T: notes.length / 88, dt: HOP / RATE, notes, onsets: rd(name + '.onsets'), contours: rd(name + '.contours') }
+  const a = { T: notes.length / 88, dt: HOP / RATE, notes, onsets: rd(name + '.onsets') }
   return { name, a, env: onsetEnvelope(a, fluxes(L, RATE, HOP).all), ref: buildTimeline(SONGS[name]()).notes.filter((x) => x.part === 0) }
 })
 const score = () => {

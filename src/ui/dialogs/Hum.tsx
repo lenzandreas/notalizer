@@ -103,7 +103,7 @@ export function HumDialog() {
     setWork(0)
     try {
       listener.current ??= new Listener()
-      const n = await listener.current.hum(audio, { bpm: quarters, start: t0.current - from + latency, fifths: 0 }, setWork)
+      const n = await listener.current.hum(audio, { bpm: quarters, start: t0.current - from + latency }, setWork)
       if (!alive.current) return
       if (!n.length) throw new Error('No melody was heard. Sing a little louder or closer to the microphone, on “la” or “da”.')
       setNotes(n)

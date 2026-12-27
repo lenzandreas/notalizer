@@ -25,5 +25,5 @@ for (const [name, make] of Object.entries(SONGS)) {
   const mono = L.map((x, i) => (x + R[i]) / 2)
   const a = await runPitchModel(model, mono)
   console.log(name, (L.length / RATE).toFixed(1) + 's', 'render', t1 - t0, 'model', Date.now() - t1, 'peak', Math.max(...mono.subarray(0, 100000)).toFixed(2))
-  for (const [k, v] of Object.entries({ L, R, notes: a.notes, onsets: a.onsets, contours: a.contours })) fs.writeFileSync(`${cache}/${name}.${k}`, Buffer.from(v.buffer, v.byteOffset, v.byteLength))
+  for (const [k, v] of Object.entries({ L, R, notes: a.notes, onsets: a.onsets })) fs.writeFileSync(`${cache}/${name}.${k}`, Buffer.from(v.buffer, v.byteOffset, v.byteLength))
 }

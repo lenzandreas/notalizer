@@ -1,5 +1,6 @@
 /** Text in scans: titles, chord names and lyrics. */
 import { unlessCancelled } from '../io/cancel'
+import { median } from '../model/numbers'
 import type { PageArt, Word } from './page'
 
 interface Box {
@@ -142,7 +143,6 @@ function tidy(t: string): string {
   if (c && c[2] && (c[3] || c[4])) return `${c[1]}#${c[3]}${c[4] ?? ''}`
   return t.replace(/(\/[A-H])[gfy4¥]$/, '$1#')
 }
-const median = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1]
 function space(art: PageArt): number {
   const long = art.h.filter((l) => l.x1 - l.x0 > art.width / 4).map((l) => l.y0)
   const gaps = long.slice(1).map((y, i) => y - long[i]).filter((g) => g > 3)

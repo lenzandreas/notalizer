@@ -1,8 +1,9 @@
 /** Common ground of the importers, which translate to MusicXML and read that, and the importer for MEI and ABC. */
+import { keyAlter } from '../model/pitch'
 import { PPQ, type Play, type Score, type Slash, type Step } from '../model/types'
-import { esc } from './mei'
 import { fromMusicXml } from './musicxml-read'
-import { kid, kids, parseXml, text } from './xml'
+import { BASE, CLEF, TYPE } from './names'
+import { esc, kid, kids, parseXml, text } from './xml'
 
 export interface XNote {
   step: Step
@@ -42,21 +43,14 @@ export interface XPart {
   staves: { clef: string }[]
   measures: { attributes: string; left?: string; right?: string; implicit?: boolean; voices: { staff: number; events: XEvent[] }[] }[]
 }
-export const TYPES: Record<string, number> = { whole: 1, half: 2, quarter: 4, eighth: 8, '16th': 16, '32nd': 32, '64th': 64 }
 export const ticksOf = (e: XEvent, full: number) => {
   if (e.full) return full
-  const b = (PPQ * 4) / (TYPES[e.type] ?? 4)
+  const b = (PPQ * 4) / (BASE[e.type] ?? 4)
   const d = 2 * b - b / 2 ** e.dots
   return e.tuplet ? (d * e.tuplet.den) / e.tuplet.num : d
 }
-export const CLEFS: Record<string, string> = {
-  G: '<sign>G</sign><line>2</line>',
-  F: '<sign>F</sign><line>4</line>',
-  C: '<sign>C</sign><line>3</line>',
-  T: '<sign>C</sign><line>4</line>',
-  G8: '<sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change>',
-  P: '<sign>percussion</sign>',
-}
+/** The names of clefs in MuseScore and our importers */
+export const CLEFS: Record<string, string> = { ...CLEF, G8: CLEF.G8vb, P: CLEF.perc }
 export function emit(meta: { title?: string; composer?: string; lyricist?: string; copyright?: string }, parts: XPart[], barTicks: (m: number) => number): string {
   const list = parts.map((p, i) => `<score-part id="P${i + 1}"><part-name>${esc(p.name)}</part-name>${p.abbr ? `<part-abbreviation>${esc(p.abbr)}</part-abbreviation>` : ''}${p.program !== undefined || p.percussion ? `<midi-instrument id="P${i + 1}-I1"><midi-channel>${p.percussion ? 10 : (i % 9) + 1}</midi-channel><midi-program>${(p.program ?? 0) + 1}</midi-program></midi-instrument>` : ''}</score-part>`)
   const body = parts.map((p, pi) => {
@@ -100,7 +94,7 @@ export const harmonyXml = (root: { step: string; alter: number }, kind: string, 
   `<harmony><root><root-step>${root.step}</root-step><root-alter>${root.alter}</root-alter></root><kind text="${esc(kind)}">${kind ? 'other' : 'major'}</kind>${bass ? `<bass><bass-step>${bass.step}</bass-step><bass-alter>${bass.alter}</bass-alter></bass>` : ''}${offset ? `<offset>${offset}</offset>` : ''}</harmony>`
 
 // ---------------------------------------------------------------- MEI
-const MEI_DUR: Record<string, string> = { '1': 'whole', '2': 'half', '4': 'quarter', '8': 'eighth', '16': '16th', '32': '32nd', '64': '64th', breve: 'whole' }
+const MEI_DUR: Record<string, string> = { ...TYPE, breve: 'whole' }
 const MEI_ACC: Record<string, number> = { s: 1, f: -1, n: 0, x: 2, ss: 2, ff: -2 }
 
 export function fromMei(src: string): Score {
@@ -183,7 +177,7 @@ export function fromMei(src: string): Score {
                 const g = x.getAttribute('accid.ges') ?? ac?.getAttribute('accid.ges')
                 const k = step + octave
                 if (w != null) acc.set(k, MEI_ACC[w] ?? 0)
-                const alter = w != null ? (MEI_ACC[w] ?? 0) : g != null ? (MEI_ACC[g] ?? 0) : (acc.get(k) ?? keyAlterOf(key, step))
+                const alter = w != null ? (MEI_ACC[w] ?? 0) : g != null ? (MEI_ACC[g] ?? 0) : (acc.get(k) ?? keyAlter(key, step))
                 const id = x.getAttribute('xml:id') ?? x.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'id')
                 ev.notes.push({ step, octave, alter, tie: /[im]/.test(x.getAttribute('tie') ?? c.getAttribute('tie') ?? '') || (!!id && tieFrom.has(id)) })
               }
@@ -239,8 +233,4 @@ export function fromMei(src: string): Score {
   // the title of the file may be empty and that of the work filled in
   const first = (n: string) => (head ? all(head, n).map((e) => e.textContent?.trim()).find(Boolean) : undefined)
   return fromMusicXml(emit({ title: first('title'), composer: first('composer') }, parts, (i) => lens[i]))
-}
-const keyAlterOf = (f: number, s: Step) => {
-  const i = 'FCGDAEB'.indexOf(s)
-  return f > 0 ? (i < f ? 1 : 0) : 6 - i < -f ? -1 : 0
 }
