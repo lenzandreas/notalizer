@@ -45,7 +45,7 @@ export const HELP: [string, [string, string][]][] = [
   ['Chords, words, playback', [
     ['K', 'Chord symbol at the selection'],
     ['H', 'Slashes instead of the notes, then with their rhythm, then the notes again'],
-    ['I', 'Tablature below the staff, on or off'],
+    ['I', 'Tablature below the staff, then alone, then none'],
     ['X', 'Tablature: play the note on another string'],
     ['L', 'Lyrics from the selected note'],
     ['Shift + L', 'Lyrics from a text'],

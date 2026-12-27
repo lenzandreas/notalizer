@@ -39,7 +39,7 @@ export function EntryField({ geo }: { geo: Geometry }) {
     if (!b || !sb) return null
     gap = sb.gap
     x = b.x - 4
-    y = Math.max(sb.top + gap * 7, 0) + entry.verse * gap * 2.4
+    y = (sb.tab?.only ? sb.bottom + gap * 1.6 : Math.max(sb.top + gap * 7, 0)) + entry.verse * gap * (sb.tab?.only ? 4.2 : 2.4)
   } else {
     const sb = geo.staves.find((s) => s.m === entry.m && s.part === entry.part && s.staff === 0)
     if (!sb) return null

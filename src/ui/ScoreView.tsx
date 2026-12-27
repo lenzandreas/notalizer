@@ -186,7 +186,7 @@ export function ScoreView() {
       S.writeNotes(at, st.rest ? [] : [slot.p])
       return
     }
-    const g = t.closest('g.note, g.rest, g.mRest, g.chord, g.harm, g.fret')
+    const g = (t.closest('g.verse')?.closest('g.tabGrp') ?? t.closest('g.note, g.rest, g.mRest, g.chord, g.tabGrp, g.harm, g.fret'))
     if (g?.classList.contains('harm') || g?.classList.contains('fret')) {
       const id = (g as SVGGElement).dataset.chord ?? g.id.replace(/^fd-/, '')
       S.set({ sel: { kind: 'chord', id }, panel: st.panel ? 'edit' : null })
@@ -252,7 +252,7 @@ export function ScoreView() {
     if (t.closest('g.harm, g.fret')) return S.startChord()
     const v = t.closest('g.verse')
     if (v) {
-      const id = v.closest('g.chord')?.id
+      const id = v.closest('g.chord, g.tabGrp')?.id
       const no = v.parentElement ? [...v.parentElement.querySelectorAll(':scope > g.verse')].indexOf(v) : 0
       if (id) {
         S.select(id)
@@ -301,7 +301,7 @@ export function ScoreView() {
           {loopBoxes.map((b, i) => (
             <div key={i} className="loop" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
           ))}
-          {caretBox && <div className="caret" style={{ left: caretBox.x - 3, top: caretBox.sb.top - caretBox.sb.gap * 1.5, height: caretBox.sb.gap * 7 }} />}
+          {caretBox && <div className="caret" style={{ left: caretBox.x - 3, top: caretBox.sb.top - caretBox.sb.gap * 1.5, height: (caretBox.sb.tab?.only ? caretBox.sb.bottom - caretBox.sb.top : caretBox.sb.gap * 4) + caretBox.sb.gap * 3 }} />}
           {write && ghost && (
             <div className="ghost" style={{ left: ghost.x, top: ghost.y - ghost.gap / 2, width: ghost.gap * 1.3, height: ghost.gap }}>
               <span>{ghost.label}</span>

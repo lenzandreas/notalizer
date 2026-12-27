@@ -1,7 +1,7 @@
 /** Reads MuseScore files of versions 1 to 4 (.mscx, or taken out of .mscz). */
 import { exactDur } from '../model/duration'
 import { DRUMS, fromLof } from '../model/pitch'
-import { neckOf, setTab, setTuning } from '../model/tab'
+import { neckOf, setTab, setTuning, tuningText } from '../model/tab'
 import { PPQ, type Fretted, type Jump, type MeasureInfo, type Score } from '../model/types'
 import { CLEFS, emit, harmonyXml, ticksOf, TYPES, type XEvent, type XPart } from './foreign'
 import { fromMusicXml } from './musicxml-read'
@@ -74,7 +74,7 @@ export function fromMuseScore(src: string): Score {
   }
 
   const parts: XPart[] = []
-  const necks: Partial<Record<number, { kind: Fretted; open: number[]; capo: number }>> = {}
+  const necks: Partial<Record<number, { kind: Fretted; open: number[]; capo: number; only: boolean }>> = {}
   let next = 0
   for (const pe of kids(score, 'Part')) {
     const inst = kid(pe, 'Instrument')
@@ -94,7 +94,7 @@ export function fromMuseScore(src: string): Score {
     const chrom = num(inst, 'transposeChromatic') ?? 0
     const drums = num(inst, 'useDrumset') === 1
     if (defs.some(tab) && !drums) {
-      necks[parts.length] = neckOf(kids(kid(inst, 'StringData'), 'string').map((q) => Number(q.textContent)), true)
+      necks[parts.length] = { ...neckOf(kids(kid(inst, 'StringData'), 'string').map((q) => Number(q.textContent)), true), only: defs.every(tab) }
       // the strings are found in the tablature, in the same order for each note name of a bar
       barsOf(staffEls.slice(next - count, next).find((_, i) => tab(defs[i]))!).forEach((me, m) => {
         for (const ne of me.getElementsByTagName('Note')) {
@@ -336,8 +336,12 @@ export function fromMuseScore(src: string): Score {
   infos.forEach((i, m) => s.measures[m] && Object.assign(s.measures[m], i))
   for (const [i, neck] of Object.entries(necks)) {
     if (!neck || s.parts[+i].clefs.length > 1) continue
-    setTab(s.parts[+i], neck.kind)
+    setTab(s.parts[+i], neck.kind, neck.only)
     setTuning(s.parts[+i], neck.open)
+    // the tuning is written again
+    const first = s.parts[+i].measures[0].staves[0][0][0]
+    const tuned = tuningText(s.parts[+i])
+    if (first?.text && tuned && first.text.startsWith(tuned)) first.text = first.text.slice(tuned.length).trim() || undefined
     if (neck.capo) s.settings.capo = neck.capo
   }
   return s

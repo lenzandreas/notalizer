@@ -106,6 +106,8 @@ export interface Part {
   clefs: ClefName[]
   /** Tablature below the staff */
   tab?: Fretted
+  /** The tablature is shown without the notes, with stems for the rhythm */
+  tabOnly?: boolean
   /** Open strings of the tablature as MIDI pitches, from the bottom line up, when it is not the usual tuning */
   tuning?: number[]
   spans: Span[]

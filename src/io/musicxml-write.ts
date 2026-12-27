@@ -80,6 +80,7 @@ function measure(s: Score, p: Part, pi: number, m: number, tab: Tab | undefined)
   if (m === 0 && tab) {
     const { capo } = tab
     attr += '<clef number="2"><sign>TAB</sign><line>5</line></clef>'
+    if (tab.only) attr += '<staff-details number="1" print-object="no"/>'
     attr += `<staff-details number="2"><staff-lines>${tab.open.length}</staff-lines>${tab.open
       .map((o, i) => {
         const q = spellMidi(o - capo, 0)
@@ -229,13 +230,13 @@ function tabEvent(tab: Tab, e: Ev, ticks: number, voice: number, before: Ev | un
   )
   const into = (n: Note) => tab.held.has(n.id) && !!before?.notes.some((x) => x.tie && midiOf(x) === midiOf(n))
   const notes = e.notes.filter((n) => tab.frets.has(n.id) && (into(n) || !tab.held.has(n.id)))
-  if (!notes.length) return `${graces.join('')}<note print-object="no"><rest${e.full ? ' measure="yes"' : ''}/><duration>${ticks}</duration>${tail}${type}${tm}<staff>2</staff>${marks ? `<notations>${marks}</notations>` : ''}</note>`
+  if (!notes.length) return `${graces.join('')}<note${tab.only && !e.notes.length ? '' : ' print-object="no"'}><rest${e.full ? ' measure="yes"' : ''}/><duration>${ticks}</duration>${tail}${type}${tm}<staff>2</staff>${marks ? `<notations>${marks}</notations>` : ''}</note>`
   return (
     graces.join('') +
     notes
       .map((n, k) => {
         const inn = into(n)
-        return `<note>${k ? '<chord/>' : ''}${pitchXml(n, tab.shift / 12)}<duration>${ticks}</duration>${inn ? '<tie type="stop"/>' : ''}${n.tie ? '<tie type="start"/>' : ''}${tail}${type}${tm}<stem>none</stem><staff>2</staff><notations>${inn ? '<tied type="stop"/>' : ''}${n.tie ? '<tied type="start"/>' : ''}${k ? '' : marks}${place(n)}</notations></note>`
+        return `<note>${k ? '<chord/>' : ''}${pitchXml(n, tab.shift / 12)}<duration>${ticks}</duration>${inn ? '<tie type="stop"/>' : ''}${n.tie ? '<tie type="start"/>' : ''}${tail}${type}${tm}${tab.only ? '' : '<stem>none</stem>'}<staff>2</staff><notations>${inn ? '<tied type="stop"/>' : ''}${n.tie ? '<tied type="start"/>' : ''}${k ? '' : marks}${place(n)}</notations></note>`
       })
       .join('')
   )

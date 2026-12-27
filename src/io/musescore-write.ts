@@ -42,28 +42,29 @@ export function toMuseScore(score: Score): string {
   let no = 0
   const parts = s.parts.map((p, pi) => {
     const tab = tabs[pi]
-    const staves = p.clefs.map((c, i) => {
+    const staves = (tab?.only ? [] : p.clefs).map((c, i) => {
       const kind = p.percussion ? '<StaffType group="percussion"><name>perc5Line</name><keysig>0</keysig></StaffType>' : '<StaffType group="pitched"><name>stdNormal</name></StaffType>'
       return `<Staff id="${++no}">${kind}${i === 0 && p.clefs.length > 1 ? `<bracket type="1" span="${p.clefs.length}" col="0"/><barLineSpan>1</barLineSpan>` : ''}${tab ? '<bracket type="0" span="2" col="0"/><barLineSpan>1</barLineSpan>' : ''}${c === 'G' ? '' : tag('defaultClef', CLEF[c])}</Staff>`
     })
     if (tab) {
       const n = tab.open.length
-      staves.push(`<Staff id="${++no}"><StaffType group="tablature"><name>tab${n > 3 && n < 7 ? n : 6}StrCommon</name><lines>${n}</lines><lineDistance>1.5</lineDistance><timesig>0</timesig><durations>0</durations><onLines>1</onLines><useNumbers>1</useNumbers></StaffType><defaultClef>${tabClef(tab)}</defaultClef></Staff>`)
+      staves.push(`<Staff id="${++no}"><StaffType group="tablature"><name>tab${n > 3 && n < 7 ? n : 6}StrCommon</name><lines>${n}</lines><lineDistance>1.5</lineDistance><timesig>${tab.only ? 1 : 0}</timesig><durations>0</durations>${tab.only ? '<stemless>0</stemless><showRests>1</showRests>' : ''}<onLines>1</onLines><useNumbers>1</useNumbers></StaffType><defaultClef>${tabClef(tab)}</defaultClef></Staff>`)
     }
     const sound = `<Channel><program value="${p.program}"/><controller ctrl="7" value="${Math.round(p.volume * 127)}"/><controller ctrl="10" value="${Math.min(127, Math.round(64 + p.pan * 63))}"/>${p.mute ? '<mute>1</mute>' : ''}</Channel>`
-    return `<Part>${staves.join('')}${tag('trackName', p.name)}<Instrument>${tag('longName', p.name)}${tag('shortName', p.abbr)}${tag('trackName', p.name)}${p.transpose.chrom ? `<transposeDiatonic>${p.transpose.dia}</transposeDiatonic><transposeChromatic>${p.transpose.chrom}</transposeChromatic>` : ''}${p.percussion ? '<useDrumset>1</useDrumset>' : ''}${p.clefs.map((c, i) => (i || c !== 'G' ? `<clef${i ? ` staff="${i + 1}"` : ''}>${CLEF[c]}</clef>` : '')).join('')}${tab ? `<clef staff="2">${tabClef(tab)}</clef><StringData><frets>24</frets>${tab.open.map((o) => `<string>${o}</string>`).join('')}</StringData>` : ''}${sound}</Instrument></Part>`
+    return `<Part>${staves.join('')}${tag('trackName', p.name)}<Instrument>${tag('longName', p.name)}${tag('shortName', p.abbr)}${tag('trackName', p.name)}${p.transpose.chrom ? `<transposeDiatonic>${p.transpose.dia}</transposeDiatonic><transposeChromatic>${p.transpose.chrom}</transposeChromatic>` : ''}${p.percussion ? '<useDrumset>1</useDrumset>' : ''}${(tab?.only ? [] : p.clefs).map((c, i) => (i || c !== 'G' ? `<clef${i ? ` staff="${i + 1}"` : ''}>${CLEF[c]}</clef>` : '')).join('')}${tab ? `<clef${tab.only ? '' : ' staff="2"'}>${tabClef(tab)}</clef><StringData><frets>24</frets>${tab.open.map((o) => `<string>${o}</string>`).join('')}</StringData>` : ''}${sound}</Instrument></Part>`
   })
   no = 0
   const music = s.parts.map((p, pi) => {
-    const staves = p.clefs.map((_, si) => {
+    const staves = (tabs[pi]?.only ? [] : p.clefs).map((_, si) => {
       const box = no++ ? '' : heading(s)
       return `<Staff id="${no}">${box}${s.measures.map((_, m) => measure(s, p, pi, si, m)).join('\n')}</Staff>`
     })
     const tab = tabs[pi]
     if (tab) {
-      const q = numbers(score.parts[pi], tab)
+      const q = numbers(tab.only ? p : score.parts[pi], tab)
       const only = { ...score, parts: score.parts.map((x, i) => (i === pi ? q : x)) }
-      staves.push(`<Staff id="${++no}">${s.measures.map((_, m) => measure(only, q, pi, 0, m, tab)).join('\n')}</Staff>`)
+      const box = no++ ? '' : heading(s)
+      staves.push(`<Staff id="${no}">${box}${s.measures.map((_, m) => measure(only, q, pi, 0, m, tab)).join('\n')}</Staff>`)
     }
     return staves.join('\n')
   })
@@ -78,6 +79,24 @@ const tabClef = (t: Tab) => (t.open.length === 4 ? 'TAB4' : 'TAB')
 /** A part reduced to what its tablature shows */
 function numbers(p: Part, tab: Tab): Part {
   const played = <T extends Note>(list: T[], before?: Ev) => list.filter((n) => tab.frets.has(n.id) && (!tab.held.has(n.id) || before?.notes.some((x) => x.tie && midiOf(x) === midiOf(n)))).map((n) => ({ ...n, octave: n.octave + tab.shift / 12 }))
+  const tuned = tuningText(p)
+  if (tab.only)
+    return {
+      ...p,
+      measures: p.measures.map((pm, m) => ({
+        ...pm,
+        clefs: undefined,
+        staves: pm.staves.map((st) =>
+          st.map((v, vi) =>
+            v.map((e, i) => ({
+              ...e,
+              ...(tuned && !m && !vi && !i && { text: e.text ? `${tuned} ${e.text}` : tuned }),
+              ...(!pm.slash?.[0] && { notes: played(e.notes, v[i - 1] ?? p.measures[m - 1]?.staves[0][vi]?.at(-1)), graces: e.graces?.map((g) => ({ ...g, notes: played(g.notes) })).filter((g) => g.notes.length) }),
+            })),
+          ),
+        ),
+      })),
+    }
   return {
     ...p,
     spans: [],
@@ -85,7 +104,7 @@ function numbers(p: Part, tab: Tab): Part {
       chords: [],
       staves: [
         pm.staves[0].map((v, vi) =>
-          v.map(({ lyrics: _l, artics: _a, dyn: _d, text: _t, beam: _b, graces, ...e }, i): Ev => ({ ...e, ...(!m && !vi && !i && { text: tuningText(p) }), notes: played(e.notes, v[i - 1] ?? p.measures[m - 1]?.staves[0][vi]?.at(-1)), ...(graces && { graces: graces.map((g) => ({ ...g, notes: played(g.notes) })).filter((g) => g.notes.length) }) })),
+          v.map(({ lyrics: _l, artics: _a, dyn: _d, text: _t, beam: _b, graces, ...e }, i): Ev => ({ ...e, ...(!m && !vi && !i && { text: tuned }), notes: played(e.notes, v[i - 1] ?? p.measures[m - 1]?.staves[0][vi]?.at(-1)), ...(graces && { graces: graces.map((g) => ({ ...g, notes: played(g.notes) })).filter((g) => g.notes.length) }) })),
         ),
       ],
     })),
@@ -106,7 +125,7 @@ function measure(s: Score, p: Part, pi: number, si: number, m: number, tab?: Tab
   const info = s.measures[m]
   const pm = p.measures[m]
   const len = measureLen(s, m)
-  const top = pi === 0 && si === 0 && !tab
+  const top = pi === 0 && si === 0 && (!tab || tab.only)
   let head = ''
   if (info.length) head += '<irregular>1</irregular>'
   if (info.repeatStart) head += '<startRepeat/>'
@@ -229,7 +248,7 @@ function event(s: Score, p: Part, pi: number, si: number, vi: number, at: Place,
   }
   if (e.artics?.includes('fermata')) o += '<Fermata><subtype>fermataAbove</subtype></Fermata>'
   const length = e.full ? `<durationType>measure</durationType><duration>${frac(ticks)}</duration>` : `${e.dur.dots ? `<dots>${e.dur.dots}</dots>` : ''}<durationType>${TYPE[e.dur.base]}</durationType>`
-  if (!e.notes.length) o += `<Rest>${tab ? '<visible>0</visible>' : ''}${length}</Rest>`
+  if (!e.notes.length) o += `<Rest>${tab && !tab.only ? '<visible>0</visible>' : ''}${length}</Rest>`
   else {
     const slash = p.measures[at.m].slash?.[si]
     const spell = (n: Note) => {
@@ -239,7 +258,7 @@ function event(s: Score, p: Part, pi: number, si: number, vi: number, at: Place,
       const shift = 7 * p.transpose.chrom - 12 * p.transpose.dia
       // both staves would be heard, so the tablature is silent
       const f = tab?.frets.get(n.id)
-      return `<pitch>${midiOf(n) + p.transpose.chrom}</pitch><tpc>${tpc(n) + shift}</tpc>${p.transpose.chrom ? `<tpc2>${tpc(n)}</tpc2>` : ''}${f ? `<fret>${f.fret}</fret><string>${f.string - 1}</string><play>0</play>` : ''}`
+      return `<pitch>${midiOf(n) + p.transpose.chrom}</pitch><tpc>${tpc(n) + shift}</tpc>${p.transpose.chrom ? `<tpc2>${tpc(n)}</tpc2>` : ''}${f ? `<fret>${f.fret}</fret><string>${f.string - 1}</string>${tab!.only ? '' : '<play>0</play>'}` : ''}`
     }
     for (const g of e.graces ?? []) o += `<Chord><durationType>${TYPE[g.base]}</durationType><${g.slash ? 'acciaccatura' : 'appoggiatura'}/>${g.notes.map((n) => `<Note>${spell(n)}</Note>`).join('')}</Chord>`
     const lyrics = (e.lyrics ?? []).map((l, i) => (l ? `<Lyrics>${i ? `<no>${i}</no>` : ''}${l.syl === 'single' ? '' : `<syllabic>${l.syl}</syllabic>`}<text>${esc(l.text)}</text></Lyrics>` : '')).join('')

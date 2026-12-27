@@ -104,7 +104,7 @@ export function fromMusicXml(src: string): Score {
     const slashing: (Slash | undefined)[] = []
     // staves with tablature, and their open strings as far as they are given
     const tabs = new Map<number, number[]>()
-    const strings = { own: 0, capo: 0 }
+    const strings = { own: 0, capo: 0, hidden: new Set<number>() }
 
     kids(xp, 'measure').forEach((xm, m) => {
       const info = s.measures[m]
@@ -149,6 +149,7 @@ export function fromMusicXml(src: string): Score {
             }
             for (const d of kids(e, 'staff-details')) {
               const i = Number(d.getAttribute('number') ?? 1) - 1
+              if (m === 0 && d.getAttribute('print-object') === 'no') strings.hidden.add(i)
               if (!tabs.has(i)) continue
               const open = kids(d, 'staff-tuning').map((q) => midiOf({ step: (text(q, 'tuning-step') ?? 'E') as Step, alter: num(q, 'tuning-alter') ?? 0, octave: num(q, 'tuning-octave') ?? 0 }))
               const lines = num(d, 'staff-lines')
@@ -337,7 +338,7 @@ export function fromMusicXml(src: string): Score {
       shortest[m] = Math.min(shortest[m], maxPos)
       tupId = {}
     })
-    const raised = tablature(part, bars, tabs, !own.size && !strings.capo)
+    const raised = tablature(part, bars, tabs, strings.hidden, !own.size && !strings.capo)
     const capo = strings.capo || raised
     if (capo && !own.size) s.settings.capo = capo
     raws.push({ part, bars })
@@ -387,12 +388,13 @@ interface Bar {
   slash: (Slash | undefined)[]
   heads: Heads[]
 }
-/** A staff with tablature repeats what the staff above says. Without one, its notes get an ordinary staff. */
-function tablature(part: Part, bars: Bar[], tabs: Map<number, number[]>, raised: boolean) {
+/** A staff with tablature repeats what the staff above says. Without one, its notes get an ordinary staff that is not shown. */
+function tablature(part: Part, bars: Bar[], tabs: Map<number, number[]>, hidden: Set<number>, raised: boolean) {
   if (!tabs.size || part.percussion) return 0
   const staves = [...part.clefs.keys()]
   const { kind, open, capo } = neckOf([...tabs.values()].find((o) => o.length) ?? [], raised)
   const keep = staves.filter((i) => !tabs.has(i))
+  const only = keep.every((i) => hidden.has(i))
   const all = bars.map((b) => [...b.voices].map(([key, list]) => ({ staff: +key.split(':')[0], notes: list.flatMap((r) => [...(r.ev.graces ?? []).flatMap((g) => g.notes), ...r.ev.notes]) })))
   if (!keep.length) {
     keep.push(0)
@@ -413,7 +415,7 @@ function tablature(part: Part, bars: Bar[], tabs: Map<number, number[]>, raised:
     b.heads = keep.map((i) => b.heads[i])
   }
   if (keep.length === 1) {
-    setTab(part, kind)
+    setTab(part, kind, only)
     setTuning(part, open)
   }
   return capo

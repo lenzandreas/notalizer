@@ -266,7 +266,7 @@ function Tablature({ part }: { part: number }) {
   return (
     <>
       <Field label="Tablature" row>
-        <select aria-label={`Tablature for ${p.name}`} value={p.tab ?? ''} onChange={(e) => S.showTab(part, (e.target.value as Fretted) || undefined)}>
+        <select aria-label={`Tablature for ${p.name}`} value={p.tab ?? ''} onChange={(e) => S.showTab(part, (e.target.value as Fretted) || undefined, p.tabOnly)}>
           <option value="">None</option>
           {(Object.keys(FRETTED) as Fretted[]).map((k) => (
             <option key={k} value={k}>
@@ -275,6 +275,7 @@ function Tablature({ part }: { part: number }) {
           ))}
         </select>
       </Field>
+      {tab && <Seg label="Show" value={tab.only ? 'only' : 'both'} items={[['both', 'Notes and tablature'], ['only', 'Only tablature']]} set={(v) => S.showTab(part, tab.kind, v === 'only')} />}
       {tab && <Tuning key={tab.kind} part={part} kind={tab.kind} />}
       {tab && (octaves > 0 || tab.capo > 0 || tab.outside.size > 0) && (
         <p className="tip">

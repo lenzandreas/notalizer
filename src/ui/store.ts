@@ -470,17 +470,18 @@ export function nextSlashes() {
 // ---------------------------------------------------------------- tablature
 /** The part of the selection */
 const partOfSel = (s = state) => (s.sel.kind === 'chord' ? findChord(s.score, s.sel.id)?.part : (selEvent(s)?.pos ?? s.caret)?.part) ?? s.viewPart ?? 0
-export function showTab(part: number, kind: Fretted | undefined) {
-  edit((d) => keepShapes(d, () => setTab(d.parts[part], kind)))
+export function showTab(part: number, kind: Fretted | undefined, only = false) {
+  edit((d) => keepShapes(d, () => setTab(d.parts[part], kind, only)))
 }
 export function tune(part: number, open: number[] | undefined) {
   edit((d) => keepShapes(d, () => setTuning(d.parts[part], open)), { key: 'tune-' + part })
 }
+/** Tablature below the notes, then alone, then none */
 export function toggleTab() {
   const part = partOfSel()
   const p = state.score.parts[part]
   if (p.percussion || p.clefs.length > 1) return toast(p.percussion ? 'Drums have no tablature.' : 'Tablature is only for instruments with one staff.')
-  showTab(part, p.tab ? undefined : guessKind(state.score, p))
+  showTab(part, p.tab && p.tabOnly ? undefined : (p.tab ?? guessKind(state.score, p)), !!p.tab && !p.tabOnly)
 }
 /** Where a note is played now */
 export function fretOf(id: string) {

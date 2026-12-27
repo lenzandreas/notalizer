@@ -71,7 +71,7 @@ export function fromGuitarPro(data: Uint8Array): Score {
     const [st] = t.staves
     if (st.isStringed && st.showTablature && p.clefs.length === 1) {
       const neck = neckOf(openOf(st))
-      setTab(p, neck.kind)
+      setTab(p, neck.kind, !st.showStandardNotation)
       setTuning(p, neck.open)
     }
   })

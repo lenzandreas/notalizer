@@ -22,6 +22,8 @@ export interface Tab {
   /** Open strings from the bottom line up, with the capo */
   open: number[]
   capo: number
+  /** Shown without the notes */
+  only: boolean
   /** By note id */
   frets: Map<string, Fret>
   /** Notes without a number of their own: tied to the one before, or the same in another voice */
@@ -274,7 +276,7 @@ export function tabOf(s: Score, part: number): Tab | undefined {
     const f = frets.get(from)
     if (f) frets.set(id, f)
   }
-  return { kind, open, capo, frets, held: new Set(held.keys()), shift, outside }
+  return { kind, open, capo, only: !!s.parts[part].tabOnly, frets, held: new Set(held.keys()), shift, outside }
 }
 
 /** All places on the neck for a note, from the top string down */
@@ -294,11 +296,13 @@ export function setString(s: Score, part: number, id: string, string: number | u
     else if (n.id === head || (struck.has(n.id) && n.string === string)) delete n.string
 }
 /** Turns tablature on or off; strings chosen for another instrument, and its tuning, mean nothing on this one. */
-export function setTab(p: Part, kind: Fretted | undefined) {
+export function setTab(p: Part, kind: Fretted | undefined, only = false) {
   if (p.tab && kind && p.tab !== kind) for (const n of notesOf(p)) delete n.string
   if (p.tuning && kind && (p.tab ?? neckOf(p.tuning).kind) !== kind) delete p.tuning
   if (kind) p.tab = kind
   else delete p.tab
+  if (kind && only) p.tabOnly = true
+  else delete p.tabOnly
 }
 /** Tunes the strings. Chosen strings count from the top line, so they stay when a low string is added. */
 export function setTuning(p: Part, open: number[] | undefined) {

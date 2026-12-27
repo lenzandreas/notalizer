@@ -146,6 +146,16 @@ describe('tablature', () => {
     expect(tabOf(b, 0)!.outside.size).toBe(0)
     expect(frets(b)).toBe('5:1 4:0 4:3 3:3')
   })
+  it('stands alone with rests, words and stems', () => {
+    const s = song('guitar', 'G4:4 r:4 D5:2~ | D5:2 C5:2')
+    events(s)[0].lyrics = [{ text: 'Oh', syl: 'single' }]
+    setTab(s.parts[0], 'guitar', true)
+    const doc = parse(toMei(s))
+    expect(all(doc, 'staffDef')).toHaveLength(1)
+    expect([all(doc, 'tabDurSym'), all(doc, 'rest'), all(doc, 'syl'), all(doc, 'note')].map((l) => l.length)).toEqual([4, 1, 1, 3])
+    setTab(s.parts[0], undefined)
+    expect('tabOnly' in s.parts[0]).toBe(false)
+  })
   it('names strings with flats when they are tuned down', () => {
     expect(TUNED.guitar.map(([n, o]) => `${n} ${stringNames(o).join('')}`)).toEqual(['Standard EADGBE', 'Drop D DADGBE', 'Half step down E♭A♭D♭G♭B♭E♭', 'Whole step down DGCFAD', 'Drop C CGCFAD', 'DADGAD DADGAD', 'Open D DADF♯AD', 'Open G DGDGBD', '7 strings BEADGBE'])
   })
@@ -239,6 +249,27 @@ describe('tablature in files', () => {
     const doc = parse(x)
     const second = all(doc, 'Staff').filter((e) => e.getAttribute('id') === '2')[1]
     expect(all(second, 'Note').every((n) => all(n, 'play')[0]?.textContent === '0')).toBe(true)
+  })
+  it('comes back when it stands alone', () => {
+    const s = song('guitar', 'G4:4 { A4:8 B4:8 C5:8 } D5:4 r:4 | D5:2~ D5:4 C5:4 | E4:4 G4:4 B4:2')
+    const p = s.parts[0]
+    setTab(p, 'guitar', true)
+    setTuning(p, [38, 45, 50, 55, 59, 64])
+    events(s)[0].lyrics = [{ text: 'Oh', syl: 'single' }]
+    events(s)[1].text = 'dolce'
+    p.measures[1].chords = [{ id: 'ch', tick: 0, root: { step: 'D', alter: 0 }, kind: '' }]
+    const xml = toMusicXml(s)
+    expect(all(parse(xml), 'staff-details').map((e) => e.getAttribute('print-object'))).toEqual(['no', null])
+    // MuseScore gets one staff with everything on it
+    const ms = toMuseScore(s)
+    expect(all(parse(ms), 'StaffType').map((e) => e.getAttribute('group'))).toEqual(['tablature'])
+    for (const back of [fromMusicXml(xml), fromMusicXml(xml.replace(/<miscellaneous>.*?<\/miscellaneous>/s, '')), fromMuseScore(ms)]) {
+      expect(validate(back)).toEqual([])
+      expect(back.parts[0]).toMatchObject({ tab: 'guitar', tabOnly: true, tuning: p.tuning })
+      expect(frets(back)).toBe(frets(s))
+      expect(events(back).map((e) => [e.dur, e.lyrics?.[0]?.text, e.text])).toEqual(events(s).map((e) => [e.dur, e.lyrics?.[0]?.text, e.text]))
+      expect(back.parts[0].measures[1].chords).toHaveLength(1)
+    }
   })
   it('keep any tuning', () => {
     for (const [kind, list] of Object.entries(TUNED))
