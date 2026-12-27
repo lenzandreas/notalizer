@@ -165,59 +165,100 @@ export function usedChords(s: Score, parts?: number[]) {
 
 /** Room for a number of 324 or 240 units on its line */
 const half = (fret: number, small = false) => (small ? 30 + 60 * String(fret).length : 45 + 81 * String(fret).length)
+interface TabStaff {
+  /** Left and right end, and the height of every line from the top */
+  a: number
+  b: number
+  ys: number[]
+  /** Where the lines are broken for numbers and letters */
+  gaps: [number, number][][]
+  extra: string
+}
+const TAB_STAFF = /(<g [^>]*id="tab-(\d+)-(\d+)-0"[^>]*>)((?:\s*<path [^>]*\/>)+)/g
 /**
  * What Verovio leaves to do in tablature: it gives grace notes a length of their own, so their small numbers are put in
- * afterwards; tied notes and slashes come as placeholders; and lines are broken for words below them.
+ * afterwards, as are the signs for playing; tied notes and slashes come as placeholders; and lines are broken for words below them.
  */
 function finishTabs(svg: string, s: Score, tabs: Tabs): string {
   if (!tabs.size) return svg
-  const at = new Map<string, { x: number; y: number }>()
-  for (const [, id, x, y] of svg.matchAll(/id="([^"]+)" class="note"[^>]*>\s*<text x="(-?\d+)" y="(-?\d+)"/g)) at.set(id, { x: +x, y: +y })
-  for (const [, id, x] of svg.matchAll(/id="([^"]+)" class="note"[^>]*>\s*<g [^>]*class="notehead"[^>]*>\s*<use [^>]*translate\((-?\d+)/g)) at.set(id, { x: +x + 95, y: 0 })
-  svg = svg.replace(/(<g [^>]*id="tab-(\d+)-(\d+)-0"[^>]*>)((?:\s*<path [^>]*\/>)+)/g, (all, open: string, m: string, part: string, paths: string) => {
+  const at = new Map<string, number>()
+  for (const [, id, x] of svg.matchAll(/id="([^"]+)" class="note"[^>]*>\s*<text x="(-?\d+)"/g)) at.set(id, +x)
+  for (const [, id, x] of svg.matchAll(/id="([^"]+)" class="note"[^>]*>\s*<g [^>]*class="notehead"[^>]*>\s*<use [^>]*translate\((-?\d+)/g)) at.set(id, +x + 95)
+  const staves = new Map<string, TabStaff>()
+  /** Where a number stands, and half its width */
+  const spots = new Map<string, { staff: TabStaff; x: number; w: number }>()
+  for (const [, , m, part, paths] of svg.matchAll(TAB_STAFF)) {
     const tab = tabs.get(+part)
-    if (!tab) return all
+    if (!tab) continue
     const old = linesOf(paths)
-    const [a, b] = [old[0].a, Math.max(...old.map((l) => l.b))]
     const ys = [...new Set(old.map((l) => l.y))].sort((p, q) => p - q)
-    const gaps = ys.map(() => [] as [number, number][])
-    let graces = ''
+    const staff: TabStaff = { a: old[0].a, b: Math.max(...old.map((l) => l.b)), ys, gaps: ys.map(() => []), extra: '' }
+    staves.set(`${m}.${part}`, staff)
+    const put = (id: string, x: number, small = false) => {
+      const { string, fret } = tab.frets.get(id)!
+      const w = half(fret, small)
+      staff.gaps[string - 1]?.push([x - w, x + w])
+      spots.set(id, { staff, x, w })
+      if (small) staff.extra += `<g id="${tabId(id)}" class="note"><text x="${x}" y="${ys[string - 1] + 80}" text-anchor="middle" font-size="0px"><tspan font-size="240px">${fret}</tspan></text></g>`
+    }
     for (const e of s.parts[+part].measures[+m].staves[0].flat()) {
-      const own = e.notes.flatMap((n) => {
-        const f = at.has(tabId(n.id)) ? tab.frets.get(n.id) : undefined
-        if (!f) return []
-        const { x } = at.get(tabId(n.id))!
-        gaps[f.string - 1]?.push([x - half(f.fret), x + half(f.fret)])
-        return [x - half(f.fret)]
-      })
-      const small = (e.graces ?? []).flatMap((g) => g.notes.filter((n) => tab.frets.has(n.id)).map((n) => ({ n, g, ...tab.frets.get(n.id)! })))
-      // without the notes above, they stand in a row before the number
-      const row = new Map<string, number>()
-      let left = Math.min(...own)
+      for (const n of e.notes) if (at.has(tabId(n.id)) && tab.frets.has(n.id)) put(n.id, at.get(tabId(n.id))!)
+      // without the notes above, grace notes stand in a row before the number
+      let left = Math.min(...e.notes.flatMap((n) => (spots.has(n.id) ? [spots.get(n.id)!.x - spots.get(n.id)!.w] : [])))
       for (const g of [...(e.graces ?? [])].reverse()) {
-        const wide = Math.max(0, ...small.filter((q) => q.g === g).map((q) => half(q.fret, true)))
-        row.set(g.id, left - wide - 20)
-        left -= 2 * wide + 20
-      }
-      for (const q of small) {
-        const x = (tab.only ? row.get(q.g.id) : at.get(q.n.id)?.x) ?? NaN
-        const y = ys[q.string - 1]
-        if (!Number.isFinite(x) || y === undefined) continue
-        gaps[q.string - 1].push([x - half(q.fret, true), x + half(q.fret, true)])
-        graces += `<g id="${tabId(q.n.id)}" class="note"><text x="${x}" y="${y + 80}" text-anchor="middle" font-size="0px"><tspan font-size="240px">${q.fret}</tspan></text></g>`
+        const notes = g.notes.filter((n) => tab.frets.has(n.id))
+        const w = Math.max(0, ...notes.map((n) => half(tab.frets.get(n.id)!.fret, true)))
+        for (const n of notes) {
+          const x = tab.only ? left - w - 20 : at.get(n.id)
+          if (x !== undefined && Number.isFinite(x)) put(n.id, x, true)
+        }
+        left -= 2 * w + 20
       }
     }
+  }
+  for (const tab of tabs.values())
+    for (const sign of tab.signs) {
+      const { string } = tab.frets.get(sign.id)!
+      const [p, q] = [spots.get(sign.id), sign.to ? spots.get(sign.to) : undefined]
+      if (typeof sign.kind === 'number') {
+        if (p) p.staff.extra += bend(p.x + p.w + 20, p.staff.ys[string - 1], p.staff.ys[0], sign.kind)
+        continue
+      }
+      const line = (staff: TabStaff, from: number, to: number, whole: boolean) => {
+        const y = staff.ys[string - 1]
+        const rise = tab.frets.get(sign.to!)!.fret > tab.frets.get(sign.id)!.fret ? 60 : -60
+        if (sign.kind === 'S') staff.extra += `<path class="play" d="M${from} ${y + rise} L${to} ${y - rise}" stroke="currentColor" stroke-width="30" fill="none"/>`
+        else {
+          const mid = Math.round((from + to) / 2)
+          staff.extra += `<path class="play" d="M${from} ${y - 135} Q${mid} ${y - 275} ${to} ${y - 135} Q${mid} ${y - 235} ${from} ${y - 135} Z" stroke="currentColor" stroke-width="10" fill="currentColor"/>`
+          if (!whole) return
+          staff.extra += `<text class="play" x="${mid}" y="${y - 245}" text-anchor="middle" font-size="210px" fill="currentColor">${sign.kind}</text>`
+          staff.gaps[string - 2]?.push([mid - 90, mid + 90])
+        }
+      }
+      // slides end at the numbers, arcs go from the middle of one to the other
+      const [l, r] = sign.kind === 'S' ? [(p?.w ?? 0) + 25, (q?.w ?? 0) + 25] : [45, 45]
+      if (p && q && p.staff.ys[0] === q.staff.ys[0] && q.x > p.x) line(p.staff, p.x + l, Math.max(p.x + l + 60, q.x - r), true)
+      else {
+        // the next note is on another line of the page, or on another page
+        if (p) line(p.staff, p.x + l, Math.max(p.x + l + 200, p.staff.b - 30), true)
+        if (q) line(q.staff, q.x - r - 330, q.x - r, false)
+      }
+    }
+  svg = svg.replace(TAB_STAFF, (all, open: string, m: string, part: string, paths: string) => {
+    const staff = staves.get(`${m}.${part}`)
+    if (!staff) return all
     const width = /stroke-width="(\d+)"/.exec(paths)![1]
-    const lines = ys.flatMap((y, i) => {
-      let from = a
+    const lines = staff.ys.flatMap((y, i) => {
+      let from = staff.a
       const out: string[] = []
-      for (const [p, q] of [...gaps[i].sort((g, h) => g[0] - h[0]), [b, b]]) {
+      for (const [p, q] of [...staff.gaps[i].sort((g, h) => g[0] - h[0]), [staff.b, staff.b]]) {
         if (p > from) out.push(`<path d="M${from} ${y} L${p} ${y}" stroke-width="${width}" />`)
         from = Math.max(from, q)
       }
       return out
     })
-    return open + lines.join('') + graces
+    return open + lines.join('') + staff.extra
   })
   return svg
     .replace(new RegExp(`(<g id="(${TAB_SLASH}|${TAB_HELD})[^"]*"[^>]*>)\\s*<text x="(-?\\d+)" y="(-?\\d+)"[\\s\\S]*?</text>`, 'g'), (_all, open: string, kind: string, x: string, y: string) => open + (kind === TAB_SLASH ? `<path d="M${+x - 110} ${+y + 170} L${+x + 110} ${+y - 390}" stroke-width="80" />` : ''))
@@ -226,6 +267,15 @@ function finishTabs(svg: string, s: Score, tabs: Tabs): string {
     .replace(/font-size="(\d+)px">-</g, (all, n: string) => (+n > 400 ? 'font-size="378px">-<' : all))
     // plain slashes have no rhythm
     .replace(/(<g id="sl-[^"]*" class="tabGrp"[^>]*>\s*)<g [^>]*class="tabDurSym"[^>]*>(?:\s*<g [^>]*class="stem"[^>]*>[\s\S]*?<\/g>)?\s*<\/g>/g, '$1')
+}
+/** An arrow from a number up over the staff, with how far to bend */
+function bend(x: number, y: number, top: number, by: 1 | 2 | 3): string {
+  const [tx, ty] = [x + 130, top - 210]
+  return (
+    `<path class="play" d="M${x} ${y} Q${tx} ${y} ${tx} ${Math.min(y - 130, ty + 90)} L${tx} ${ty + 70}" stroke="currentColor" stroke-width="25" fill="none"/>` +
+    `<path class="play" d="M${tx - 48} ${ty + 95} L${tx + 48} ${ty + 95} L${tx} ${ty} Z" stroke="none" fill="currentColor"/>` +
+    `<text class="play" x="${tx}" y="${ty - 45}" text-anchor="middle" font-size="210px" fill="currentColor">${{ 1: '½', 2: 'full', 3: '1½' }[by]}</text>`
+  )
 }
 /** Verovio typesets accidentals in chord names with figured-bass glyphs; these are their text equivalents. */
 const ACCIDENTALS = ['♭♭', '♭', '♮', '♯', '♯♯']

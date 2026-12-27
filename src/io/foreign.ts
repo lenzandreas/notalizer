@@ -1,5 +1,5 @@
 /** Common ground of the importers, which translate to MusicXML and read that, and the importer for MEI and ABC. */
-import { PPQ, type Score, type Slash, type Step } from '../model/types'
+import { PPQ, type Play, type Score, type Slash, type Step } from '../model/types'
 import { esc } from './mei'
 import { fromMusicXml } from './musicxml-read'
 import { kid, kids, parseXml, text } from './xml'
@@ -12,6 +12,7 @@ export interface XNote {
   tieEnd?: boolean
   /** String to play it on, 1 is the highest */
   string?: number
+  play?: Play
 }
 export interface XEvent {
   notes: XNote[]
@@ -81,7 +82,7 @@ export function emit(meta: { title?: string; composer?: string; lyricist?: strin
           if (!e.notes.length) o += `<note${e.hidden ? ' print-object="no"' : ''}><rest${e.full ? ' measure="yes"' : ''}/><duration>${d}</duration>${tail}${nt ? `<notations>${nt}</notations>` : ''}</note>`
           e.notes.forEach((n, i) => {
             const pitch = p.percussion ? `<unpitched><display-step>${n.step}</display-step><display-octave>${n.octave}</display-octave></unpitched>` : `<pitch><step>${n.step}</step><alter>${n.alter}</alter><octave>${n.octave}</octave></pitch>`
-            o += `<note>${e.grace ? `<grace${e.slash === false ? '' : ' slash="yes"'}/>` : ''}${i ? '<chord/>' : ''}${pitch}${e.grace ? '' : `<duration>${d}</duration>`}${n.tie ? '<tie type="start"/>' : ''}${tail}${e.heads ? `${e.heads === 'beats' ? '<stem>none</stem>' : ''}<notehead>slash</notehead>` : ''}${(i === 0 && nt) || n.string ? `<notations>${i ? '' : nt}${n.string ? `<technical><string>${n.string}</string></technical>` : ''}</notations>` : ''}${i === 0 ? ly : ''}</note>`
+            o += `<note>${e.grace ? `<grace${e.slash === false ? '' : ' slash="yes"'}/>` : ''}${i ? '<chord/>' : ''}${pitch}${e.grace ? '' : `<duration>${d}</duration>`}${n.tie ? '<tie type="start"/>' : ''}${tail}${e.heads ? `${e.heads === 'beats' ? '<stem>none</stem>' : ''}<notehead>slash</notehead>` : ''}${(i === 0 && nt) || n.string || n.play ? `<notations>${i ? '' : nt}${n.play === 'slide' ? '<slide type="start"/>' : ''}${n.string || n.play ? `<technical>${n.string ? `<string>${n.string}</string>` : ''}${n.play === 'hammer' ? '<hammer-on type="start">H</hammer-on>' : typeof n.play === 'number' ? `<bend><bend-alter>${n.play}</bend-alter></bend>` : ''}</technical>` : ''}</notations>` : ''}${i === 0 ? ly : ''}</note>`
           })
           o += e.after ?? ''
         }

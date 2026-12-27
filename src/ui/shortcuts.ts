@@ -47,6 +47,7 @@ export const HELP: [string, [string, string][]][] = [
     ['H', 'Slashes instead of the notes, then with their rhythm, then the notes again'],
     ['I', 'Tablature below the staff, then alone, then none'],
     ['X', 'Tablature: play the note on another string'],
+    ['W', 'Tablature: hammer-on or pull-off, slide, bends, none'],
     ['L', 'Lyrics from the selected note'],
     ['Shift + L', 'Lyrics from a text'],
     ['Space', 'Play or pause'],
@@ -165,6 +166,8 @@ export function onKey(e: KeyboardEvent) {
       return S.nextSlashes()
     case 'i':
       return S.toggleTab()
+    case 'w':
+      return S.nextPlay()
     case 'x':
       return S.nextString(e.shiftKey ? -1 : 1)
     case 'j':

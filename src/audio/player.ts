@@ -1,7 +1,8 @@
 import { WorkletSynthesizer } from 'spessasynth_lib'
 import { chordMidi, transposeChord, type ChordName } from '../model/chords'
 import { drumOf, midiOf } from '../model/pitch'
-import { buildTimeline, type Timeline } from '../model/timeline'
+import { buildTimeline, WHEEL, wheelValue, type Timeline } from '../model/timeline'
+import { tabKind } from '../model/tab'
 import type { Note, Score } from '../model/types'
 import type { Recording } from '../transcribe/client'
 import { audible, channelOf, CHORD_CHANNEL } from './offline'
@@ -70,6 +71,7 @@ export class Player {
   private t0 = 0
   private cursor = 0
   private beatCursor = 0
+  private wheelCursor = 0
   private stopAt = Infinity
   opts: PlayOptions = { speed: 1, metronome: false, countIn: 0, trainer: 0 }
   onEnd: () => void = () => {}
@@ -131,6 +133,11 @@ export class Player {
   }
   private silence() {
     this.synth?.stopAll()
+    // changes of pitch may be on their way already, so the wheels go back once more after them
+    this.score?.parts.forEach((p, i) => {
+      if (!tabKind(p)) return
+      for (const wait of [0, AHEAD + 0.02]) this.synth?.pitchWheel(channelOf(this.score!, i), wheelValue(0), { time: this.now() + wait })
+    })
     this.tape?.silence()
   }
   private mix() {
@@ -144,6 +151,7 @@ export class Player {
       y.programChange(ch, p.percussion ? 0 : p.program)
       y.controllerChange(ch, 7, Math.round(p.volume * 127))
       y.controllerChange(ch, 10, Math.round(64 + p.pan * 63))
+      if (!p.percussion) y.pitchWheelRange(ch, WHEEL)
     })
     y.programChange(CHORD_CHANNEL, s.settings.chordProgram)
     y.controllerChange(CHORD_CHANNEL, 7, 80)
@@ -162,6 +170,8 @@ export class Player {
     const tl = this.tl!
     this.cursor = tl.notes.findIndex((n) => n.t >= pos - 1e-4)
     if (this.cursor < 0) this.cursor = tl.notes.length
+    this.wheelCursor = tl.wheel.findIndex((w) => w.t >= pos - 1e-4)
+    if (this.wheelCursor < 0) this.wheelCursor = tl.wheel.length
     this.tape?.reset()
     this.beatCursor = tl.beats.findIndex((n) => n.t >= pos - 1e-4)
     if (this.beatCursor < 0) this.beatCursor = tl.beats.length
@@ -201,6 +211,11 @@ export class Player {
     const end = opts.loop?.[1] ?? tl.duration
     const horizon = this.now() + AHEAD
     const ctxOf = (t: number) => this.t0 + (t - this.origin) / opts.speed
+    for (; this.wheelCursor < tl.wheel.length; this.wheelCursor++) {
+      const w = tl.wheel[this.wheelCursor]
+      if (ctxOf(w.t) > horizon || w.t >= end - 1e-4) break
+      synth.pitchWheel(channelOf(score, w.part), wheelValue(w.by), { time: ctxOf(w.t) })
+    }
     for (; this.cursor < tl.notes.length; this.cursor++) {
       const n = tl.notes[this.cursor]
       const at = ctxOf(n.t)
@@ -228,6 +243,7 @@ export class Player {
           opts.speed = Math.min(1, +(opts.speed + opts.trainer).toFixed(2))
           this.onSpeed(opts.speed)
         }
+        for (const part of new Set(tl.wheel.map((w) => w.part))) synth.pitchWheel(channelOf(score, part), wheelValue(0), { time: at })
         this.anchor(opts.loop[0], at)
       } else if (this.stopAt === Infinity) this.stopAt = ctxOf(end) + 0.3
     }

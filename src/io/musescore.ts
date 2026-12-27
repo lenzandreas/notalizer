@@ -2,7 +2,7 @@
 import { exactDur } from '../model/duration'
 import { DRUMS, fromLof } from '../model/pitch'
 import { neckOf, setTab, setTuning, tuningText } from '../model/tab'
-import { PPQ, type Fretted, type Jump, type MeasureInfo, type Score } from '../model/types'
+import { PPQ, type Fretted, type Jump, type MeasureInfo, type Play, type Score } from '../model/types'
 import { CLEFS, emit, harmonyXml, ticksOf, TYPES, type XEvent, type XPart } from './foreign'
 import { fromMusicXml } from './musicxml-read'
 import { esc } from './mei'
@@ -80,7 +80,9 @@ export function fromMuseScore(src: string): Score {
     const inst = kid(pe, 'Instrument')
     const defs = kids(pe, 'Staff')
     const count = Math.max(1, defs.length)
-    const picked = new Map<string, (number | undefined)[]>()
+    /** Slurs that are read as hammer-ons */
+    const arcs = new Set<Element | undefined>()
+    const picked = new Map<string, { string?: number; play?: Play }[]>()
     let els = staffEls.slice(next, next + count)
     let mine = defs
     next += count
@@ -96,11 +98,27 @@ export function fromMuseScore(src: string): Score {
     if (defs.some(tab) && !drums) {
       necks[parts.length] = { ...neckOf(kids(kid(inst, 'StringData'), 'string').map((q) => Number(q.textContent)), true), only: defs.every(tab) }
       // the strings are found in the tablature, in the same order for each note name of a bar
-      barsOf(staffEls.slice(next - count, next).find((_, i) => tab(defs[i]))!).forEach((me, m) => {
+      const tabBars = barsOf(staffEls.slice(next - count, next).find((_, i) => tab(defs[i]))!)
+      // a slur over two notes in tablature is a hammer-on or a pull-off
+      const legato = new Set<Element>()
+      for (let v = 0; v < 4; v++) {
+        const row = tabBars.flatMap((me) => kids(kids(me, 'voice')[v], 'Chord'))
+        const slur = (c: Element | undefined, end: string) => kids(c, 'Spanner').find((x) => /^(Slur|HammerOnPullOff)$/.test(x.getAttribute('type') ?? '') && kid(x, end))
+        row.forEach((c, i) => {
+          // the slur of a tied note goes over the ties
+          let k = i + 1
+          while (row[k] && !slur(row[k], 'prev') && kids(row[k], 'Note').some((n) => kids(n, 'Spanner').some((x) => x.getAttribute('type') === 'Tie' && kid(x, 'prev')))) k++
+          const [from, to] = [slur(c, 'next'), slur(row[k], 'prev')]
+          if (!from || !to) return
+          legato.add(c)
+          arcs.add(from).add(to)
+        })
+      }
+      tabBars.forEach((me, m) => {
         for (const ne of me.getElementsByTagName('Note')) {
           const key = `${m}:${(num(ne, 'pitch') ?? 0) % 12}`
           const at = num(ne, 'string')
-          picked.set(key, [...(picked.get(key) ?? []), at === undefined ? undefined : at + 1])
+          picked.set(key, [...(picked.get(key) ?? []), { ...(at !== undefined && { string: at + 1 }), play: playOf(ne, legato) }])
         }
       })
     }
@@ -252,7 +270,7 @@ export function fromMuseScore(src: string): Score {
                 t.last = ev
               }
               notesOf(e, ev, chrom, drums, version)
-              kids(e, 'Note').forEach((ne, i) => !drums && ev.notes[i] && (ev.notes[i].string = picked.get(`${m}:${(num(ne, 'pitch') ?? 0) % 12}`)?.shift()))
+              kids(e, 'Note').forEach((ne, i) => !drums && ev.notes[i] && Object.assign(ev.notes[i], picked.get(`${m}:${(num(ne, 'pitch') ?? 0) % 12}`)?.shift()))
               for (const l of kids(e, 'Lyrics')) (ev.lyrics ??= []).push({ verse: num(l, 'no') ?? 0, text: words(kid(l, 'text')), syl: text(l, 'syllabic') ?? 'single' })
               let nt = ''
               for (const a of kids(e, 'Articulation')) {
@@ -273,7 +291,7 @@ export function fromMuseScore(src: string): Score {
                   nt += `<slur type="start" number="${slurNo}"/>`
                 } else if (open.has(id)) nt += `<slur type="stop" number="${open.get(id)!.no}"/>`
               }
-              for (const s of kids(e, 'Spanner').filter((q) => q.getAttribute('type') === 'Slur')) {
+              for (const s of kids(e, 'Spanner').filter((q) => q.getAttribute('type') === 'Slur' && !arcs.has(q))) {
                 const [to, back] = [kid(kid(s, 'next'), 'location'), kid(kid(s, 'prev'), 'location')]
                 if (back) {
                   const id = `${v}@${Math.round(goal(abs, m, back))}`
@@ -355,6 +373,13 @@ const endings = (v: Element | undefined) => {
   return l.length ? l : [1]
 }
 
+function playOf(ne: Element, legato: Set<Element>): Play | undefined {
+  if (legato.has(ne.parentElement!)) return 'hammer'
+  if (kids(ne, 'Spanner').some((x) => x.getAttribute('type') === 'Glissando' && kid(x, 'next'))) return 'slide'
+  // a whole tone is 100
+  const by = Math.max(0, ...kids(kid(ne, 'Bend'), 'point').map((p) => Number(p.getAttribute('pitch')) || 0)) / 50
+  return by > 0 ? (Math.max(1, Math.min(3, Math.round(by))) as Play) : undefined
+}
 function notesOf(e: Element, ev: XEvent, chrom: number, drums: boolean, version: number) {
   for (const ne of kids(e, 'Note')) {
     const midi = num(ne, 'pitch') ?? 60

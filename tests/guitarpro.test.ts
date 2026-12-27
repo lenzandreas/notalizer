@@ -58,3 +58,10 @@ test('a Guitar Pro file keeps its tuning', () => {
   expect(first(0, 2)).toEqual({ string: 6, fret: 3 })
   expect(first(1, 0)).toEqual({ string: 5, fret: 1 })
 })
+
+test('a Guitar Pro file keeps hammer-ons, slides and bends', () => {
+  const s = fromGuitarPro(file(`\\track "Guitar" \\staff {score tabs} \\tuning E4 B3 G3 D3 A2 E2 \\instrument 25
+0.1{h}.4 3.1{h}.4 0.1.4 5.2{ss}.4 | 7.2{sl}.4 8.2.4 7.3{b (0 4)}.4 5.3{b (0 2)}.4 | 5.3{b (0 0)}.2 5.3{b (0 6)}.2`))
+  expect(s.parts[0].measures.flatMap((m) => m.staves[0][0].map((e) => e.notes[0].play))).toEqual(['hammer', 'hammer', undefined, 'slide', 'slide', undefined, 2, 1, undefined, 3])
+  expect(tabOf(s, 0)!.signs.map((x) => x.kind)).toEqual(['H', 'P', 'S', 'S', 2, 1, 3])
+})

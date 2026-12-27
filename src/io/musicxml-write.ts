@@ -3,7 +3,7 @@ import { qualityOf, voicingFor } from '../model/chords'
 import { evTicks } from '../model/duration'
 import { drumOf, keyAlter, midiOf, spellMidi, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, meterAt } from '../model/score'
-import { diagramStrings, tabOf, tuningText, type Tab } from '../model/tab'
+import { diagramStrings, tabOf, tuningText, type Sign, type Tab } from '../model/tab'
 import { PPQ, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score, type Slash } from '../model/types'
 import { esc, JUMP_TEXT } from './mei'
 
@@ -209,8 +209,8 @@ function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: numbe
   return pre + beam + graces + notes + post
 }
 const pitchXml = (n: Note, octaves = 0) => `<pitch><step>${n.step}</step>${n.alter ? `<alter>${n.alter}</alter>` : ''}<octave>${n.octave + octaves}</octave></pitch>`
-/** A string chosen by hand, which the tablature staff does not tell from the others */
-const chosen = (n: Note) => (n.string ? `<?notalizer string-${n.string}?>` : '')
+/** A string chosen by hand, which the tablature staff does not tell from the others, and how the note is played */
+const chosen = (n: Note) => (n.string || n.play ? `<?notalizer ${[n.string && `string-${n.string}`, n.play && `play-${n.play}`].filter(Boolean).join(' ')}?>` : '')
 /** An event of the tablature staff, for other programs */
 function tabEvent(tab: Tab, e: Ev, ticks: number, voice: number, before: Ev | undefined, prev: Ev | undefined, next: Ev | undefined): string {
   const tail = `<voice>${voice + 5}</voice>`
@@ -220,7 +220,11 @@ function tabEvent(tab: Tab, e: Ev, ticks: number, voice: number, before: Ev | un
   const marks = tup ? `${prev?.tuplet?.id !== tup.id ? '<tuplet type="start" show-number="none" bracket="no"/>' : ''}${next?.tuplet?.id !== tup.id ? '<tuplet type="stop"/>' : ''}` : ''
   const place = (n: Note) => {
     const f = tab.frets.get(n.id)!
-    return `<technical><string>${f.string}</string><fret>${f.fret}</fret></technical>`
+    const legato = (x: Sign, type: string) => (x.kind === 'H' ? `<hammer-on type="${type}" number="${f.string}">H</hammer-on>` : x.kind === 'P' ? `<pull-off type="${type}" number="${f.string}">P</pull-off>` : '')
+    const slide = (x: Sign, type: string) => (x.kind === 'S' ? `<slide type="${type}" line-type="solid" number="${f.string}"/>` : '')
+    const [into, from] = [tab.signs.filter((x) => x.to === n.id), tab.signs.filter((x) => x.id === n.id)]
+    const both = (fn: typeof slide) => into.map((x) => fn(x, 'stop')).join('') + from.map((x) => fn(x, 'start')).join('')
+    return `${both(slide)}<technical><string>${f.string}</string><fret>${f.fret}</fret>${both(legato)}${from.map((x) => (typeof x.kind === 'number' ? `<bend><bend-alter>${x.kind}</bend-alter></bend>` : '')).join('')}</technical>`
   }
   const graces = (e.graces ?? []).map((g) =>
     g.notes

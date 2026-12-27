@@ -1,6 +1,6 @@
 /** Renders a score to PCM without an audio device; used for audio export and in tests. */
 import { SoundBankLoader, SpessaSynthProcessor } from 'spessasynth_core'
-import { buildTimeline, type Timeline } from '../model/timeline'
+import { buildTimeline, WHEEL, wheelValue, type Timeline } from '../model/timeline'
 import type { Score } from '../model/types'
 
 export const CHORD_CHANNEL = 15
@@ -29,13 +29,15 @@ export async function renderAudio(s: Score, bank: ArrayBuffer, rate = 44100, pro
   })
   synth.programChange(CHORD_CHANNEL, s.settings.chordProgram)
   synth.controllerChange(CHORD_CHANNEL, 7, 80)
-  type E = { t: number; on: boolean; ch: number; midi: number; vel: number }
+  for (const part of new Set(tl.wheel.map((w) => w.part))) for (const [c, v] of [[101, 0], [100, 0], [6, WHEEL], [38, 0]]) synth.controllerChange(channelOf(s, part), c as 6, v)
+  type E = { t: number; on: boolean; ch: number; midi: number; vel: number; wheel?: number }
   const ev: E[] = []
   for (const n of tl.notes) {
     if (!audible(s, n.part)) continue
     const ch = channelOf(s, n.part)
     ev.push({ t: n.t, on: true, ch, midi: n.midi, vel: Math.max(1, Math.round(n.vel * 110)) }, { t: n.t + n.dur, on: false, ch, midi: n.midi, vel: 0 })
   }
+  for (const w of tl.wheel) ev.push({ t: w.t, on: false, ch: channelOf(s, w.part), midi: 0, vel: 0, wheel: wheelValue(w.by) })
   ev.sort((a, b) => a.t - b.t || Number(a.on) - Number(b.on))
   const total = Math.ceil((tl.duration + 2) * rate)
   const L = new Float32Array(total)
@@ -46,7 +48,8 @@ export async function renderAudio(s: Score, bank: ArrayBuffer, rate = 44100, pro
     const t = i / rate
     while (k < ev.length && ev[k].t <= t) {
       const e = ev[k++]
-      if (e.on) synth.noteOn(e.ch, e.midi, e.vel)
+      if (e.wheel !== undefined) synth.pitchWheel(e.ch, e.wheel)
+      else if (e.on) synth.noteOn(e.ch, e.midi, e.vel)
       else synth.noteOff(e.ch, e.midi)
     }
     synth.process(L, R, i, Math.min(BLOCK, total - i))

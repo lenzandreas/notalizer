@@ -4,7 +4,7 @@ import { evTicks } from './duration'
 import { midiOf, nameOf, spellPc } from './pitch'
 import { measureLen } from './score'
 import { slashAt } from './slash'
-import { PPQ, type Ev, type Fretted, type Note, type Part, type Score } from './types'
+import { PPQ, type Ev, type Fretted, type Note, type Part, type Play, type Score } from './types'
 
 /** Open strings from the bottom line to the top line, and the number of frets */
 export const FRETTED: Record<Fretted, { name: string; open: number[]; frets: number }> = {
@@ -32,6 +32,7 @@ export interface Tab {
   shift: number
   /** Notes that cannot be played */
   outside: Set<string>
+  signs: Sign[]
 }
 /** Id of the number of a note or event on the page */
 export const tabId = (id: string) => 'tb-' + id
@@ -113,6 +114,55 @@ export function neckOf(open: number[], raised = false): { kind: Fretted; open: n
         if (capo > 0 && capo < 8 && same(open, o.map((x) => x + capo))) return { kind, open: o, capo }
       }
   return { kind: open.length === 4 ? (Math.min(...open) > 40 ? 'ukulele' : 'bass') : Math.max(...open) < 56 ? 'bass' : 'guitar', open, capo: 0 }
+}
+
+/** The notes to which others lead with a hammer-on or a slide, by the id of the first; with `all`, those to which they could lead */
+export function landings(s: Score, part: number, all = false): Map<string, Note> {
+  const out = new Map<string, Note>()
+  const p = s.parts[part]
+  for (let voice = 0; voice < 4; voice++) {
+    // notes one after the other; slashes and bars without the voice are in between
+    const row = p.measures.flatMap((pm, m) => {
+      const v = pm.staves[0][voice]
+      return v?.length && !slashAt(s, part, 0, m) ? v.flatMap((e) => [...(e.graces ?? []).map((g) => g.notes), e.notes]) : [[]]
+    })
+    row.forEach((notes, i) => {
+      const taken = new Set<string>()
+      for (const n of notes) {
+        if (!all && n.play !== 'hammer' && n.play !== 'slide') continue
+        let k = i
+        for (let last: Note | undefined = n; last?.tie; ) {
+          last = row[k + 1]?.find((x) => midiOf(x) === midiOf(n))
+          if (last) k++
+        }
+        const far = (x: Note) => Math.abs(midiOf(x) - midiOf(n))
+        const to = (row[k + 1] ?? []).filter((x) => far(x) > 0 && far(x) <= 12 && !taken.has(x.id)).sort((a, b) => far(a) - far(b))[0]
+        if (!to) continue
+        taken.add(to.id)
+        out.set(n.id, to)
+      }
+    })
+  }
+  return out
+}
+export interface Sign {
+  /** The note that has the sign, and the one it leads to */
+  id: string
+  to?: string
+  /** Hammer-on, pull-off, slide, or a bend by so many semitones */
+  kind: 'H' | 'P' | 'S' | 1 | 2 | 3
+}
+/** How the notes are played, as far as both notes of a pair are on the same string */
+function signsOf(s: Score, part: number, frets: Map<string, Fret>, lands: Map<string, Note>): Sign[] {
+  return notesOf(s.parts[part]).flatMap((n): Sign[] => {
+    const a = n.play && frets.get(n.id)
+    if (!a) return []
+    if (typeof n.play === 'number') return [{ id: n.id, kind: n.play }]
+    const to = lands.get(n.id)
+    const b = to && frets.get(to.id)
+    if (!b || a.string !== b.string) return []
+    return [{ id: n.id, to: to.id, kind: n.play === 'slide' ? 'S' : b.fret > a.fret ? 'H' : 'P' }]
+  })
 }
 
 interface Pressed {
@@ -245,6 +295,9 @@ export function tabOf(s: Score, part: number): Tab | undefined {
   const usual = p.clefs[0] !== 'G' || p.transpose.chrom ? 0 : { guitar: -12, bass: -24, ukulele: 0 }[kind]
   const lost = (by: number) => all.filter((n) => !open.some((o) => n.midi + by >= o && n.midi + by <= o + max)).length / (all.length || 1) + (0.15 * Math.abs(by - usual)) / 12
   const shift = [0, -12, 12, -24, 24, -36, 36].reduce((a, b) => (lost(b) < lost(a) ? b : a))
+  const lands = landings(s, part)
+  // both notes of a hammer-on are played on one string
+  const before = new Map([...lands].map(([id, to]) => [to.id, held.get(id) ?? id]))
   let states: State[] = [{ shape: { frets: [], lo: 0, hi: 0, cost: 0 }, pos: 1, cost: 0 }]
   let last = 0
   for (const h of hits) {
@@ -255,13 +308,14 @@ export function tabOf(s: Score, part: number): Tab | undefined {
     last = h.at
     const next: State[] = []
     for (const shape of list) {
+      const pairs = shape.frets.flatMap((f) => (before.has(f.id) ? [{ string: f.string, id: before.get(f.id)! }] : []))
       const places = shape.lo ? Array.from({ length: Math.max(1, shape.lo - Math.max(1, shape.hi - 4) + 1) }, (_, i) => shape.lo - i) : [...new Set(states.map((q) => q.pos))]
       for (const pos of places) {
         const own = shape.cost + 0.15 * (pos - 1) + (shape.hi > pos + 3 ? 0.8 : 0) + (pos > 4 ? 0.6 * shape.frets.filter((f) => !f.fret).length : 0)
         let from = states[0]
         let cost = Infinity
         for (const q of states) {
-          const c = q.cost + (q.pos === pos ? 0 : (0.5 + 0.3 * Math.abs(q.pos - pos)) * hurry) + (q.shape.frets.length ? 0.04 * Math.abs(q.shape.frets[0].string - shape.frets[0].string) : 0)
+          const c = q.cost + (q.pos === pos ? 0 : (0.5 + 0.3 * Math.abs(q.pos - pos)) * hurry) + (q.shape.frets.length ? 0.04 * Math.abs(q.shape.frets[0].string - shape.frets[0].string) : 0) + 6 * pairs.filter((x) => q.shape.frets.some((f) => f.id === x.id && f.string !== x.string)).length
           if (c < cost) [from, cost] = [q, c]
         }
         next.push({ shape, pos, cost: cost + own, from })
@@ -276,7 +330,7 @@ export function tabOf(s: Score, part: number): Tab | undefined {
     const f = frets.get(from)
     if (f) frets.set(id, f)
   }
-  return { kind, open, capo, only: !!s.parts[part].tabOnly, frets, held: new Set(held.keys()), shift, outside }
+  return { kind, open, capo, only: !!s.parts[part].tabOnly, frets, held: new Set(held.keys()), shift, outside, signs: signsOf(s, part, frets, lands) }
 }
 
 /** All places on the neck for a note, from the top string down */
@@ -294,6 +348,15 @@ export function setString(s: Score, part: number, id: string, string: number | u
   for (const n of notesOf(s.parts[part]))
     if (n.id === head && string) n.string = string
     else if (n.id === head || (struck.has(n.id) && n.string === string)) delete n.string
+}
+/** Puts a sign on a note, at the start if it is tied */
+export function setPlay(s: Score, part: number, id: string, play: Play | undefined) {
+  const { held } = collect(s, part)
+  let head = id
+  while (held.has(head)) head = held.get(head)!
+  for (const n of notesOf(s.parts[part]))
+    if (n.id === head && play) n.play = play
+    else if (n.id === head || n.id === id) delete n.play
 }
 /** Turns tablature on or off; strings chosen for another instrument, and its tuning, mean nothing on this one. */
 export function setTab(p: Part, kind: Fretted | undefined, only = false) {

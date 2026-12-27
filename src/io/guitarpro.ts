@@ -3,12 +3,12 @@ import * as alphaTab from '@coderline/alphatab/core'
 import { parseChord } from '../model/chords'
 import { DRUMS, spellMidi } from '../model/pitch'
 import { neckOf, setTab, setTuning } from '../model/tab'
-import { PPQ, type Jump, type Score } from '../model/types'
+import { PPQ, type Jump, type Play, type Score } from '../model/types'
 import { emit, harmonyXml, type XEvent, type XPart } from './foreign'
 import { fromMusicXml } from './musicxml-read'
 
 type Beat = alphaTab.model.Beat
-const { GraceType, AccentuationType, Clef, Direction, TripletFeel } = alphaTab.model
+const { SlideOutType, GraceType, AccentuationType, Clef, Direction, TripletFeel } = alphaTab.model
 const TYPE: Record<number, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th' }
 const DYN = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff']
 const JUMPS: [alphaTab.model.Direction, Jump][] = [
@@ -81,6 +81,13 @@ export function fromGuitarPro(data: Uint8Array): Score {
     if (fretted.tuning.length === 4 && fretted.tuning.at(-1)! > 55) s.settings.tuning = 'ukulele'
   }
   return s
+}
+/** Bends are given in quarter tones */
+function playOf(n: alphaTab.model.Note): Play | undefined {
+  if (n.isHammerPullOrigin) return 'hammer'
+  if (n.slideOutType === SlideOutType.Shift || n.slideOutType === SlideOutType.Legato) return 'slide'
+  const by = Math.max(0, ...(n.bendPoints ?? []).map((p) => p.value)) / 2
+  return by > 0 ? (Math.max(1, Math.min(3, Math.round(by))) as Play) : undefined
 }
 /** Open strings from the lowest to the highest line */
 const openOf = (s: alphaTab.model.Staff) => [...s.tuning].reverse()
@@ -158,7 +165,7 @@ function partOf(t: alphaTab.model.Track, lens: number[]): XPart {
               if (!e.notes.some((k) => k.step === q.step && k.octave === q.octave)) e.notes.push({ step: q.step, alter: 0, octave: q.octave, tie })
             } else {
               const p = spellMidi(Math.round(n.realValue) + (bass ? 12 : 0), fifths)
-              if (!e.notes.some((k) => k.step === p.step && k.octave === p.octave && k.alter === p.alter)) e.notes.push({ ...p, tie, string: s.isStringed ? s.tuning.length - n.string + 1 : undefined })
+              if (!e.notes.some((k) => k.step === p.step && k.octave === p.octave && k.alter === p.alter)) e.notes.push({ ...p, tie, string: s.isStringed ? s.tuning.length - n.string + 1 : undefined, play: playOf(n) })
             }
           }
           const marks = [

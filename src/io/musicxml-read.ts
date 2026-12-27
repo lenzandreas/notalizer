@@ -2,7 +2,7 @@ import { qualityByXml, qualityOf, QUALITIES } from '../model/chords'
 import { evTicks, exactDur, meterTicks, splitTicks } from '../model/duration'
 import { DRUMS, midiOf } from '../model/pitch'
 import { DEFAULT_SETTINGS, fullRest, INSTRUMENTS, measureLen, measureOffset, meterAt, note, rest, uid } from '../model/score'
-import { PPQ, type Artic, type Base, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Jump, type MeasureInfo, type Note, type Part, type PartMeasure, type Score, type Slash, type Step, type Syllable, type Tuplet } from '../model/types'
+import { PPQ, type Artic, type Base, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Jump, type MeasureInfo, type Note, type Part, type PartMeasure, type Play, type Score, type Slash, type Step, type Syllable, type Tuplet } from '../model/types'
 import { putSlash } from '../model/slash'
 import { neckOf, setTab, setTuning, TUNED } from '../model/tab'
 import { kid, kids, num, parseXml, path, text } from './xml'
@@ -104,7 +104,7 @@ export function fromMusicXml(src: string): Score {
     const slashing: (Slash | undefined)[] = []
     // staves with tablature, and their open strings as far as they are given
     const tabs = new Map<number, number[]>()
-    const strings = { own: 0, capo: 0, hidden: new Set<number>() }
+    const strings = { own: 0, play: undefined as Play | undefined, capo: 0, hidden: new Set<number>() }
 
     kids(xp, 'measure').forEach((xm, m) => {
       const info = s.measures[m]
@@ -123,6 +123,8 @@ export function fromMusicXml(src: string): Score {
           const b = /beam-(break|join)/.exec(node.nodeValue ?? '')
           if (b) pend.beam = b[1] as 'break'
           strings.own = Number(/string-(\d)/.exec(node.nodeValue ?? '')?.[1] ?? 0)
+          const how = /play-(hammer|slide|[123])/.exec(node.nodeValue ?? '')?.[1]
+          strings.play = how && /\d/.test(how) ? (Number(how) as Play) : (how as Play | undefined)
           continue
         }
         if (node.nodeType !== 1) continue
@@ -251,8 +253,11 @@ export function fromMusicXml(src: string): Score {
             const n = xr ? undefined : readNote(e, !!part.percussion, drumMap)
             // our own files mark the strings that were chosen by hand
             const string = own.size ? strings.own : (num(path(e, 'notations', 'technical'), 'string') ?? 0)
+            const play = own.size ? strings.play : playOf(kid(e, 'notations'))
             strings.own = 0
+            strings.play = undefined
             if (n && string) n.string = string
+            if (n && play) n.play = play
             const isChord = !!kid(e, 'chord')
             const g = kid(e, 'grace')
             const type = text(e, 'type')
@@ -388,6 +393,14 @@ interface Bar {
   slash: (Slash | undefined)[]
   heads: Heads[]
 }
+/** Hammer-ons, slides and bends as other programs write them */
+function playOf(nt: Element | undefined): Play | undefined {
+  const starts = (e: Element | undefined, ...names: string[]) => names.some((n) => kids(e, n).some((x) => x.getAttribute('type') === 'start'))
+  if (starts(kid(nt, 'technical'), 'hammer-on', 'pull-off')) return 'hammer'
+  if (starts(nt, 'slide', 'glissando')) return 'slide'
+  const by = Math.max(0, ...kids(kid(nt, 'technical'), 'bend').map((b) => num(b, 'bend-alter') ?? 0))
+  return by > 0 ? (Math.max(1, Math.min(3, Math.round(by))) as Play) : undefined
+}
 /** A staff with tablature repeats what the staff above says. Without one, its notes get an ordinary staff that is not shown. */
 function tablature(part: Part, bars: Bar[], tabs: Map<number, number[]>, hidden: Set<number>, raised: boolean) {
   if (!tabs.size || part.percussion) return 0
@@ -402,11 +415,20 @@ function tablature(part: Part, bars: Bar[], tabs: Map<number, number[]>, hidden:
   } else
     for (const list of all) {
       // the strings stand in the tablature; the same note names come in the same order
-      const queue = new Map<number, (number | undefined)[]>()
-      for (const v of list) if (tabs.has(v.staff)) for (const n of v.notes) queue.set(midiOf(n) % 12, [...(queue.get(midiOf(n) % 12) ?? []), n.string])
-      for (const v of list) if (!tabs.has(v.staff)) for (const n of v.notes) n.string ??= queue.get(midiOf(n) % 12)?.shift()
+      const queue = new Map<number, Note[]>()
+      for (const v of list) if (tabs.has(v.staff)) for (const n of v.notes) queue.set(midiOf(n) % 12, [...(queue.get(midiOf(n) % 12) ?? []), n])
+      for (const v of list)
+        if (!tabs.has(v.staff))
+          for (const n of v.notes) {
+            const twin = queue.get(midiOf(n) % 12)?.shift()
+            n.string ??= twin?.string
+            n.play ??= twin?.play
+          }
     }
-  for (const list of all) for (const v of list) for (const n of v.notes) if (!n.string) delete n.string
+  for (const list of all) for (const v of list) for (const n of v.notes) {
+    if (!n.string) delete n.string
+    if (!n.play) delete n.play
+  }
   part.clefs = keep.map((i) => part.clefs[i])
   for (const b of bars) {
     b.voices = new Map([...b.voices].flatMap(([key, list]) => (keep.includes(+key.split(':')[0]) ? [[key.replace(/^\d+/, (i) => String(keep.indexOf(+i))), list]] : [])))

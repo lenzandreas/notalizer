@@ -80,9 +80,13 @@ const tabClef = (t: Tab) => (t.open.length === 4 ? 'TAB4' : 'TAB')
 function numbers(p: Part, tab: Tab): Part {
   const played = <T extends Note>(list: T[], before?: Ev) => list.filter((n) => tab.frets.has(n.id) && (!tab.held.has(n.id) || before?.notes.some((x) => x.tie && midiOf(x) === midiOf(n)))).map((n) => ({ ...n, octave: n.octave + tab.shift / 12 }))
   const tuned = tuningText(p)
+  // MuseScore 3 has slurs for hammer-ons; they cannot start at grace notes
+  const owner = new Map(p.measures.flatMap((pm) => pm.staves[0].flat().flatMap((e) => e.notes.map((n) => [n.id, e.id] as const))))
+  const legato = new Map(tab.signs.filter((x) => (x.kind === 'H' || x.kind === 'P') && owner.has(x.id) && owner.has(x.to!)).map((x) => [owner.get(x.id)!, { id: 'hp-' + x.id, kind: 'slur' as const, start: owner.get(x.id)!, end: owner.get(x.to!)! }]))
   if (tab.only)
     return {
       ...p,
+      spans: [...p.spans.filter((x) => x.kind !== 'slur' || legato.get(x.start)?.end !== x.end), ...legato.values()],
       measures: p.measures.map((pm, m) => ({
         ...pm,
         clefs: undefined,
@@ -99,7 +103,7 @@ function numbers(p: Part, tab: Tab): Part {
     }
   return {
     ...p,
-    spans: [],
+    spans: [...legato.values()],
     measures: p.measures.map((pm, m) => ({
       chords: [],
       staves: [
@@ -279,7 +283,14 @@ function event(s: Score, p: Part, pi: number, si: number, vi: number, at: Place,
       const same = (x: Note) => midiOf(x) === midiOf(n)
       const out = n.tie && after?.notes.some(same) ? line('Tie', '<Tie></Tie>', at, end) : ''
       const into = start && before!.notes.some((x) => x.tie && same(x)) ? lineEnd('Tie', start, at) : ''
-      return `<Note>${into}${out}${spell(n)}</Note>`
+      const signs = (tab?.signs ?? []).map((x) => {
+        if (typeof x.kind === 'number') return x.id === n.id ? `<Bend><point time="0" pitch="0" vibrato="0"/><point time="15" pitch="${x.kind * 50}" vibrato="0"/><point time="60" pitch="${x.kind * 50}" vibrato="0"/></Bend>` : ''
+        if (x.kind !== 'S' || (x.id !== n.id && x.to !== n.id)) return ''
+        const far = p.measures.flatMap((pm) => pm.staves[0].flat()).find((o) => o.notes.some((k) => k.id === (x.id === n.id ? x.to : x.id)))
+        const other = far && placeOf(s, p, far.id)
+        return !other ? '' : x.id === n.id ? line('Glissando', '<Glissando><subtype>0</subtype></Glissando>', at, other) : lineEnd('Glissando', other, at)
+      })
+      return `<Note>${into}${out}${signs.join('')}${spell(n)}</Note>`
     })
     o += `<Chord>${e.beam ? `<BeamMode>${e.beam === 'break' ? 'begin' : 'mid'}</BeamMode>` : ''}${length}${slash === 'beats' ? '<noStem>1</noStem>' : ''}${lyrics}${artics}${slurs}${notes.join('')}</Chord>`
   }

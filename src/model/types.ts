@@ -20,7 +20,11 @@ export interface Note extends Pitch {
   tie?: boolean
   /** The string to play it on in tablature when the user or a file chose one, 1 is the top line */
   string?: number
+  /** How it is played on a string */
+  play?: Play
 }
+/** A hammer-on or pull-off or a slide to the next note, or a bend by so many semitones */
+export type Play = 'hammer' | 'slide' | 1 | 2 | 3
 export type SylType = 'single' | 'begin' | 'middle' | 'end'
 export interface Syllable {
   text: string

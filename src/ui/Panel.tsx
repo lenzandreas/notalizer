@@ -5,10 +5,10 @@ import { capoChord, chordLabel, parseChord, QUALITIES, voicingFor, voicings } fr
 import { beatTicks, meterTicks } from '../model/duration'
 import * as E from '../model/edit'
 import { shiftWords, versesOf } from '../model/lyrics'
-import { DRUMS, keyName, pitchLabel, spellMidi, transposition } from '../model/pitch'
+import { DRUMS, keyName, midiOf, pitchLabel, spellMidi, transposition } from '../model/pitch'
 import { barName, barNumber, clefAt, findChord, INSTRUMENTS, keyAt, meterAt, tempoAt } from '../model/score'
-import { diagramStrings, FRETTED, openOf, placesOf, stringNames, tabOf, TUNED, tuningName } from '../model/tab'
-import type { ChordSym, ClefName, Ev, Fretted, Jump, Loc, MeasureInfo, Note, Score, ScoreSettings, Step } from '../model/types'
+import { diagramStrings, FRETTED, landings, openOf, placesOf, stringNames, tabOf, TUNED, tuningName } from '../model/tab'
+import type { ChordSym, ClefName, Ev, Fretted, Jump, Loc, MeasureInfo, Note, Play, Score, ScoreSettings, Step } from '../model/types'
 import { fretDiagram } from '../render/fretdiagram'
 import { attach } from './actions'
 import { Btn, Field, Num, pickFile, Seg, size, Switch } from './bits'
@@ -210,6 +210,38 @@ function Strings({ notes, part }: { notes: Note[]; part: number }) {
     </div>
   )
 }
+/** How the selected notes are played: signs that lead to the next note, and bends */
+function Playing({ notes, part }: { notes: Note[]; part: number }) {
+  const score = useStore((s) => s.score)
+  const tab = useMemo(() => tabOf(score, part), [score, part])
+  const next = useMemo(() => landings(score, part, true), [score, part])
+  if (!tab) return null
+  return (
+    <div className="graces" role="group" aria-label="Playing">
+      <span>Playing</span>
+      {notes.map((n) => {
+        if (tab.held.has(n.id)) return <small key={n.id}>The sign goes to the note where the tie starts.</small>
+        const to = next.get(n.id)
+        const sign = (play: Play, label: string, tip: string) => (
+          <Btn key={play} className="labelled" tip={`${tip} (W for the next sign)`} on={n.play === play} disabled={!to && typeof play !== 'number'} onClick={() => S.putPlay(n.id, n.play === play ? undefined : play)}>
+            {label}
+          </Btn>
+        )
+        return (
+          <div key={n.id} className="line wrap">
+            {notes.length > 1 && <small>{pitchLabel(n)}</small>}
+            {sign('hammer', to && midiOf(to) < midiOf(n) ? 'Pull-off' : 'Hammer-on', 'Only the first note is plucked')}
+            {sign('slide', 'Slide', 'Slide to the next note')}
+            {sign(1, 'Bend ½', 'Bend by a half step')}
+            {sign(2, 'Bend 1', 'Bend by a whole step')}
+            {sign(3, 'Bend 1½', 'Bend by one and a half steps')}
+            {(n.play === 'hammer' || n.play === 'slide') && !tab.signs.some((x) => x.id === n.id) && <small>{to ? 'Both notes have to be on the same string' : 'There is no next note to lead to'}</small>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
 /** Tunings by name, or string by string */
 function Tuning({ part, kind }: { part: number; kind: Fretted }) {
   const score = useStore((s) => s.score)
@@ -344,6 +376,7 @@ function EditPanel() {
           </div>}
           {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && <Graces ev={f.ev} chosen={(s.sel as { note?: string }).note} />}
           {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && <Strings notes={S.sounding(f.ev, (s.sel as { note?: string }).note)} part={part} />}
+          {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && <Playing notes={S.sounding(f.ev, (s.sel as { note?: string }).note)} part={part} />}
           {single && <Field label="Text above">
             <input value={f.ev.text ?? ''} placeholder="rit., dolce, …" onChange={(e) => S.edit((d) => void (S.findEvent(d, f.ev.id)!.ev.text = e.target.value || undefined), { key: 'text' })} />
           </Field>}

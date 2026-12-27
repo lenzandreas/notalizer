@@ -4,7 +4,8 @@ import { beatTicks, evTicks, isCompound } from './duration'
 import { heardAt, isHeard } from './heard'
 import { drumOf, midiOf } from './pitch'
 import { measureLen, measureOffset, meterAt } from './score'
-import { PPQ, type Ev, type Score } from './types'
+import { landings, tabKind } from './tab'
+import { PPQ, type Ev, type Note, type Score } from './types'
 
 export interface PlayNote {
   t: number
@@ -39,6 +40,8 @@ export interface Timeline {
   duration: number
   /** Where the recording runs through: from `t` to `end` it plays from `rec` on */
   runs: { t: number; end: number; rec: number }[]
+  /** Slides and bends: how many semitones a part sounds higher from a time on */
+  wheel: { t: number; part: number; by: number }[]
 }
 
 /** Order in which measures are played. */
@@ -161,7 +164,7 @@ function writtenRhythm(s: Score, slots: Slot[], first: number) {
 /** `live`: bars last as long as in the recording they come from. */
 export function buildTimeline(s: Score, live = false): Timeline {
   const order = playOrder(s)
-  const out: Timeline = { notes: [], slots: [], beats: [], cues: [], duration: 0, runs: [] }
+  const out: Timeline = { notes: [], slots: [], beats: [], cues: [], duration: 0, runs: [], wheel: [] }
   let t = 0
   let tick = 0
   let bpm = 100
@@ -190,6 +193,9 @@ export function buildTimeline(s: Score, live = false): Timeline {
 
   const swing = (m: number) => (isCompound(meterAt(s, m)) ? 0.5 : s.settings.swing)
   s.parts.forEach((p, part) => {
+    const lands = tabKind(p) ? landings(s, part) : new Map<string, Note>()
+    const soft = new Set([...lands.values()].map((n) => n.id))
+    const glides: { n: PlayNote; by: number; slide: boolean }[] = []
     p.clefs.forEach((_, staff) => {
       for (let voice = 0; voice < 4; voice++) {
         let level = DYN.mf
@@ -229,8 +235,11 @@ export function buildTimeline(s: Score, live = false): Timeline {
             const prev = ringing.get(midi)
             const cont = prev && Math.abs(prev.t + prev.dur - t) < 1e-6
             if (cont) prev.dur = tiedOn ? end - prev.t : t + played + hold - prev.t
-            const pn = cont ? prev : { t, dur: tiedOn ? dur : played + hold, midi, vel, part, id: ev.id }
+            const pn = cont ? prev : { t, dur: tiedOn ? dur : played + hold, midi, vel: soft.has(n.id) ? vel * 0.75 : vel, part, id: ev.id }
             if (!cont) out.notes.push(pn)
+            // the whole part changes its pitch, so only single notes can
+            const by = typeof n.play === 'number' ? n.play : n.play === 'slide' && lands.has(n.id) ? midiOf(lands.get(n.id)!) - midiOf(n) : 0
+            if (!cont && by && tabKind(p) && ev.notes.length === 1 && !p.measures[m].staves[staff].some((v, i) => i !== voice && v.some((e) => e.notes.length))) glides.push({ n: pn, by, slide: n.play === 'slide' })
             if (tiedOn) ringing.set(midi, pn)
             else ringing.delete(midi)
           }
@@ -238,7 +247,18 @@ export function buildTimeline(s: Score, live = false): Timeline {
         })
       }
     })
+    const starts = glides.length ? out.notes.filter((n) => n.part === part).map((n) => n.t).sort((a, b) => a - b) : []
+    for (const { n, by, slide } of glides) {
+      const end = n.t + n.dur
+      const next = starts.find((t) => t > n.t + 1e-6) ?? Infinity
+      const from = slide ? end - Math.min(0.16, n.dur * 0.35) : n.t + Math.min(0.08, n.dur * 0.15)
+      const to = slide ? end : from + Math.min(0.22, n.dur * 0.4)
+      const steps = Math.max(2, Math.ceil((to - from) / 0.01))
+      for (let i = 1; i <= steps; i++) out.wheel.push({ t: from + ((to - from) * i) / steps, part, by: (by * i) / steps })
+      out.wheel.push({ t: Math.min(next, end + 0.4), part, by: 0 })
+    }
   })
+  out.wheel.sort((a, b) => a.t - b.t)
 
   // chord accompaniment from the first part that has symbols
   const cp = s.parts.findIndex((p) => p.measures.some((m) => m.chords.length))
@@ -273,6 +293,9 @@ export function buildTimeline(s: Score, live = false): Timeline {
   out.cues.sort((a, b) => a.t - b.t)
   return out
 }
+/** The pitch wheel reaches an octave up and down */
+export const WHEEL = 12
+export const wheelValue = (by: number) => Math.min(16383, Math.round(8192 * (1 + by / WHEEL)))
 /** Playback time of a written position (its first occurrence at or after `from`). */
 export function timeOf(tl: Timeline, m: number, tick: number, from = 0): number | undefined {
   const sl = tl.slots.find((x) => x.m === m && x.t + x.dur > from) ?? tl.slots.find((x) => x.m === m)
