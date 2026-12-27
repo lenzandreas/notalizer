@@ -397,6 +397,12 @@ export function strokeGraces(s: Score, evId: string, slash: boolean) {
 
 // ---------- new pitches in the same rhythm ----------
 const holds = (a: Ev, b: Ev) => a.notes.some((n) => n.tie && b.notes.some((x) => midiOf(x) === midiOf(n)))
+/** Whether all notes of an event are tied to the one before */
+export function isContinuation(s: Score, p: Pos) {
+  const prev = neighbour(s, p, -1)
+  const cur = voiceOf(s, p, p.m)[p.i]
+  return !!prev && cur.notes.length > 0 && cur.notes.every((n) => prev.ev.notes.some((x) => x.tie && midiOf(x) === midiOf(n)))
+}
 /** First note at or after a position */
 export function noteFrom(s: Score, l: Loc, m: number, tick: number) {
   for (const x of iterVoice(s, l, m)) if (x.ev.notes.length && !s.parts[l.part].measures[x.pos.m].slash?.[l.staff] && (x.pos.m > m || x.pos.tick + x.len > tick)) return x
