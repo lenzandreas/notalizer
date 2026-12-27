@@ -2,7 +2,7 @@
 import { appendMeasures, unflatten, type FlatEv } from './edit'
 import { setClock } from './heard'
 import { CLEF_MID, diaOf, DRUMS, spellMidi, writtenFifths } from './pitch'
-import { INSTRUMENTS, measureLen, newPart, newScore, note, type Instrument } from './score'
+import { INSTRUMENTS, measureLen, newPart, newScore, note, uid, type Instrument } from './score'
 import { PPQ, type ChordSym, type Meter, type Note, type Score } from './types'
 
 export interface RawNote {
@@ -160,7 +160,7 @@ export function buildScore(r: RawScore): Score {
     const lists = p.clefs.length === 2 ? splitHands(snapped[i]) : [snapped[i]]
     unflatten(s, i, 0, s.measures.length, {
       staves: lists.map((l) => [toVoice(l, pitch, q.legato)]),
-      chords: i === 0 ? (r.chords ?? []).map((c) => ({ ...c, id: `c${i}-${c.at}` })) : [],
+      chords: i === 0 ? (r.chords ?? []).map((c) => ({ ...c, id: uid('c') })) : [],
     })
   })
   setClock(s, 0, s.measures.length, r.heard)

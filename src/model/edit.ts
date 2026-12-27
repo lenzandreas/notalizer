@@ -920,6 +920,14 @@ export function setKey(s: Score, m: number, key: { fifths: number; minor?: boole
 export function addPart(s: Score, inst: Instrument) {
   s.parts.push(newPart(inst, s.measures.length))
 }
+/** Removes a part. Its chord symbols go to another one, for the bars where no other has any. */
+export function removePart(s: Score, i: number) {
+  const [old] = s.parts.splice(i, 1)
+  const to = s.parts.find((p) => p.measures.some((m) => m.chords.length)) ?? s.parts.find((p) => !p.percussion) ?? s.parts[0]
+  old.measures.forEach((pm, m) => {
+    if (pm.chords.length && s.parts.every((p) => !p.measures[m].chords.length)) to.measures[m].chords = pm.chords.map((c) => rewrittenChord(c, old, to))
+  })
+}
 export function changeInstrument(s: Score, i: number, inst: Instrument) {
   const p = s.parts[i]
   const old = p.transpose

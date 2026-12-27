@@ -246,3 +246,13 @@ const E_range = (s: Score, a: string, b: string) => {
   }
   return out
 }
+it('chord symbols outlive the part they stand on', () => {
+  const s = newScore({ measures: 3, instruments: ['Voice', 'Drum Kit', 'Trumpet in B♭'].map(instrument) })
+  const c = (step: Pitch['step']) => ({ root: { step, alter: 0 }, kind: '' })
+  E.putChord(s, 0, 0, 0, c('C'))
+  E.putChord(s, 0, 1, 0, c('F'))
+  E.putChord(s, 2, 1, PPQ, c('A'))
+  E.removePart(s, 0)
+  // written a tone higher for the trumpet, and only where it had none
+  expect(s.parts.map((p) => p.measures.map((m) => m.chords.map((x) => `${x.root.step}${x.tick / PPQ}`).join()))).toEqual([['', '', ''], ['D0', 'A1', '']])
+})

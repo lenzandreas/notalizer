@@ -2,11 +2,11 @@ import { expect, it } from 'vitest'
 import { fromMidi, toMidi } from '../src/io/midi'
 import { toChordPro } from '../src/io/text'
 import { amazingGrace } from '../src/model/demos'
-import { setPickup } from '../src/model/edit'
+import { setPickup, writeAt } from '../src/model/edit'
 import { buildScore, estimateKey } from '../src/model/quantize'
 import { toMusicXml } from '../src/io/musicxml-write'
 import { fromMusicXml } from '../src/io/musicxml-read'
-import { newScore, validate, voiceOf } from '../src/model/score'
+import { instrument, newScore, note, validate, voiceOf } from '../src/model/score'
 import { PPQ } from '../src/model/types'
 import { dump, richScore } from './helpers'
 
@@ -56,4 +56,18 @@ it('reads tempo in quarters, whatever the beat of the meter is', () => {
   const bare = xml.replace(/<direction [^>]*><direction-type><metronome>.*?<\/direction>/s, '<sound tempo="120"/>')
   expect(bare).not.toContain('metronome')
   expect(fromMusicXml(bare).measures[0].tempo).toBe(80)
+})
+it('gives every part a MIDI channel of its own', () => {
+  const s = newScore({ measures: 1, instruments: Array.from({ length: 18 }, () => instrument('Flute')) })
+  s.parts.forEach((p, i) => writeAt(s, { part: i, staff: 0, voice: 0 }, 0, 0, { base: 1, dots: 0 }, { notes: [note({ step: 'C', alter: 0, octave: 5 })] }) && (p.program = i))
+  const data = toMidi(s)
+  // port (none is the first) and channel of every track with notes
+  const tracks = Buffer.from(data).toString('latin1').split('MTrk').slice(2)
+  const at = tracks.map((t) => {
+    const port = t.indexOf('\xff\x21\x01')
+    return `${port < 0 ? 0 : t.charCodeAt(port + 3)}.${[...t].find((x) => x >= '\xc0' && x < '\xd0')!.charCodeAt(0) & 15}`
+  })
+  expect(new Set(at).size).toBe(18)
+  expect(at.slice(8, 17)).toEqual(['0.8', '0.10', '0.11', '0.12', '0.13', '0.14', '0.15', '1.0', '1.1'])
+  expect(fromMidi(data).parts.map((p) => p.program)).toEqual(s.parts.map((p) => p.program))
 })

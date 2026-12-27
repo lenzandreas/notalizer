@@ -1,8 +1,9 @@
 /** Score → MusicXML 4.0 partwise. This is also Notalizer's save format. */
 import { qualityOf, voicingFor } from '../model/chords'
-import { evTicks } from '../model/duration'
-import { drumOf, keyAlter, midiOf, spellMidi, writtenFifths } from '../model/pitch'
-import { keyAt, measureLen, meterAt } from '../model/score'
+import { evTicks, isCompound } from '../model/duration'
+import { accidentals } from '../model/accidentals'
+import { drumOf, midiOf, spellMidi, writtenFifths } from '../model/pitch'
+import { measureLen, meterAt } from '../model/score'
 import { diagramStrings, tabOf, tuningText, type Sign, type Tab } from '../model/tab'
 import { PPQ, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score, type Slash } from '../model/types'
 import { esc, JUMP_TEXT } from './mei'
@@ -102,7 +103,7 @@ function measure(s: Score, p: Part, pi: number, m: number, tab: Tab | undefined)
   if (pi === 0) {
     if (info.tempo) {
       const mt = meterAt(s, m)
-      const dotted = mt.unit >= 8 && mt.beats % 3 === 0 && mt.beats > 3
+      const dotted = isCompound(mt)
       out.push(`<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit>${dotted ? '<beat-unit-dot/>' : ''}<per-minute>${info.tempo}</per-minute></metronome></direction-type><sound tempo="${dotted ? info.tempo * 1.5 : info.tempo}"/></direction>`)
     }
     if (info.section) out.push(`<direction placement="above"><direction-type><rehearsal>${esc(info.section)}</rehearsal></direction-type></direction>`)
@@ -116,18 +117,19 @@ function measure(s: Score, p: Part, pi: number, m: number, tab: Tab | undefined)
     if (to > pos) out.push(`<forward><duration>${to - pos}</duration></forward>`)
     pos = to
   }
-  pm.staves.forEach((voices, si) =>
+  pm.staves.forEach((voices, si) => {
+    const accs = p.percussion ? new Set<string>() : accidentals(s, pi, si, m)
     voices.forEach((v, vi) => {
       if (!v.length) return
       move(0)
       v.forEach((e, i) => {
         const d = evTicks(e, len)
         if (si === 0 && vi === 0) while (chords.length && chords[0].tick < pos + d) out.push(harmony(s, chords[0], chords.shift()!.tick - pos))
-        out.push(event(s, p, pi, e, d, si, vi, m, v[i - 1], v[i + 1], i, several))
+        out.push(event(s, p, pi, e, d, si, vi, m, v[i - 1], v[i + 1], i, several, accs))
         pos += d
       })
-    }),
-  )
+    })
+  })
   if (tab)
     pm.staves[0].forEach((v, vi) => {
       if (!v.length) return
@@ -163,7 +165,7 @@ function harmony(s: Score, c: ChordSym, offset: number): string {
   return `<harmony${c.voicing ? '' : v ? ' print-frame="yes"' : ''}>${p('root', c.root)}<kind text="${esc(c.kind)}">${q?.xml ?? 'other'}</kind>${c.bass ? p('bass', c.bass) : ''}${frame}${offset ? `<offset>${offset}</offset>` : ''}</harmony>`
 }
 
-function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: number, voice: number, m: number, prev: Ev | undefined, next: Ev | undefined, i: number, several: boolean): string {
+function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: number, voice: number, m: number, prev: Ev | undefined, next: Ev | undefined, i: number, several: boolean, accs: Set<string>): string {
   const v = `<voice>${staff * 4 + voice + 1}</voice>`
   const stf = several ? `<staff>${staff + 1}</staff>` : ''
   let pre = ''
@@ -194,16 +196,16 @@ function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: numbe
   const inst = (n: Note) => (p.percussion ? `<instrument id="P${pi + 1}-I${drumOf(n).midi}"/>` : '')
   const head = (n: Note) => (p.measures[m].slash?.[staff] === 'rhythm' ? '<notehead>slash</notehead>' : p.percussion && drumOf(n).x ? '<notehead>x</notehead>' : '')
   const beam = e.beam ? `<?notalizer beam-${e.beam}?>` : ''
+  const acc = (n: Note) => (accs.has(n.id) ? `<accidental>${ACC[n.alter]}</accidental>` : '')
   const graces = (e.graces ?? [])
-    .map((g) => g.notes.map((n, k) => `${chosen(n)}<note><grace${g.slash ? ' slash="yes"' : ''}/>${k ? '<chord/>' : ''}${pitch(n)}${inst(n)}${v}<type>${TYPE[g.base]}</type>${stf}</note>`).join(''))
+    .map((g) => g.notes.map((n, k) => `${chosen(n)}<note><grace${g.slash ? ' slash="yes"' : ''}/>${k ? '<chord/>' : ''}${pitch(n)}${inst(n)}${v}<type>${TYPE[g.base]}</type>${acc(n)}${stf}</note>`).join(''))
     .join('')
   const notes = e.notes
     .map((n, k) => {
       const inn = tiedIn(n)
       const nt = `${inn ? '<tied type="stop"/>' : ''}${n.tie ? '<tied type="start"/>' : ''}${k === 0 ? slurs + tupN + (art ? `<articulations>${art}</articulations>` : '') + (artics.includes('fermata') ? '<fermata/>' : '') : ''}`
       const ly = k === 0 ? (e.lyrics ?? []).map((l, vi) => (l ? `<lyric number="${vi + 1}"><syllabic>${l.syl}</syllabic><text>${esc(l.text)}</text></lyric>` : '')).join('') : ''
-      const acc = `<accidental>${ACC[n.alter]}</accidental>`
-      return `${chosen(n)}<note>${k ? '<chord/>' : ''}${pitch(n)}<duration>${ticks}</duration>${inn ? '<tie type="stop"/>' : ''}${n.tie ? '<tie type="start"/>' : ''}${inst(n)}${v}${type}${!p.percussion && needsAcc(s, pi, m, n) ? acc : ''}${tm}${head(n)}${stf}${nt ? `<notations>${nt}</notations>` : ''}${ly}</note>`
+      return `${chosen(n)}<note>${k ? '<chord/>' : ''}${pitch(n)}<duration>${ticks}</duration>${inn ? '<tie type="stop"/>' : ''}${n.tie ? '<tie type="start"/>' : ''}${inst(n)}${v}${type}${acc(n)}${tm}${head(n)}${stf}${nt ? `<notations>${nt}</notations>` : ''}${ly}</note>`
     })
     .join('')
   return pre + beam + graces + notes + post
@@ -245,5 +247,3 @@ function tabEvent(tab: Tab, e: Ev, ticks: number, voice: number, before: Ev | un
       .join('')
   )
 }
-/** Accidentals foreign to the key; the rest follows from the key signature. */
-const needsAcc = (s: Score, pi: number, m: number, n: Note) => n.alter !== keyAlter(writtenFifths(keyAt(s, m).fifths, s.parts[pi].transpose), n.step)

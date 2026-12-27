@@ -2,7 +2,8 @@ import { durTicks, evTicks, meterTicks } from './duration'
 import type { ClefName, Dur, Ev, Loc, MeasureInfo, Meter, Note, Part, PartMeasure, Pitch, Score, ScoreSettings } from './types'
 
 let counter = 0
-const seed = Math.floor(Math.random() * 46656).toString(36)
+// long enough that ids of different sessions do not meet in one score
+const seed = Math.floor(Math.random() * 36 ** 7).toString(36).padStart(7, '0')
 export const uid = (prefix = 'e') => `${prefix}${seed}${(counter++).toString(36)}`
 
 export interface Instrument {
