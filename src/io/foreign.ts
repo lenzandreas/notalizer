@@ -10,6 +10,8 @@ export interface XNote {
   octave: number
   tie?: boolean
   tieEnd?: boolean
+  /** String to play it on, 1 is the highest */
+  string?: number
 }
 export interface XEvent {
   notes: XNote[]
@@ -79,7 +81,7 @@ export function emit(meta: { title?: string; composer?: string; lyricist?: strin
           if (!e.notes.length) o += `<note${e.hidden ? ' print-object="no"' : ''}><rest${e.full ? ' measure="yes"' : ''}/><duration>${d}</duration>${tail}${nt ? `<notations>${nt}</notations>` : ''}</note>`
           e.notes.forEach((n, i) => {
             const pitch = p.percussion ? `<unpitched><display-step>${n.step}</display-step><display-octave>${n.octave}</display-octave></unpitched>` : `<pitch><step>${n.step}</step><alter>${n.alter}</alter><octave>${n.octave}</octave></pitch>`
-            o += `<note>${e.grace ? `<grace${e.slash === false ? '' : ' slash="yes"'}/>` : ''}${i ? '<chord/>' : ''}${pitch}${e.grace ? '' : `<duration>${d}</duration>`}${n.tie ? '<tie type="start"/>' : ''}${tail}${e.heads ? `${e.heads === 'beats' ? '<stem>none</stem>' : ''}<notehead>slash</notehead>` : ''}${i === 0 && nt ? `<notations>${nt}</notations>` : ''}${i === 0 ? ly : ''}</note>`
+            o += `<note>${e.grace ? `<grace${e.slash === false ? '' : ' slash="yes"'}/>` : ''}${i ? '<chord/>' : ''}${pitch}${e.grace ? '' : `<duration>${d}</duration>`}${n.tie ? '<tie type="start"/>' : ''}${tail}${e.heads ? `${e.heads === 'beats' ? '<stem>none</stem>' : ''}<notehead>slash</notehead>` : ''}${(i === 0 && nt) || n.string ? `<notations>${i ? '' : nt}${n.string ? `<technical><string>${n.string}</string></technical>` : ''}</notations>` : ''}${i === 0 ? ly : ''}</note>`
           })
           o += e.after ?? ''
         }

@@ -4,6 +4,7 @@ import { fromGuitarPro } from '../src/io/guitarpro'
 import { chordLabel } from '../src/model/chords'
 import { midiOf } from '../src/model/pitch'
 import { validate } from '../src/model/score'
+import { tabOf } from '../src/model/tab'
 
 const TEX = `\\title "Test Tune" \\artist "Nobody" \\tempo 96
 .
@@ -36,6 +37,13 @@ test('a Guitar Pro file keeps notes, chords, structure and instruments', () => {
   expect(sounding(0, 0)[0].sort()).toEqual([45, 52, 57, 60])
   expect(sounding(0, 1)).toEqual([[67], [65], [64], [60], [60]])
   expect(sounding(1, 0)).toEqual([[33]])
+  // the tablature with its fingering
+  expect(s.parts.map((p) => p.tab)).toEqual(['guitar', 'bass'])
+  const frets = (p: number, m: number) => s.parts[p].measures[m].staves[0][0].map((e) => e.notes.map((n) => tabOf(s, p)!.frets.get(n.id)!).map((f) => `${f.fret}.${f.string}`).join('+'))
+  expect(frets(0, 0)[0].split('+').sort()).toEqual(['0.5', '1.2', '2.3', '2.4'])
+  expect(frets(0, 1).slice(0, 3)).toEqual(['3.1', '1.1', '0.1'])
+  expect(frets(0, 2)[0]).toBe('3.6')
+  expect(frets(1, 0)).toEqual(['0.3'])
   const ev = s.parts[0].measures[1].staves[0][0]
   expect(ev.slice(0, 3).every((e) => e.tuplet?.num === 3 && e.tuplet.id === ev[0].tuplet!.id)).toBe(true)
   expect(ev[3].notes[0].tie).toBe(true)

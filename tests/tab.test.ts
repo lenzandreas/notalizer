@@ -1,0 +1,186 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest'
+import { fromMuseScore } from '../src/io/musescore'
+import { toMuseScore } from '../src/io/musescore-write'
+import { toMei } from '../src/io/mei'
+import { fromMusicXml } from '../src/io/musicxml-read'
+import { toMusicXml } from '../src/io/musicxml-write'
+import { slashBars } from '../src/model/blocks'
+import { midiOf } from '../src/model/pitch'
+import { note, validate } from '../src/model/score'
+import { kindOf, placesOf, setString, setTab, tabOf } from '../src/model/tab'
+import { tinyScore } from '../src/model/tiny'
+import type { Ev, Fretted, Score } from '../src/model/types'
+import { dump, richScore } from './helpers'
+
+const song = (kind: Fretted | undefined, ...voices: string[]) => {
+  const s = tinyScore({ title: 'T', voices })
+  setTab(s.parts[0], kind)
+  return s
+}
+const events = (s: Score): Ev[] => s.parts[0].measures.flatMap((pm) => pm.staves[0][0])
+/** string:fret of every note, "." for one without a number */
+const frets = (s: Score) => {
+  const t = tabOf(s, 0)!
+  return events(s).flatMap((e) => e.notes.map((n) => (t.held.has(n.id) || !t.frets.has(n.id) ? '.' : `${t.frets.get(n.id)!.string}:${t.frets.get(n.id)!.fret}`))).join(' ')
+}
+const all = (e: Element | Document, n: string) => [...e.getElementsByTagName(n)]
+const parse = (x: string) => new DOMParser().parseFromString(x, 'text/xml')
+
+describe('tablature', () => {
+  it('stays in the lowest position', () => {
+    const v = 'C4:4 D4:4 E4:4 F4:4 | G4:4 A4:4 B4:4 C5:4'
+    expect(frets(song('guitar', v))).toBe('5:3 4:0 4:2 4:3 3:0 3:2 2:0 2:1')
+    expect(frets(song('ukulele', v))).toBe('3:0 3:2 2:0 2:1 2:3 1:0 1:2 1:3')
+    expect(frets(song('bass', v))).toBe('3:3 2:0 2:2 2:3 1:0 1:2 1:4 1:5')
+  })
+  it('sounds as written, apart from octaves', () => {
+    for (const kind of ['guitar', 'bass', 'ukulele'] as const) {
+      const s = song(kind, 'D4+G4+B4:2 A4:4 r:4 | F4:2 E5+G4:2')
+      s.settings.capo = 2
+      const t = tabOf(s, 0)!
+      expect(t.outside.size).toBe(0)
+      for (const e of events(s)) {
+        for (const n of e.notes) expect(t.open[t.open.length - t.frets.get(n.id)!.string] + t.frets.get(n.id)!.fret).toBe(midiOf(n) + t.shift)
+        expect(new Set(e.notes.map((n) => t.frets.get(n.id)!.string)).size).toBe(e.notes.length)
+      }
+      expect(Math.abs(t.shift) % 12).toBe(0)
+    }
+  })
+  it('counts from the capo, which a bass does not have', () => {
+    const s = song('guitar', 'A4:1')
+    s.settings.capo = 2
+    expect(frets(s)).toBe('3:0')
+    const b = song('bass', 'G4:1')
+    b.settings.capo = 2
+    expect(frets(b)).toBe('1:0')
+  })
+  it('keeps the octave of a guitar clef and leaves out what cannot be reached', () => {
+    const s = song('guitar', 'E2:1 | C2:1 | E4:4 E4:4 E4:4 E4:4 | E4:4 E4:4 E4:4 E4:4')
+    s.parts[0].clefs = ['G8vb']
+    expect(frets(s)).toBe('6:0 .' + ' 1:0'.repeat(8))
+    expect(tabOf(s, 0)!.outside.size).toBe(1)
+  })
+  it('does not repeat tied notes and notes two voices share', () => {
+    const s = song('guitar', 'G4:1~ | G4:2 A4:2')
+    s.parts[0].measures[1].staves[0][1] = [{ id: 'x', dur: { base: 1, dots: 0 }, notes: [note({ step: 'G', alter: 0, octave: 4 })] }]
+    expect(frets(s)).toBe('3:0 . 3:2')
+    const mei = parse(toMei(s))
+    expect(all(mei, 'tabGrp')).toHaveLength(2 + 1)
+  })
+  it('plays a note on the chosen string and lets the others make way', () => {
+    const s = song('guitar', 'G4:4 B4:4 D5:4 B4:4 | C4+E4+G4:1')
+    const [, b, , , c] = events(s)
+    setString(s, 0, b.notes[0].id, 3)
+    expect(frets(s).split(' ')[1]).toBe('3:4')
+    const t = tabOf(s, 0)!
+    const [low, mid] = c.notes
+    expect(t.frets.get(low.id)!.string).toBe(5)
+    setString(s, 0, mid.id, 5)
+    const u = tabOf(s, 0)!
+    expect([low, mid].map((n) => u.frets.get(n.id)!.string)).toEqual([6, 5])
+    // taking the string of a note that was put there gives that note back to the program
+    setString(s, 0, low.id, 5)
+    expect(mid.string).toBeUndefined()
+    setString(s, 0, low.id, undefined)
+    setString(s, 0, b.notes[0].id, undefined)
+    expect(events(s).some((e) => e.notes.some((n) => 'string' in n))).toBe(false)
+    expect(placesOf(s, 0, tabOf(s, 0)!, b.notes[0])).toEqual([{ string: 2, fret: 0 }, { string: 3, fret: 4 }, { string: 4, fret: 9 }, { string: 5, fret: 14 }, { string: 6, fret: 19 }])
+  })
+  it('chooses the string of a held note at its start', () => {
+    const s = song('guitar', 'B4:1~ | B4:1')
+    setString(s, 0, events(s)[1].notes[0].id, 3)
+    expect(events(s).map((e) => e.notes[0].string)).toEqual([3, undefined])
+    expect(tabOf(s, 0)!.frets.get(events(s)[1].notes[0].id)).toEqual({ string: 3, fret: 4 })
+  })
+  it('is empty under slashes, and for drums and piano', () => {
+    const s = song('guitar', 'G4:1 | A4:1')
+    slashBars(s, { from: 0, to: 0, top: 0, bottom: 0 }, 'beats')
+    expect(frets(s)).toBe('. 3:2')
+    s.parts[0].percussion = true
+    expect(tabOf(s, 0)).toBeUndefined()
+    expect(all(parse(toMei(s)), 'staffDef')).toHaveLength(1)
+  })
+  it('forgets chosen strings on another instrument', () => {
+    const s = song('guitar', 'B4:1')
+    setString(s, 0, events(s)[0].notes[0].id, 3)
+    setTab(s.parts[0], undefined)
+    setTab(s.parts[0], 'guitar')
+    expect(frets(s)).toBe('3:4')
+    setTab(s.parts[0], 'ukulele')
+    expect(events(s)[0].notes[0].string).toBeUndefined()
+  })
+  it('knows the instruments by their strings', () => {
+    expect(kindOf([42, 47, 52, 57, 61, 66])).toEqual({ kind: 'guitar', usual: true, capo: 2 })
+    expect(kindOf([38, 45, 50, 55, 59, 64])).toMatchObject({ kind: 'guitar', usual: false })
+    expect(kindOf([23, 28, 33, 38, 43])).toMatchObject({ kind: 'bass', usual: false })
+    expect(kindOf([55, 60, 64, 69])).toMatchObject({ kind: 'ukulele', usual: false })
+    expect(kindOf([]).kind).toBe('guitar')
+  })
+})
+
+describe('tablature in files', () => {
+  const rich = () => {
+    const s = richScore()
+    setTab(s.parts[0], 'guitar')
+    slashBars(s, { from: 8, to: 9, top: 0, bottom: 0 }, 'rhythm')
+    return s
+  }
+  it('comes back from MusicXML with the chosen strings only', () => {
+    const s = rich()
+    const before = tabOf(s, 0)!
+    const ids = [...before.frets.keys()].filter((i) => !before.held.has(i))
+    setString(s, 0, ids[3], 4)
+    setString(s, 0, 'gx', 5)
+    const back = fromMusicXml(toMusicXml(s))
+    expect(validate(back)).toEqual([])
+    expect(dump(back)).toBe(dump(s))
+    expect(back.parts.map((p) => p.tab)).toEqual(['guitar', undefined, undefined, undefined, undefined])
+    const strings = (x: Score) => events(x).flatMap((e) => e.notes.map((n) => n.string ?? 0)).join('')
+    expect(strings(back)).toBe(strings(s))
+    expect(strings(back)).toContain('4')
+    expect(frets(back)).toBe(frets(s))
+  })
+  it('is a second staff for other programs', () => {
+    const s = song('guitar', 'C4:4 E4:4 r:2 | G4+B4+D5:1~ | G4+B4+D5:1')
+    s.settings.capo = 2
+    const x = parse(toMusicXml(s))
+    expect(all(x, 'staves')[0].textContent).toBe('2')
+    expect(all(x, 'sign').map((e) => e.textContent)).toEqual(['G', 'TAB'])
+    expect(all(x, 'tuning-step').map((e) => e.textContent).join('')).toBe('EADGBE')
+    expect(all(x, 'capo')[0].textContent).toBe('2')
+    const second = all(x, 'note').filter((n) => all(n, 'staff')[0]?.textContent === '2')
+    expect(second.filter((n) => all(n, 'fret').length)).toHaveLength(8)
+    // without our own marks the strings of the file are kept
+    const foreign = toMusicXml(s).replace(/<miscellaneous>.*?<\/miscellaneous>/s, '')
+    const back = fromMusicXml(foreign)
+    expect(back.parts[0]).toMatchObject({ clefs: ['G'], tab: 'guitar' })
+    expect(back.settings.capo).toBe(2)
+    expect(frets(back)).toBe(frets(s))
+    expect(events(back)[0].notes[0].string).toBeDefined()
+  })
+  it('is read when it stands alone', () => {
+    const n = (step: string, octave: number, string: number, fret: number) => `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>2</duration><voice>1</voice><type>half</type><notations><technical><string>${string}</string><fret>${fret}</fret></technical></notations></note>`
+    const file = (tuning: string) => `<score-partwise><part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>TAB</sign><line>5</line></clef>${tuning}</attributes>${n('E', 4, 2, 5)}${n('G', 3, 3, 0)}</measure></part></score-partwise>`
+    const s = fromMusicXml(file(''))
+    expect(s.parts[0]).toMatchObject({ clefs: ['G8vb'], tab: 'guitar' })
+    expect(frets(s)).toBe('2:5 3:0')
+    // strings of an unusual tuning mean something else
+    const d = fromMusicXml(file(`<staff-details><staff-lines>6</staff-lines>${['D2', 'A2', 'D3', 'G3', 'B3', 'D4'].map((t, i) => `<staff-tuning line="${i + 1}"><tuning-step>${t[0]}</tuning-step><tuning-octave>${t[1]}</tuning-octave></staff-tuning>`).join('')}</staff-details>`))
+    expect(d.parts[0].tab).toBe('guitar')
+    expect(events(d)[0].notes[0].string).toBeUndefined()
+  })
+  it('comes back from MuseScore files', () => {
+    const s = rich()
+    const x = toMuseScore(s)
+    const back = fromMuseScore(x)
+    expect(validate(back)).toEqual([])
+    expect(back.parts.map((p) => [p.name, p.clefs.length, p.tab])).toEqual(s.parts.map((p) => [p.name, p.clefs.length, p.tab]))
+    expect(back.settings.capo).toBe(2)
+    expect(frets(back)).toBe(frets(s))
+    // the notes are heard once
+    const doc = parse(x)
+    const second = all(doc, 'Staff').filter((e) => e.getAttribute('id') === '2')[1]
+    expect(all(second, 'Note').every((n) => all(n, 'play')[0]?.textContent === '0')).toBe(true)
+  })
+})

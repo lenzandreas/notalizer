@@ -4,8 +4,9 @@ import { VerovioToolkit } from 'verovio/esm'
 import { capoChord, chordLabel, TUNINGS, voicingFor } from '../model/chords'
 import { keyAt, measureLen } from '../model/score'
 import { chooseLines } from './lines'
+import { tabId } from '../model/tab'
 import type { ChordSym, Score } from '../model/types'
-import { esc, toMei } from '../io/mei'
+import { esc, tabsOf, tabStaffId, toMei, type Tabs } from '../io/mei'
 import { fretDiagram } from './fretdiagram'
 
 export interface EngraveOptions {
@@ -42,7 +43,8 @@ export async function engrave(s: Score, o: EngraveOptions = {}): Promise<Engravi
   const innerWidth = (width * 10 - 2 * margin) * k * 10
   const perRow = Math.max(1, Math.floor(innerWidth / TOP_CELL))
   const rows = Math.ceil(topList.length / perRow)
-  const mei = { parts: o.parts, diagrams: inline, topSpace: rows && rows * TOP_LINES + 1, headWidth: innerWidth / 10 }
+  const tabs = tabsOf(s, o.parts)
+  const mei = { tabs, parts: o.parts, diagrams: inline, topSpace: rows && rows * TOP_LINES + 1, headWidth: innerWidth / 10 }
   const common = {
     scale: 40,
     svgViewBox: true,
@@ -66,7 +68,7 @@ export async function engrave(s: Score, o: EngraveOptions = {}): Promise<Engravi
       widths[m] = Math.max(widths[m], need)
     })
   })
-  const staves = s.parts.reduce((a, p, i) => a + (!o.parts || o.parts.includes(i) ? p.clefs.length : 0), 0)
+  const staves = s.parts.reduce((a, p, i) => a + (!o.parts || o.parts.includes(i) ? p.clefs.length : 0), tabs.size)
   const prefix = 700 + Math.abs(keyAt(s, 0).fifths) * 180
   const breaks = new Map<number, 'system' | 'page'>(chooseLines(s, widths, innerWidth - indent * 0.6, prefix, staves).map((m) => [m, 'system']))
   const layout = {
@@ -95,10 +97,10 @@ export async function engrave(s: Score, o: EngraveOptions = {}): Promise<Engravi
     t.loadData(toMei(s, { ...mei, breaks }))
     svgs = Array.from({ length: t.getPageCount() }, (_, i) => t.renderToSVG(i + 1))
   }
-  const pages = svgs.map((svg, i) => finish(svg, s, inline, i === 0 ? topList : [], perRow, innerWidth))
+  const pages = svgs.map((svg, i) => finish(addGraces(svg, s, tabs), s, inline, i === 0 ? topList : [], perRow, innerWidth))
   return { pages, width, height: paper.height, continuous: o.continuous }
 }
-const STAFF = /<g [^>]*id="st-(\d+)-(\d+)-(\d+)"[^>]*>\s*<path d="M(-?\d+) (-?\d+) L(-?\d+)/g
+const STAFF = /<g [^>]*id="(?:st|tab)-(\d+)-(\d+)-(\d+)"[^>]*>\s*<path d="M(-?\d+) (-?\d+) L(-?\d+)/g
 
 function measureWidths(svg: string, n: number) {
   const widths = Array<number>(n).fill(0)
@@ -115,9 +117,9 @@ function choosePages(s: Score, svgs: string[], breaks: Map<number, 'system' | 'p
   // vertical position of every line, and its distance to the next one
   const at = new Map<number, { page: number; y: number; bottom: number }>()
   svgs.forEach((svg, page) => {
-    for (const [, m, , , , y] of svg.matchAll(STAFF)) {
+    for (const [all, m, , , , y] of svg.matchAll(STAFF)) {
       const e = at.get(+m) ?? { page, y: Infinity, bottom: 0 }
-      at.set(+m, { page, y: Math.min(e.y, +y), bottom: Math.max(e.bottom, +y + 720) })
+      at.set(+m, { page, y: Math.min(e.y, +y), bottom: Math.max(e.bottom, +y + (all.includes('id="tab') ? 1575 : 720)) })
     }
   })
   const pitch = starts.map((m, i) => {
@@ -153,6 +155,33 @@ export function usedChords(s: Score, parts?: number[]) {
   return [...out.values()]
 }
 
+/** Verovio gives grace notes in tablature a length of their own, so their small numbers are put below the notes afterwards. */
+function addGraces(svg: string, s: Score, tabs: Tabs): string {
+  for (const [part, tab] of tabs)
+    s.parts[part].measures.forEach((pm, m) => {
+      const notes = pm.staves[0].flat().flatMap((e) => e.graces?.flatMap((g) => g.notes) ?? []).filter((n) => tab.frets.has(n.id))
+      const at = notes.length ? svg.indexOf(`id="${tabStaffId(m, part)}"`) : -1
+      if (at < 0) return
+      const from = svg.indexOf('<path', at)
+      const to = svg.indexOf('<g', from)
+      const paths = [...svg.slice(from, to).matchAll(/M(-?\d+) (-?\d+) L(-?\d+) -?\d+" stroke-width="(\d+)"/g)]
+      let lines = paths.map(([, a, y, b]) => ({ a: +a, b: +b, y: +y }))
+      const ys = [...new Set(lines.map((l) => l.y))].sort((a, b) => a - b)
+      let text = ''
+      for (const n of notes) {
+        const head = svg.indexOf(`id="${n.id}"`)
+        const x = Number(/translate\((-?\d+)/.exec(svg.slice(head, head + 400))?.[1] ?? NaN) + 95
+        const { string, fret } = tab.frets.get(n.id)!
+        const y = ys[string - 1]
+        if (head < 0 || !(x > 0) || y === undefined) continue
+        const half = fret > 9 ? 150 : 90
+        lines = lines.flatMap((l) => (l.y === y && l.a < x - half && l.b > x + half ? [{ ...l, b: x - half }, { ...l, a: x + half }] : [l]))
+        text += `<g id="${tabId(n.id)}" class="note"><text x="${x}" y="${y + 80}" text-anchor="middle" font-size="0px"><tspan font-size="240px">${fret}</tspan></text></g>`
+      }
+      svg = svg.slice(0, from) + lines.map((l) => `<path d="M${l.a} ${l.y} L${l.b} ${l.y}" stroke-width="${paths[0][4]}" />`).join('') + text + svg.slice(to)
+    })
+  return svg
+}
 /** Verovio typesets accidentals in chord names with figured-bass glyphs; these are their text equivalents. */
 const ACCIDENTALS = ['♭♭', '♭', '♮', '♯', '♯♯']
 

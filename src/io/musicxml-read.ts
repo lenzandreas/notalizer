@@ -4,6 +4,7 @@ import { DRUMS, midiOf } from '../model/pitch'
 import { DEFAULT_SETTINGS, fullRest, INSTRUMENTS, measureLen, measureOffset, meterAt, note, rest, uid } from '../model/score'
 import { PPQ, type Artic, type Base, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Jump, type MeasureInfo, type Note, type Part, type PartMeasure, type Score, type Slash, type Step, type Syllable, type Tuplet } from '../model/types'
 import { putSlash } from '../model/slash'
+import { FRETTED, kindOf, setTab } from '../model/tab'
 import { kid, kids, num, parseXml, path, text } from './xml'
 
 const BASE: Record<string, Base> = { whole: 1, half: 2, quarter: 4, eighth: 8, '16th': 16, '32nd': 32, '64th': 64 }
@@ -70,7 +71,7 @@ export function fromMusicXml(src: string): Score {
   const shortest: number[] = Array(count).fill(Infinity)
   // these programs write every bar in full, so one that falls short is meant to be short
   const careful = /MuseScore|Sibelius|Finale|Dorico/i.test(text(kid(kid(root, 'identification'), 'encoding'), 'software') ?? '')
-  const raws: { part: Part; bars: { voices: Map<string, Raw[]>; chords: ChordSym[]; clefs: (ClefName | null)[]; slash: (Slash | undefined)[]; heads: Heads[] }[] }[] = []
+  const raws: { part: Part; bars: Bar[] }[] = []
 
   for (const xp of xmlParts) {
     const def = defs.get(xp.getAttribute('id') ?? '')
@@ -92,7 +93,7 @@ export function fromMusicXml(src: string): Score {
       spans: [],
       measures: [],
     }
-    const bars: (typeof raws)[number]['bars'] = []
+    const bars: Bar[] = []
     let div = 1
     let tupId: Record<string, Tuplet | undefined> = {}
     const slurs = new Map<string, string>()
@@ -101,11 +102,14 @@ export function fromMusicXml(src: string): Score {
     let openVolta: number[] | undefined
     let nextClefs: (ClefName | null)[] = []
     const slashing: (Slash | undefined)[] = []
+    // staves with tablature, and their open strings as far as they are given
+    const tabs = new Map<number, number[]>()
+    const strings = { own: 0, capo: 0 }
 
     kids(xp, 'measure').forEach((xm, m) => {
       const info = s.measures[m]
       const first = raws.length === 0
-      const bar: (typeof bars)[number] = { voices: new Map(), chords: [], clefs: nextClefs, slash: [], heads: [] }
+      const bar: Bar = { voices: new Map(), chords: [], clefs: nextClefs, slash: [], heads: [] }
       nextClefs = []
       bars.push(bar)
       let pos = 0
@@ -118,6 +122,7 @@ export function fromMusicXml(src: string): Score {
         if (node.nodeType === 7 && node.nodeName === 'notalizer') {
           const b = /beam-(break|join)/.exec(node.nodeValue ?? '')
           if (b) pend.beam = b[1] as 'break'
+          strings.own = Number(/string-(\d)/.exec(node.nodeValue ?? '')?.[1] ?? 0)
           continue
         }
         if (node.nodeType !== 1) continue
@@ -134,12 +139,20 @@ export function fromMusicXml(src: string): Score {
             if (staves) while (part.clefs.length < staves) part.clefs.push('F')
             for (const c of kids(e, 'clef')) {
               const i = Number(c.getAttribute('number') ?? 1) - 1
+              if (text(c, 'sign') === 'TAB' && m === 0) tabs.set(i, [])
               const cn = clefName(c)
               if (cn === 'perc') part.percussion = true
               if (m === 0 && pos === 0) part.clefs[i] = cn
               else if (pos === 0) bar.clefs[i] = cn
               // within or at the end of a bar: it counts from the next bar on
               else nextClefs[i] = cn
+            }
+            for (const d of kids(e, 'staff-details')) {
+              const i = Number(d.getAttribute('number') ?? 1) - 1
+              if (!tabs.has(i)) continue
+              const open = kids(d, 'staff-tuning').map((q) => midiOf({ step: (text(q, 'tuning-step') ?? 'E') as Step, alter: num(q, 'tuning-alter') ?? 0, octave: num(q, 'tuning-octave') ?? 0 }))
+              if (open.length && m === 0) tabs.set(i, open)
+              strings.capo ||= num(d, 'capo') ?? 0
             }
             for (const st of kids(e, 'measure-style')) {
               const sl = kid(st, 'slash')
@@ -234,6 +247,10 @@ export function fromMusicXml(src: string): Score {
           case 'note': {
             const xr = kid(e, 'rest')
             const n = xr ? undefined : readNote(e, !!part.percussion, drumMap)
+            // our own files mark the strings that were chosen by hand
+            const string = own.size ? strings.own : (num(path(e, 'notations', 'technical'), 'string') ?? 0)
+            strings.own = 0
+            if (n && string) n.string = string
             const isChord = !!kid(e, 'chord')
             const g = kid(e, 'grace')
             const type = text(e, 'type')
@@ -319,6 +336,9 @@ export function fromMusicXml(src: string): Score {
       shortest[m] = Math.min(shortest[m], maxPos)
       tupId = {}
     })
+    const raised = tablature(part, bars, tabs)
+    const capo = strings.capo || raised
+    if (capo && !own.size) s.settings.capo = capo
     raws.push({ part, bars })
   }
 
@@ -357,6 +377,43 @@ export function fromMusicXml(src: string): Score {
     part.spans = part.spans.filter((x) => ids.has(x.start) && ids.has(x.end) && x.start !== x.end)
   }
   return s
+}
+interface Bar {
+  /** By staff and voice */
+  voices: Map<string, Raw[]>
+  chords: ChordSym[]
+  clefs: (ClefName | null)[]
+  slash: (Slash | undefined)[]
+  heads: Heads[]
+}
+/** A staff with tablature repeats what the staff above says. Without one, its notes get an ordinary staff. */
+function tablature(part: Part, bars: Bar[], tabs: Map<number, number[]>) {
+  if (!tabs.size || part.percussion) return 0
+  const staves = [...part.clefs.keys()]
+  const open = [...tabs.values()].find((o) => o.length) ?? FRETTED.guitar.open
+  const { kind, usual, capo } = kindOf(open)
+  const keep = staves.filter((i) => !tabs.has(i))
+  const all = bars.map((b) => [...b.voices].map(([key, list]) => ({ staff: +key.split(':')[0], notes: list.flatMap((r) => [...(r.ev.graces ?? []).flatMap((g) => g.notes), ...r.ev.notes]) })))
+  if (!keep.length) {
+    keep.push(0)
+    part.clefs[0] = kind === 'bass' ? 'F' : kind === 'ukulele' || part.transpose.chrom ? 'G' : 'G8vb'
+  } else
+    for (const list of all) {
+      // the strings stand in the tablature; the same note names come in the same order
+      const queue = new Map<number, (number | undefined)[]>()
+      for (const v of list) if (tabs.has(v.staff)) for (const n of v.notes) queue.set(midiOf(n) % 12, [...(queue.get(midiOf(n) % 12) ?? []), n.string])
+      for (const v of list) if (!tabs.has(v.staff)) for (const n of v.notes) n.string ??= queue.get(midiOf(n) % 12)?.shift()
+    }
+  for (const list of all) for (const v of list) for (const n of v.notes) if (!usual || !n.string) delete n.string
+  part.clefs = keep.map((i) => part.clefs[i])
+  for (const b of bars) {
+    b.voices = new Map([...b.voices].flatMap(([key, list]) => (keep.includes(+key.split(':')[0]) ? [[key.replace(/^\d+/, (i) => String(keep.indexOf(+i))), list]] : [])))
+    b.clefs = keep.map((i) => (tabs.has(i) ? null : (b.clefs[i] ?? null)))
+    b.slash = keep.map((i) => b.slash[i])
+    b.heads = keep.map((i) => b.heads[i])
+  }
+  if (keep.length === 1) setTab(part, kind)
+  return capo
 }
 const modShift = (chrom: number) => {
   let f = (((-chrom * 7) % 12) + 12) % 12

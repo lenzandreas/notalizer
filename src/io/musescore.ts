@@ -1,7 +1,8 @@
 /** Reads MuseScore files of versions 1 to 4 (.mscx, or taken out of .mscz). */
 import { exactDur } from '../model/duration'
 import { DRUMS, fromLof } from '../model/pitch'
-import { PPQ, type Jump, type MeasureInfo, type Score } from '../model/types'
+import { kindOf, setTab } from '../model/tab'
+import { PPQ, type Fretted, type Jump, type MeasureInfo, type Score } from '../model/types'
 import { CLEFS, emit, harmonyXml, ticksOf, TYPES, type XEvent, type XPart } from './foreign'
 import { fromMusicXml } from './musicxml-read'
 import { esc } from './mei'
@@ -73,11 +74,13 @@ export function fromMuseScore(src: string): Score {
   }
 
   const parts: XPart[] = []
+  const necks: Partial<Record<number, { kind: Fretted; capo: number }>> = {}
   let next = 0
   for (const pe of kids(score, 'Part')) {
     const inst = kid(pe, 'Instrument')
     const defs = kids(pe, 'Staff')
     const count = Math.max(1, defs.length)
+    const picked = new Map<string, (number | undefined)[]>()
     let els = staffEls.slice(next, next + count)
     let mine = defs
     next += count
@@ -90,6 +93,19 @@ export function fromMuseScore(src: string): Score {
     }
     const chrom = num(inst, 'transposeChromatic') ?? 0
     const drums = num(inst, 'useDrumset') === 1
+    if (defs.some(tab) && !drums) {
+      const { usual, ...neck } = kindOf(kids(kid(inst, 'StringData'), 'string').map((q) => Number(q.textContent)))
+      necks[parts.length] = neck
+      // the strings are found in the tablature, in the same order for each note name of a bar
+      if (usual)
+        barsOf(staffEls.slice(next - count, next).find((_, i) => tab(defs[i]))!).forEach((me, m) => {
+          for (const ne of me.getElementsByTagName('Note')) {
+            const key = `${m}:${(num(ne, 'pitch') ?? 0) % 12}`
+            const at = num(ne, 'string')
+            picked.set(key, [...(picked.get(key) ?? []), at === undefined ? undefined : at + 1])
+          }
+        })
+    }
     const part: XPart = {
       name: text(inst, 'longName') || text(pe, 'trackName') || 'Part',
       abbr: text(inst, 'shortName'),
@@ -98,7 +114,8 @@ export function fromMuseScore(src: string): Score {
       transpose: { chrom, dia: num(inst, 'transposeDiatonic') ?? 0 },
       staves: els.map((_, i) => {
         const dc = text(mine[i], 'defaultClef') ?? kids(inst, 'clef').find((c) => c.getAttribute('staff') === String(i + 1))?.textContent ?? (i === 1 ? 'F' : 'G')
-        return { clef: drums ? 'P' : clefOf(dc) }
+        const only = tab(mine[i]) && necks[parts.length]?.kind
+        return { clef: drums ? 'P' : only ? (only === 'bass' ? 'F' : only === 'guitar' && !chrom ? 'G8' : 'G') : clefOf(dc) }
       }),
       measures: bars.map(() => ({ attributes: '', voices: [] })),
     }
@@ -237,6 +254,7 @@ export function fromMuseScore(src: string): Score {
                 t.last = ev
               }
               notesOf(e, ev, chrom, drums, version)
+              kids(e, 'Note').forEach((ne, i) => !drums && ev.notes[i] && (ev.notes[i].string = picked.get(`${m}:${(num(ne, 'pitch') ?? 0) % 12}`)?.shift()))
               for (const l of kids(e, 'Lyrics')) (ev.lyrics ??= []).push({ verse: num(l, 'no') ?? 0, text: words(kid(l, 'text')), syl: text(l, 'syllabic') ?? 'single' })
               let nt = ''
               for (const a of kids(e, 'Articulation')) {
@@ -318,6 +336,11 @@ export function fromMuseScore(src: string): Score {
   const s = fromMusicXml(emit(meta, parts, (m) => bars[m]?.len ?? WHOLE))
   s.subtitle = boxText('subtitle') ?? ''
   infos.forEach((i, m) => s.measures[m] && Object.assign(s.measures[m], i))
+  for (const [i, neck] of Object.entries(necks)) {
+    if (!neck || s.parts[+i].clefs.length > 1) continue
+    setTab(s.parts[+i], neck.kind)
+    if (neck.capo) s.settings.capo = neck.capo
+  }
   return s
 }
 const ottava = (e: Element | undefined) => {

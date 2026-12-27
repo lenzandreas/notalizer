@@ -18,6 +18,8 @@ export interface Note extends Pitch {
   id: string
   /** Tied to the next note of the same pitch in this voice. */
   tie?: boolean
+  /** The string to play it on in tablature when the user or a file chose one, 1 is the top line */
+  string?: number
 }
 export type SylType = 'single' | 'begin' | 'middle' | 'end'
 export interface Syllable {
@@ -70,6 +72,8 @@ export interface ChordSym {
 export type ClefName = 'G' | 'F' | 'C' | 'T' | 'G8vb' | 'perc'
 /** Slashes instead of the notes: one for each beat, or with stems in the rhythm of the notes */
 export type Slash = 'beats' | 'rhythm'
+/** Instruments with tablature */
+export type Fretted = 'guitar' | 'bass' | 'ukulele'
 export interface PartMeasure {
   /** voices[staff][voice] → events. Voice 0 is always complete; others may be empty. */
   staves: Ev[][][]
@@ -100,6 +104,8 @@ export interface Part {
   /** Written → sounding, e.g. Bb trumpet {dia:-1, chrom:-2}. */
   transpose: { dia: number; chrom: number }
   clefs: ClefName[]
+  /** Tablature below the staff */
+  tab?: Fretted
   spans: Span[]
   measures: PartMeasure[]
 }

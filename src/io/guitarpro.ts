@@ -2,6 +2,7 @@
 import * as alphaTab from '@coderline/alphatab/core'
 import { parseChord } from '../model/chords'
 import { DRUMS, spellMidi } from '../model/pitch'
+import { kindOf, setTab } from '../model/tab'
 import { PPQ, type Jump, type Score } from '../model/types'
 import { emit, harmonyXml, type XEvent, type XPart } from './foreign'
 import { fromMusicXml } from './musicxml-read'
@@ -67,6 +68,8 @@ export function fromGuitarPro(data: Uint8Array): Score {
     p.volume = Math.min(1, t.playbackInfo.volume / 16)
     p.pan = Math.max(-1, Math.min(1, (t.playbackInfo.balance - 8) / 8))
     p.mute = t.playbackInfo.isMute || undefined
+    const [st] = t.staves
+    if (st.isStringed && st.showTablature && p.clefs.length === 1) setTab(p, kindOf(openOf(st)).kind)
   })
   const fretted = gp.tracks.flatMap((t) => t.staves).find((x) => x.isStringed)
   if (fretted) {
@@ -75,6 +78,8 @@ export function fromGuitarPro(data: Uint8Array): Score {
   }
   return s
 }
+/** Open strings from the lowest to the highest line */
+const openOf = (s: alphaTab.model.Staff) => [...s.tuning].reverse()
 const ticks = (b: Beat): number => {
   if (b.graceType !== GraceType.None) return 0
   const d = (PPQ * 4) / Math.max(1, b.duration)
@@ -105,6 +110,7 @@ function partOf(t: alphaTab.model.Track, lens: number[]): XPart {
     let chord = ''
     // verses in the middle of a word
     const open = new Set<number>()
+    const usual = s.isStringed && kindOf(openOf(s)).usual
     s.bars.forEach((bar, m) => {
       const x = part.measures[m]
       if (!x) return
@@ -149,7 +155,7 @@ function partOf(t: alphaTab.model.Track, lens: number[]): XPart {
               if (!e.notes.some((k) => k.step === q.step && k.octave === q.octave)) e.notes.push({ step: q.step, alter: 0, octave: q.octave, tie })
             } else {
               const p = spellMidi(Math.round(n.realValue) + (bass ? 12 : 0), fifths)
-              if (!e.notes.some((k) => k.step === p.step && k.octave === p.octave && k.alter === p.alter)) e.notes.push({ ...p, tie })
+              if (!e.notes.some((k) => k.step === p.step && k.octave === p.octave && k.alter === p.alter)) e.notes.push({ ...p, tie, string: usual ? s.tuning.length - n.string + 1 : undefined })
             }
           }
           const marks = [

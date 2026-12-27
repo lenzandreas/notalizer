@@ -6,9 +6,10 @@ import * as E from '../model/edit'
 import { CLEF_MID, keyAlter, pitchFromDia, pitchLabel } from '../model/pitch'
 import { barNumber, clefAt, eventAt, findEvent, iterVoice, measureLen, staffList } from '../model/score'
 import { slashAt } from '../model/slash'
+import { tabId } from '../model/tab'
 import type { Engraving } from '../render/engrave'
 import { engraveAsync } from '../render/client'
-import { measureGeometry, slashesOf, staffAt, xOfTick, type Geometry, type StaffBox } from './geometry'
+import { measureGeometry, onTab, slashesOf, staffAt, xOfTick, type Geometry, type StaffBox } from './geometry'
 import * as S from './store'
 import { useStore } from './store'
 import { EntryField } from './EntryField'
@@ -101,7 +102,7 @@ export function ScoreView() {
     if (!root) return
     root.querySelectorAll('.sel').forEach((e) => e.classList.remove('sel'))
     const ids = sel.kind === 'chord' ? [sel.id, 'fd-' + sel.id] : sel.kind === 'ev' && sel.note && sel.a === sel.b ? [sel.note] : S.selIds()
-    for (const id of ids) document.getElementById(id)?.classList.add('sel')
+    for (const id of ids) for (const x of [id, tabId(id)]) document.getElementById(x)?.classList.add('sel')
   }, [sel, art, score])
 
   // keep the caret or selection in view while editing
@@ -123,7 +124,7 @@ export function ScoreView() {
   const [ghost, setGhost] = useState<{ x: number; y: number; gap: number; label: string }>()
   /** The bar the mouse has reached while it selects bars */
   const sweep = useRef('')
-  const drag = useRef<{ id: string; note: string; y: number; moved: number; gap: number } | undefined>(undefined)
+  const drag = useRef<{ id: string; note: string; y: number; moved: number; gap: number; string?: number } | undefined>(undefined)
 
   /** Position and pitch under the pointer for note entry. */
   const slotAt = useCallback((x: number, y: number) => {
@@ -175,6 +176,7 @@ export function ScoreView() {
       if (!slot) return
       e.preventDefault()
       const at = { ...slot.l, m: slot.sb.m, tick: slot.tick }
+      if (onTab(slot.sb, y)) return S.setCaret(at)
       // only notes can get new pitches; elsewhere the next one is waited for
       if (st.repitch && !eventAt(st.score, at, at.m, at.tick)?.ev.notes.length) return S.setCaret(at)
       if (e.shiftKey) {
@@ -190,7 +192,9 @@ export function ScoreView() {
       S.set({ sel: { kind: 'chord', id }, panel: st.panel ? 'edit' : null })
       return
     }
-    const id = g?.id && findEvent(st.score, g.id) ? g.id : undefined
+    const inTab = !!g?.id.startsWith(tabId(''))
+    const own = inTab ? g!.id.slice(tabId('').length) : g?.id
+    const id = own && findEvent(st.score, own) ? own : undefined
     if (id) {
       const f = findEvent(st.score, id)!
       const note = g!.classList.contains('note') ? id : undefined
@@ -200,13 +204,16 @@ export function ScoreView() {
       player.preview(st.score, f.pos.part, S.sounding(f.ev, note))
       if (note && !e.shiftKey) {
         const sb = staffAt(geo, x, y)
-        drag.current = { id: f.ev.id, note, y, moved: 0, gap: sb?.gap ?? 6 }
+        const string = inTab ? S.fretOf(note)?.string : undefined
+        if (inTab && !string) return
+        // half a staff space is a step, a line of the tablature is a string
+        drag.current = { id: f.ev.id, note, y, moved: 0, gap: string ? (sb?.tab?.gap ?? 10) * 2 : (sb?.gap ?? 6), string }
         ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
       }
       return
     }
     const sb = staffAt(geo, x, y)
-    if (sb && y > sb.top - sb.gap * 2 && y < sb.top + sb.gap * 6) {
+    if (sb && y > sb.top - sb.gap * 2 && y < sb.bottom + sb.gap * 2) {
       S.selectMeasure(sb.part, sb.staff, sb.m, e.shiftKey)
       if (e.pointerType !== 'mouse') return
       sweep.current = `${sb.part}.${sb.staff}.${sb.m}`
@@ -221,6 +228,7 @@ export function ScoreView() {
       if (n !== d.moved && (d.moved || Math.abs(d.y - y) > d.gap * 0.7)) {
         const by = n - d.moved
         d.moved = n
+        if (d.string) return S.putString(d.note, d.string - n)
         S.edit((dr) => E.movePitch(dr, [d.id], d.note, by, 'dia'), { key: 'drag-' + d.note })
         const f = findEvent(S.get().score, d.id)
         if (f) player.preview(S.get().score, f.pos.part, S.sounding(f.ev, d.note))
@@ -236,7 +244,7 @@ export function ScoreView() {
     }
     if (!write || e.pointerType === 'touch') return
     const s = slotAt(x, y)
-    if (!s) return setGhost(undefined)
+    if (!s || onTab(s.sb, y)) return setGhost(undefined)
     setGhost({ x: xOfTick(geo, S.get().score, s.sb, s.tick, s.len, (q) => evTicks(q, s.len)), y: s.y, gap: s.sb.gap, label: S.get().rest ? 'Rest' : pitchLabel(s.p) })
   }
   const dbl = (e: React.MouseEvent) => {
@@ -378,7 +386,7 @@ function systemRuns(g: Geometry, a: number, b: number) {
     const st = topOf(m)
     if (!st.length) continue
     const y = Math.min(...st.map((s) => s.top))
-    const bottom = Math.max(...st.map((s) => s.top + 4 * s.gap))
+    const bottom = Math.max(...st.map((s) => s.bottom))
     const key = Math.round(y / 4)
     const e = [...rows.entries()].find(([k]) => Math.abs(k - key) < 3)?.[1]
     if (e) e.r = Math.max(e.r, st[0].x + st[0].w)
@@ -410,7 +418,7 @@ function Playhead({ geo, scroller }: { geo: Geometry; scroller: React.RefObject<
       const sc = S.get().score
       const x = xOfTick(geo, sc, st[0], ((t - sl.t) / sl.dur) * sl.len, sl.len, (q) => evTicks(q, sl.len))
       const y = Math.min(...st.map((s) => s.top)) - st[0].gap * 2
-      const h = Math.max(...st.map((s) => s.top + 4 * s.gap)) + st[0].gap * 2 - y
+      const h = Math.max(...st.map((s) => s.bottom)) + st[0].gap * 2 - y
       el.style.cssText = `display:block;left:${x}px;top:${y}px;height:${h}px`
       if (Math.abs(y - row) > 2 && scroller.current) {
         row = y
@@ -420,8 +428,10 @@ function Playhead({ geo, scroller }: { geo: Geometry; scroller: React.RefObject<
       for (const n of tl.notes) {
         if (n.t > t) break
         if (n.id && n.t + n.dur > t) {
-          const e = document.getElementById(n.id)
-          if (e) now.push(e)
+          for (const id of [n.id, tabId(n.id)]) {
+            const e = document.getElementById(id)
+            if (e) now.push(e)
+          }
         }
       }
       for (const e of lit) if (!now.includes(e)) e.classList.remove('lit')

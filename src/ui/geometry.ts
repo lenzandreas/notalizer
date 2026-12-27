@@ -18,6 +18,9 @@ export interface StaffBox {
   top: number
   /** Distance between two staff lines */
   gap: number
+  /** Last line, of the tablature if there is one */
+  bottom: number
+  tab?: { top: number; gap: number }
   page: number
 }
 export interface Geometry {
@@ -41,7 +44,18 @@ export function measureGeometry(root: HTMLElement, zoom: number): Geometry {
       const a = box(lines[0])
       const b = box(lines[4])
       const top = a.y + a.h / 2
-      staves.push({ m: +k[1], part: +k[2], staff: +k[3], x: a.x, w: a.w, top, gap: (b.y + b.h / 2 - top) / 4, page })
+      const bottom = b.y + b.h / 2
+      staves.push({ m: +k[1], part: +k[2], staff: +k[3], x: a.x, w: a.w, top, bottom, gap: (bottom - top) / 4, page })
+    })
+    // tablature belongs to the staff above; its lines have gaps for the numbers
+    pg.querySelectorAll('g.staff[id^="tab-"]').forEach((g) => {
+      const [, m, part] = g.id.split('-').map(Number)
+      const sb = staves.findLast((s) => s.m === m && s.part === part)
+      const ys = [...g.children].filter((c) => c.localName === 'path').map(box).map((b) => b.y + b.h / 2).sort((a, b) => a - b)
+      const lines = ys.filter((y, i) => !i || y - ys[i - 1] > 1)
+      if (!sb || lines.length < 2) return
+      sb.bottom = lines[lines.length - 1]
+      sb.tab = { top: lines[0], gap: (sb.bottom - lines[0]) / (lines.length - 1) }
     })
     pg.querySelectorAll('g.chord, g.rest, g.mRest, g.note, g.harm, g.fret').forEach((g) => {
       if (!g.id) return
@@ -58,7 +72,7 @@ export function staffAt(g: Geometry, x: number, y: number): StaffBox | undefined
   for (const s of g.staves) {
     const dx = x < s.x ? s.x - x : x > s.x + s.w ? x - s.x - s.w : 0
     const mid = s.top + 2 * s.gap
-    const dy = Math.max(0, Math.abs(y - mid) - 2 * s.gap)
+    const dy = Math.min(Math.max(0, Math.abs(y - mid) - 2 * s.gap), s.tab ? Math.max(0, s.tab.top - y, y - s.bottom) : Infinity)
     const c = dy + dx * 3
     if (c < cost) {
       cost = c
@@ -67,6 +81,8 @@ export function staffAt(g: Geometry, x: number, y: number): StaffBox | undefined
   }
   return best && cost < best.gap * 9 ? best : undefined
 }
+/** Whether a point is on the tablature rather than on the staff above it */
+export const onTab = (s: StaffBox, y: number) => !!s.tab && y - s.top - 4 * s.gap > s.tab.top - y
 /** The slashes of a bar that shows one for each beat, with their places */
 export const slashesOf = (g: Geometry, s: Score, sb: StaffBox) =>
   slashAt(s, sb.part, sb.staff, sb.m) === 'beats' ? slashBeats(s, sb.m).map((b, i) => ({ ...b, x: g.items.get(slashId(sb.m, sb.part, sb.staff, i))?.x ?? sb.x + (b.tick / measureLen(s, sb.m)) * sb.w })) : undefined

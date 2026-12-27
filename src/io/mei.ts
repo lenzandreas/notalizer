@@ -4,6 +4,7 @@ import { beatTicks, evTicks, isCompound } from '../model/duration'
 import { drumOf, keyAlter, midiOf, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, measureOffset, meterAt } from '../model/score'
 import { drawn } from '../model/slash'
+import { tabId, tabOf, type Tab } from '../model/tab'
 import { PPQ, type ClefName, type Ev, type Jump, type Note, type Score, type Slash } from '../model/types'
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
@@ -34,22 +35,40 @@ export interface MeiOptions {
   headWidth?: number
   /** Line and page breaks by measure, replacing those of the score */
   breaks?: Map<number, 'system' | 'page'>
+  /** Tablature by part, when it is known already */
+  tabs?: Tabs
+}
+export type Tabs = Map<number, Tab>
+export function tabsOf(s: Score, parts?: number[]): Tabs {
+  const out: Tabs = new Map()
+  s.parts.forEach((_, i) => {
+    const t = !parts || parts.includes(i) ? tabOf(s, i) : undefined
+    if (t) out.set(i, t)
+  })
+  return out
 }
 export const staffId = (m: number, part: number, staff: number) => `st-${m}-${part}-${staff}`
+export const tabStaffId = (m: number, part: number) => `tab-${m}-${part}-0`
 
 export function toMei(score: Score, o: MeiOptions = {}): string {
   const s = drawn(score)
   const parts = s.parts.map((p, i) => ({ p, i })).filter((x) => !o.parts || o.parts.includes(x.i))
+  const tabs = o.tabs ?? tabsOf(score, o.parts)
   const staffNo = new Map<string, number>()
   let n = 0
-  parts.forEach(({ p, i }) => p.clefs.forEach((_, st) => staffNo.set(`${i}.${st}`, ++n)))
+  parts.forEach(({ p, i }) => {
+    p.clefs.forEach((_, st) => staffNo.set(`${i}.${st}`, ++n))
+    if (tabs.has(i)) staffNo.set(`${i}.tab`, ++n)
+  })
   const key0 = keyAt(s, 0).fifths
   const meter0 = meterAt(s, 0)
   const multi = parts.length > 1
   const defs = parts.map(({ p, i }) => {
     const label = multi || p.clefs.length > 1 ? `<label>${esc(p.name)}</label><labelAbbr>${esc(p.abbr)}</labelAbbr>` : ''
     const fifths = p.percussion ? 0 : writtenFifths(key0, p.transpose)
-    const d = p.clefs.map((c, st) => `<staffDef n="${staffNo.get(`${i}.${st}`)}" lines="5" key.sig="${sig(fifths)}">${p.clefs.length > 1 ? '' : label}<clef ${CLEF[p.measures[0].clefs?.[st] ?? c]}/></staffDef>`).join('')
+    const d = p.clefs.map((c, st) => `<staffDef n="${staffNo.get(`${i}.${st}`)}" lines="5" key.sig="${sig(fifths)}">${p.clefs.length > 1 || tabs.has(i) ? '' : label}<clef ${CLEF[p.measures[0].clefs?.[st] ?? c]}/></staffDef>`).join('')
+    const tab = tabs.get(i)
+    if (tab) return `<staffGrp symbol="${multi ? 'line' : 'bracket'}" bar.thru="true">${label}${d}<staffDef n="${staffNo.get(`${i}.tab`)}" lines="${tab.open.length}" notationtype="tab.guitar"><clef shape="TAB" line="5"/>${NO_METER}</staffDef></staffGrp>`
     return p.clefs.length > 1 ? `<staffGrp symbol="brace" bar.thru="true">${label}${d}</staffGrp>` : d
   })
   const cell = (h: string, v: string, inner: string, size = '100%') => (inner ? `<rend halign="${h}" valign="${v}" fontsize="${size}">${inner}</rend>` : '')
@@ -60,11 +79,13 @@ export function toMei(score: Score, o: MeiOptions = {}): string {
   const titleSize = Math.round(Math.max(90, Math.min(190, (190 * room) / (40 * Math.max(1, s.title.length)))))
   const stacked = !!words && !!s.composer && (words.length + s.composer.length + 3) * 20 > room
   const head = `<pgHead>${cell('center', 'top', `${esc(s.title)}${s.subtitle ? `<lb/><rend fontsize="60%">${esc(s.subtitle)}</rend>` : ''}`, `${titleSize}%`)}${cell('left', 'middle', esc(words) + (stacked ? `<lb/>${esc(s.composer)}` : ''))}${cell('right', 'middle', stacked ? '' : esc(s.composer))}${spacer}</pgHead>${s.copyright ? `<pgFoot>${cell('center', 'bottom', esc(s.copyright), '80%')}</pgFoot>` : ''}`
-  const body = s.measures.map((_, m) => measure(s, m, parts.map((x) => x.i), staffNo, o)).join('')
+  const body = s.measures.map((_, m) => measure(s, m, parts.map((x) => x.i), staffNo, tabs, o)).join('')
   return `<?xml version="1.0" encoding="UTF-8"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><meiHead><fileDesc><titleStmt><title>${esc(s.title)}</title></titleStmt><pubStmt/></fileDesc></meiHead><music><body><mdiv><score><scoreDef meter.count="${meter0.beats}" meter.unit="${meter0.unit}">${head}<staffGrp ${multi ? 'symbol="bracket" bar.thru="false"' : ''}>${defs.join('')}</staffGrp></scoreDef><section>${body}</section></score></mdiv></body></music></mei>`
 }
 
-function measure(s: Score, m: number, parts: number[], staffNo: Map<string, number>, o: MeiOptions): string {
+/** The staff above shows the metre */
+const NO_METER = '<meterSig count="4" unit="4" visible="false"/>'
+function measure(s: Score, m: number, parts: number[], staffNo: Map<string, number>, tabs: Tabs, o: MeiOptions): string {
   const info = s.measures[m]
   const len = measureLen(s, m)
   const meter = meterAt(s, m)
@@ -77,9 +98,10 @@ function measure(s: Score, m: number, parts: number[], staffNo: Map<string, numb
   if (m > 0 && (info.key || info.meter)) {
     const meterAttr = info.meter ? ` meter.count="${meter.beats}" meter.unit="${meter.unit}"` : ''
     const keyDefs = info.key
-      ? `<staffGrp>${parts.flatMap((i) => s.parts[i].clefs.map((_, st) => `<staffDef n="${staffNo.get(`${i}.${st}`)}" lines="5" key.sig="${sig(s.parts[i].percussion ? 0 : writtenFifths(info.key!.fifths, s.parts[i].transpose))}"/>`)).join('')}</staffGrp>`
+      ? parts.flatMap((i) => s.parts[i].clefs.map((_, st) => `<staffDef n="${staffNo.get(`${i}.${st}`)}" lines="5" key.sig="${sig(s.parts[i].percussion ? 0 : writtenFifths(info.key!.fifths, s.parts[i].transpose))}"/>`)).join('')
       : ''
-    pre += `<scoreDef${meterAttr}>${keyDefs}</scoreDef>`
+    const tabDefs = info.meter ? parts.filter((i) => tabs.has(i)).map((i) => `<staffDef n="${staffNo.get(`${i}.tab`)}">${NO_METER}</staffDef>`).join('') : ''
+    pre += `<scoreDef${meterAttr}>${keyDefs || tabDefs ? `<staffGrp>${keyDefs}${tabDefs}</staffGrp>` : ''}</scoreDef>`
   }
   const next = s.measures[m + 1]
   const right = info.repeatEnd ? (next?.repeatStart ? 'rptboth' : 'rptend') : next?.repeatStart ? 'rptstart' : info.barline === 'final' ? 'end' : info.barline === 'double' ? 'dbl' : ''
@@ -100,6 +122,8 @@ function measure(s: Score, m: number, parts: number[], staffNo: Map<string, numb
       staves.push(`<staff n="${no}" xml:id="${staffId(m, pi, st)}">${layers.join('')}</staff>`)
       voices.forEach((v, vi) => v.forEach((e, i) => ties(s, { part: pi, staff: st, voice: vi }, m, v, e, i, ctl)))
     })
+    const tab = tabs.get(pi)
+    if (tab) staves.push(`<staff n="${staffNo.get(`${pi}.tab`)}" xml:id="${tabStaffId(m, pi)}">${p.measures[m].staves[0].map((v, vi) => (v.length ? `<layer n="${vi + 1}">${tabLayer(v, tab)}</layer>` : '')).join('')}</staff>`)
     const no = staffNo.get(`${pi}.0`)!
     for (const c of p.measures[m].chords) {
       const label = chordLabel(capoChord(c, order === 0 || !p.transpose.chrom ? s.settings.capo : 0))
@@ -214,6 +238,22 @@ function layer(v: Ev[], len: number, off: number, meter: { beats: number; unit: 
     if (tup && v[i + 1]?.tuplet?.id !== tup.id) out += '</tuplet>'
   })
   return out
+}
+/** The numbers of a voice; grace notes would take time here, the engraver adds them. */
+function tabLayer(v: Ev[], tab: Tab): string {
+  if (v.length === 1 && v[0].full) return '<mSpace/>'
+  return v
+    .map((e, i) => {
+      const tup = e.tuplet
+      const d = `dur="${e.dur.base}"${e.dur.dots ? ` dots="${e.dur.dots}"` : ''}`
+      const notes = e.notes.flatMap((n) => {
+        const f = tab.held.has(n.id) ? undefined : tab.frets.get(n.id)
+        return f ? `<note xml:id="${tabId(n.id)}" tab.course="${f.string}" tab.fret="${f.fret}"/>` : []
+      })
+      const open = tup && v[i - 1]?.tuplet?.id !== tup.id ? `<tuplet num="${tup.num}" numbase="${tup.den}" num.visible="false" bracket.visible="false">` : ''
+      return `${open}${notes.length ? `<tabGrp xml:id="${tabId(e.id)}" ${d}>${notes.join('')}</tabGrp>` : `<space ${d}/>`}${tup && v[i + 1]?.tuplet?.id !== tup.id ? '</tuplet>' : ''}`
+    })
+    .join('')
 }
 const noteAttrs = (n: Note, accs: Set<string>, look: Look) =>
   `xml:id="${n.id}" pname="${n.step.toLowerCase()}" oct="${n.octave}"${look === 'drums' ? (drumOf(n).x ? ' head.shape="x"' : '') : look ? ' head.shape="slash"' : accs.has(n.id) ? ` accid="${ACC[n.alter]}"` : n.alter ? ` accid.ges="${ACC[n.alter]}"` : ''}`

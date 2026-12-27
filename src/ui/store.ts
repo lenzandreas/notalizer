@@ -10,9 +10,10 @@ export { findEvent } from '../model/score'
 import { diaOf, midiOf } from '../model/pitch'
 import { DEFAULT_SETTINGS, eventAt, findChord, findEvent, graceNote, iterVoice, measureLen, neighbour, newScore, note, rangeIds, staffList, uid, voiceOf, type Pos } from '../model/score'
 import { hiddenIds, slashAt } from '../model/slash'
+import { guessKind, placesOf, setString, setTab, tabKind, tabOf } from '../model/tab'
 import { timeOf } from '../model/timeline'
 import type { Recording } from '../transcribe/client'
-import type { Base, Dynamic, Ev, Loc, Pitch, Score, Slash, Step } from '../model/types'
+import type { Base, Dynamic, Ev, Fretted, Loc, Pitch, Score, Slash, Step } from '../model/types'
 import { deleteEntry, deleteOriginal, loadEntry, loadOriginal, saveEntry, saveOriginal, type Original, type Entry as Saved } from './library'
 
 setAutoFreeze(false)
@@ -465,6 +466,45 @@ export function setSlashes(style: Slash | undefined) {
 export function nextSlashes() {
   const now = slashStyle()
   setSlashes(now === undefined ? 'beats' : now === 'beats' ? 'rhythm' : undefined)
+}
+// ---------------------------------------------------------------- tablature
+/** The part of the selection */
+const partOfSel = (s = state) => (s.sel.kind === 'chord' ? findChord(s.score, s.sel.id)?.part : (selEvent(s)?.pos ?? s.caret)?.part) ?? s.viewPart ?? 0
+export function showTab(part: number, kind: Fretted | undefined) {
+  edit((d) => setTab(d.parts[part], kind))
+}
+export function toggleTab() {
+  const part = partOfSel()
+  const p = state.score.parts[part]
+  if (p.percussion || p.clefs.length > 1) return toast(p.percussion ? 'Drums have no tablature.' : 'Tablature is only for instruments with one staff.')
+  showTab(part, p.tab ? undefined : guessKind(state.score, p))
+}
+/** Where a note is played now */
+export function fretOf(id: string) {
+  const f = findEvent(state.score, id)
+  return f && tabOf(state.score, f.pos.part)?.frets.get(id)
+}
+/** Plays a note on another string, if it can be played there; without a string, on the one that suits best */
+export function putString(id: string, string?: number) {
+  const f = findEvent(state.score, id)
+  const tab = f && tabOf(state.score, f.pos.part)
+  const n = f && [...f.ev.notes, ...(f.ev.graces ?? []).flatMap((g) => g.notes)].find((x) => x.id === id)
+  if (!tab || !n || (string && !placesOf(state.score, f.pos.part, tab, n).some((p) => p.string === string))) return
+  edit((d) => setString(d, f.pos.part, id, string), { key: 'string-' + id })
+}
+/** The same note on the next string, round and round */
+export function nextString(dir: 1 | -1) {
+  const f = state.sel.kind === 'ev' && state.sel.a === state.sel.b ? selEvent() : undefined
+  if (!f?.ev.notes.length || slashAt(state.score, f.pos.part, f.pos.staff, f.pos.m)) return toast('Select a note first.')
+  const { part } = f.pos
+  if (!tabKind(state.score.parts[part])) return toast('Press I to show tablature first.')
+  const list = sounding(f.ev, noteId())
+  if (list.length > 1) return toast('Click one note of the chord first.')
+  const tab = tabOf(state.score, part)!
+  const places = placesOf(state.score, part, tab, list[0])
+  if (places.length < 2) return toast(places.length ? 'This note can only be played on this string.' : 'This note is out of reach.')
+  const at = places.findIndex((p) => p.string === tab.frets.get(list[0].id)?.string)
+  putString(list[0].id, places[(at + dir + places.length) % places.length].string)
 }
 /** The one note that is meant, or all of an event */
 export function sounding(e: Ev, id?: string) {

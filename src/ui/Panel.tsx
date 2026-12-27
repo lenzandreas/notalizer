@@ -1,12 +1,14 @@
 import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, Copy, Disc3, FileImage, Guitar, Headphones, ListMusic, Plus, SlidersHorizontal, SquarePen, Trash2, Volume2, VolumeX, X, Gauge, Eye } from 'lucide-react'
+import { useMemo } from 'react'
 import { player } from '../audio/player'
 import { capoChord, chordLabel, parseChord, QUALITIES, TUNINGS, voicingFor, voicings } from '../model/chords'
 import { beatTicks, meterTicks } from '../model/duration'
 import * as E from '../model/edit'
 import { shiftWords, versesOf } from '../model/lyrics'
-import { DRUMS, keyName, pitchLabel, transposition } from '../model/pitch'
+import { DRUMS, keyName, pitchLabel, spellMidi, transposition } from '../model/pitch'
 import { barName, barNumber, clefAt, findChord, INSTRUMENTS, keyAt, meterAt, tempoAt } from '../model/score'
-import type { ChordSym, ClefName, Ev, Jump, Loc, MeasureInfo, ScoreSettings, Step } from '../model/types'
+import { FRETTED, placesOf, tabOf } from '../model/tab'
+import type { ChordSym, ClefName, Ev, Fretted, Jump, Loc, MeasureInfo, Note, ScoreSettings, Step } from '../model/types'
 import { fretDiagram } from '../render/fretdiagram'
 import { attach } from './actions'
 import { Btn, Field, Num, pickFile, Seg, size, Switch } from './bits'
@@ -176,6 +178,67 @@ function Graces({ ev, chosen }: { ev: Ev; chosen?: string }) {
     </div>
   )
 }
+/** The strings on which the selected notes can be played */
+function Strings({ notes, part }: { notes: Note[]; part: number }) {
+  const score = useStore((s) => s.score)
+  const tab = useMemo(() => tabOf(score, part), [score, part])
+  if (!tab) return null
+  return (
+    <div className="graces" role="group" aria-label="Strings">
+      <span>String and fret</span>
+      {notes.map((n) => {
+        const now = tab.frets.get(n.id)
+        const places = placesOf(score, part, tab, n)
+        return (
+          <div key={n.id} className="line wrap">
+            {notes.length > 1 && <small>{pitchLabel(n)}</small>}
+            {places.map((p) => (
+              <Btn key={p.string} className="labelled" tip={`String ${p.string}, ${p.fret ? `fret ${p.fret}` : 'open'} (X for the next)`} on={now?.string === p.string} onClick={() => S.putString(n.id, p.string)}>
+                <small>{spellMidi(tab.open[tab.open.length - p.string], 0).step}</small> {p.fret}
+              </Btn>
+            ))}
+            {n.string && (
+              <Btn className="labelled" tip="Let the program choose the string" onClick={() => S.putString(n.id)}>
+                Automatic
+              </Btn>
+            )}
+            {!now && <small>{places.length ? 'Too far away from the other notes' : 'Out of reach'}</small>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+/** Switches the tablature of a part on, and says what to know about it. */
+function Tablature({ part }: { part: number }) {
+  const score = useStore((s) => s.score)
+  const p = score.parts[part]
+  const tab = useMemo(() => tabOf(score, part), [score, part])
+  if (p.percussion || p.clefs.length > 1) return null
+  const octaves = tab ? Math.abs(tab.shift) / 12 : 0
+  const { capo } = score.settings
+  return (
+    <>
+      <Field label="Tablature" row>
+        <select aria-label={`Tablature for ${p.name}`} value={p.tab ?? ''} onChange={(e) => S.showTab(part, (e.target.value as Fretted) || undefined)}>
+          <option value="">None</option>
+          {(Object.keys(FRETTED) as Fretted[]).map((k) => (
+            <option key={k} value={k}>
+              {FRETTED[k].name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {tab && (octaves > 0 || (capo > 0 && tab.kind !== 'bass') || tab.outside.size > 0) && (
+        <p className="tip">
+          {octaves > 0 && `The numbers sound ${octaves > 1 ? `${octaves} octaves` : 'an octave'} ${tab.shift < 0 ? 'lower' : 'higher'} than the notes. `}
+          {capo > 0 && tab.kind !== 'bass' && `Frets are counted from the capo at fret ${capo}. `}
+          {tab.outside.size > 0 && `${tab.outside.size === 1 ? 'One note is' : `${tab.outside.size} notes are`} out of reach and left out.`}
+        </p>
+      )}
+    </>
+  )
+}
 function EditPanel() {
   const s = useStore((x) => x)
   const { score } = s
@@ -232,6 +295,7 @@ function EditPanel() {
             </Btn>
           </div>}
           {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && <Graces ev={f.ev} chosen={(s.sel as { note?: string }).note} />}
+          {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && <Strings notes={S.sounding(f.ev, (s.sel as { note?: string }).note)} part={part} />}
           {single && <Field label="Text above">
             <input value={f.ev.text ?? ''} placeholder="rit., dolce, …" onChange={(e) => S.edit((d) => void (S.findEvent(d, f.ev.id)!.ev.text = e.target.value || undefined), { key: 'text' })} />
           </Field>}
@@ -521,6 +585,7 @@ function PartsPanel() {
                 </Btn>
               )}
             </div>
+            <Tablature part={i} />
           </section>
         )
       })}

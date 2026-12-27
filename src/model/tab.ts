@@ -1,0 +1,234 @@
+/** Tablature: the string and fret for each note of a part. Follows from the notes, except for strings chosen by hand. */
+import { TUNINGS } from './chords'
+import { evTicks } from './duration'
+import { midiOf } from './pitch'
+import { measureLen } from './score'
+import { slashAt } from './slash'
+import { PPQ, type Ev, type Fretted, type Note, type Part, type Score } from './types'
+
+/** Open strings from the bottom line to the top line, and the number of frets */
+export const FRETTED: Record<Fretted, { name: string; open: number[]; frets: number }> = {
+  guitar: { name: 'Guitar', open: TUNINGS.guitar, frets: 22 },
+  bass: { name: 'Bass', open: [28, 33, 38, 43], frets: 22 },
+  ukulele: { name: 'Ukulele', open: TUNINGS.ukulele, frets: 15 },
+}
+export interface Fret {
+  /** 1 is the top line */
+  string: number
+  fret: number
+}
+export interface Tab {
+  kind: Fretted
+  open: number[]
+  /** By note id */
+  frets: Map<string, Fret>
+  /** Notes without a number of their own: tied to the one before, or the same in another voice */
+  held: Set<string>
+  /** Semitones by which all notes are moved to suit the instrument, in octaves */
+  shift: number
+  /** Notes that cannot be played */
+  outside: Set<string>
+}
+/** Id of the number of a note or event on the page */
+export const tabId = (id: string) => 'tb-' + id
+/** The tablature a part shows. Drums and piano staves have none. */
+export const tabKind = (p: Part): Fretted | undefined => (p.percussion || p.clefs.length > 1 ? undefined : p.tab)
+/** The instrument a part is probably played on */
+export const guessKind = (s: Score, p: Part): Fretted => (p.program >= 32 && p.program < 40 ? 'bass' : /uku/i.test(p.name) || s.settings.tuning === 'ukulele' ? 'ukulele' : 'guitar')
+/** The kind of tablature with these open strings, whether they are tuned as usual, and the capo if all are higher */
+export function kindOf(open: number[]): { kind: Fretted; usual: boolean; capo: number } {
+  for (const kind of Object.keys(FRETTED) as Fretted[]) {
+    const usual = FRETTED[kind].open
+    const capo = open[0] - usual[0]
+    if (open.length === usual.length && capo >= 0 && capo < 8 && open.every((o, i) => o - usual[i] === capo)) return { kind, usual: true, capo }
+  }
+  return { kind: open.length === 4 && Math.min(...open) > 50 ? 'ukulele' : open.length && Math.max(...open) < 50 ? 'bass' : 'guitar', usual: false, capo: 0 }
+}
+
+interface Pressed {
+  id: string
+  midi: number
+  string?: number
+}
+interface Hit {
+  at: number
+  notes: Pressed[]
+}
+interface Shape {
+  frets: (Fret & { id: string })[]
+  /** Lowest and highest fret that is pressed, 0 when all strings are open */
+  lo: number
+  hi: number
+  cost: number
+}
+interface State {
+  shape: Shape
+  /** Fret of the first finger */
+  pos: number
+  cost: number
+  from?: State
+}
+
+/** What is struck when, and which notes are held from the ones before */
+function collect(s: Score, part: number) {
+  const hits = new Map<number, Hit>()
+  const held = new Map<string, string>()
+  const p = s.parts[part]
+  const chrom = p.transpose.chrom
+  const add = (at: number, n: Note) => {
+    const h = hits.get(at) ?? { at, notes: [] }
+    hits.set(at, h)
+    // two voices on the same note need one number
+    const twin = h.notes.find((x) => x.midi === midiOf(n) + chrom)
+    if (twin) held.set(n.id, twin.id)
+    else h.notes.push({ id: n.id, midi: midiOf(n) + chrom, string: n.string })
+  }
+  let start = 0
+  let before: (Ev | undefined)[] = []
+  p.measures.forEach((pm, m) => {
+    const len = measureLen(s, m)
+    const last: typeof before = []
+    if (!slashAt(s, part, 0, m))
+      pm.staves[0].forEach((v, vi) => {
+        let prev = before[vi]
+        let t = start
+        for (const e of v) {
+          e.graces?.forEach((g, i, all) => g.notes.forEach((n) => add(t - all.length + i, n)))
+          for (const n of e.notes) {
+            const from = prev?.notes.find((x) => x.tie && midiOf(x) === midiOf(n))
+            if (from) held.set(n.id, from.id)
+            else add(t, n)
+          }
+          t += evTicks(e, len)
+          prev = e
+        }
+        last[vi] = prev
+      })
+    before = last
+    start += len
+  })
+  return { hits: [...hits.values()].sort((a, b) => a.at - b.at), held }
+}
+
+/** All ways to play notes at once, best first */
+function shapes(notes: Pressed[], open: number[], max: number): Shape[] {
+  const taken = new Set<number>()
+  const fixed = notes.map((n) => {
+    const f = n.string && n.midi - open[open.length - n.string]
+    if (!n.string || f === undefined || !(f >= 0 && f <= max) || taken.has(n.string)) return
+    taken.add(n.string)
+    return n.string
+  })
+  const find = (stretch: number) => {
+    const out: Shape[] = []
+    const place = (i: number, frets: Shape['frets'], lo: number, hi: number) => {
+      if (i === notes.length) return void out.push({ frets, lo, hi, cost: effort(frets, lo, open) })
+      for (let string = 1; string <= open.length; string++) {
+        const fret = notes[i].midi - open[open.length - string]
+        if (fret < 0 || fret > max || (fixed[i] ? fixed[i] !== string : taken.has(string)) || frets.some((f) => f.string === string)) continue
+        const [a, b] = fret ? [lo ? Math.min(lo, fret) : fret, Math.max(hi, fret)] : [lo, hi]
+        if (b - a <= stretch) place(i + 1, [...frets, { id: notes[i].id, string, fret }], a, b)
+      }
+    }
+    place(0, [], 0, 0)
+    return out.sort((a, b) => a.cost - b.cost).slice(0, 30)
+  }
+  const near = find(4)
+  return near.length || !taken.size ? near : find(max)
+}
+function effort(frets: Fret[], lo: number, open: number[]): number {
+  let c = 0
+  for (const f of frets) c += 0.03 * f.fret
+  // the fourth string of a ukulele sounds high, melodies leave it out
+  if (open[0] > open[1] && frets.length === 1 && frets[0].string === open.length) c += 0.5
+  const pressed = frets.filter((f) => f.fret)
+  // one finger can hold down several strings at the lowest fret
+  if (pressed.length - Math.max(0, pressed.filter((f) => f.fret === lo).length - 1) > 4) c += 3
+  const at = frets.map((f) => f.string)
+  return c + 0.2 * (Math.max(...at) - Math.min(...at) + 1 - at.length)
+}
+/** Leaves out inner notes until the rest can be played. */
+function playable(notes: Pressed[], open: number[], max: number): Shape[] {
+  let list = notes.filter((n) => open.some((o) => n.midi >= o && n.midi <= o + max)).sort((a, b) => b.midi - a.midi)
+  while (list.length) {
+    if (list.length <= open.length) {
+      const all = shapes(list, open, max)
+      if (all.length) return all
+    }
+    const mid = Math.floor(list.length / 2)
+    list = list.filter((_, i) => i !== mid)
+  }
+  return []
+}
+
+/** Frets for a part, as low on the neck as the hand can stay without jumping about. */
+export function tabOf(s: Score, part: number): Tab | undefined {
+  const kind = s.parts[part] && tabKind(s.parts[part])
+  if (!kind) return
+  const capo = kind === 'bass' ? 0 : s.settings.capo
+  const open = FRETTED[kind].open.map((o) => o + capo)
+  const max = FRETTED[kind].frets - capo
+  const { hits, held } = collect(s, part)
+  const all = hits.flatMap((h) => h.notes)
+  // guitars read a plain treble clef an octave lower, basses two; other octaves only help where notes would be missing
+  const p = s.parts[part]
+  const usual = p.clefs[0] !== 'G' || p.transpose.chrom ? 0 : { guitar: -12, bass: -24, ukulele: 0 }[kind]
+  const lost = (by: number) => all.filter((n) => !open.some((o) => n.midi + by >= o && n.midi + by <= o + max)).length / (all.length || 1) + (0.15 * Math.abs(by - usual)) / 12
+  const shift = [0, -12, 12, -24, 24, -36, 36].reduce((a, b) => (lost(b) < lost(a) ? b : a))
+  let states: State[] = [{ shape: { frets: [], lo: 0, hi: 0, cost: 0 }, pos: 1, cost: 0 }]
+  let last = 0
+  for (const h of hits) {
+    const list = playable(h.notes.map((n) => ({ ...n, midi: n.midi + shift })), open, max)
+    if (!list.length) continue
+    // there is more time to move after long notes
+    const hurry = Math.min(2, Math.max(0.4, PPQ / Math.max(1, h.at - last)))
+    last = h.at
+    const next: State[] = []
+    for (const shape of list) {
+      const places = shape.lo ? Array.from({ length: Math.max(1, shape.lo - Math.max(1, shape.hi - 4) + 1) }, (_, i) => shape.lo - i) : [...new Set(states.map((q) => q.pos))]
+      for (const pos of places) {
+        const own = shape.cost + 0.15 * (pos - 1) + (shape.hi > pos + 3 ? 0.8 : 0) + (pos > 4 ? 0.6 * shape.frets.filter((f) => !f.fret).length : 0)
+        let from = states[0]
+        let cost = Infinity
+        for (const q of states) {
+          const c = q.cost + (q.pos === pos ? 0 : (0.5 + 0.3 * Math.abs(q.pos - pos)) * hurry) + (q.shape.frets.length ? 0.04 * Math.abs(q.shape.frets[0].string - shape.frets[0].string) : 0)
+          if (c < cost) [from, cost] = [q, c]
+        }
+        next.push({ shape, pos, cost: cost + own, from })
+      }
+    }
+    states = next
+  }
+  const frets = new Map<string, Fret>()
+  for (let q: State | undefined = states.reduce((a, b) => (b.cost < a.cost ? b : a)); q; q = q.from) for (const { id, string, fret } of q.shape.frets) frets.set(id, { string, fret })
+  const outside = new Set(all.filter((n) => !frets.has(n.id)).map((n) => n.id))
+  for (const [id, from] of held) {
+    const f = frets.get(from)
+    if (f) frets.set(id, f)
+  }
+  return { kind, open, frets, held: new Set(held.keys()), shift, outside }
+}
+
+/** All places on the neck for a note, from the top string down */
+export function placesOf(s: Score, part: number, tab: Tab, n: Note): Fret[] {
+  const midi = midiOf(n) + s.parts[part].transpose.chrom + tab.shift
+  const max = FRETTED[tab.kind].frets - (tab.kind === 'bass' ? 0 : s.settings.capo)
+  return tab.open.map((o, i) => ({ string: tab.open.length - i, fret: midi - o })).filter((f) => f.fret >= 0 && f.fret <= max).reverse()
+}
+/** Plays a note on a chosen string, or on the one that suits best. Other notes struck with it make way. */
+export function setString(s: Score, part: number, id: string, string: number | undefined) {
+  const { hits, held } = collect(s, part)
+  let head = id
+  while (held.has(head)) head = held.get(head)!
+  const struck = new Set(hits.find((h) => h.notes.some((n) => n.id === head))?.notes.map((n) => n.id))
+  for (const n of notesOf(s.parts[part]))
+    if (n.id === head && string) n.string = string
+    else if (n.id === head || (struck.has(n.id) && n.string === string)) delete n.string
+}
+/** Turns tablature on or off; strings chosen for another instrument mean nothing on this one. */
+export function setTab(p: Part, kind: Fretted | undefined) {
+  if (p.tab && kind && p.tab !== kind) for (const n of notesOf(p)) delete n.string
+  if (kind) p.tab = kind
+  else delete p.tab
+}
+const notesOf = (p: Part) => p.measures.flatMap((pm) => pm.staves.flat(2).flatMap((e) => [...e.notes, ...(e.graces ?? []).flatMap((g) => g.notes)]))

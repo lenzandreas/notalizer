@@ -1,8 +1,9 @@
 /** Score → MusicXML 4.0 partwise. This is also Notalizer's save format. */
 import { qualityOf, voicingFor } from '../model/chords'
 import { evTicks } from '../model/duration'
-import { drumOf, keyAlter, midiOf, writtenFifths } from '../model/pitch'
+import { drumOf, keyAlter, midiOf, spellMidi, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, meterAt } from '../model/score'
+import { tabOf, type Tab } from '../model/tab'
 import { PPQ, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score, type Slash } from '../model/types'
 import { esc, JUMP_TEXT } from './mei'
 
@@ -37,7 +38,12 @@ export function toMusicXml(s: Score): string {
       return `<score-part id="${id}"><part-name>${esc(p.name)}</part-name><part-abbreviation>${esc(p.abbr)}</part-abbreviation>${inst}${midi}</score-part>`
     })
     .join('')
-  const parts = s.parts.map((p, i) => `<part id="P${i + 1}">${s.measures.map((_, m) => measure(s, p, i, m)).join('\n')}</part>`).join('\n')
+  const parts = s.parts
+    .map((p, i) => {
+      const tab = tabOf(s, i)
+      return `<part id="P${i + 1}">${s.measures.map((_, m) => measure(s, p, i, m, tab)).join('\n')}</part>`
+    })
+    .join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
 <score-partwise version="4.0"><work>${tag('work-title', s.title)}</work><identification>${tag('creator', s.composer, ' type="composer"')}${tag('creator', s.lyricist, ' type="lyricist"')}${tag('rights', s.copyright)}<encoding><software>Notalizer</software></encoding><miscellaneous>${misc}</miscellaneous></identification>
@@ -52,11 +58,12 @@ const drumsUsed = (p: Part) => {
   return [...m.values()]
 }
 
-function measure(s: Score, p: Part, pi: number, m: number): string {
+function measure(s: Score, p: Part, pi: number, m: number, tab: Tab | undefined): string {
   const info = s.measures[m]
   const pm = p.measures[m]
   const len = measureLen(s, m)
   const out: string[] = []
+  const several = p.clefs.length > 1 || !!tab
   if (m > 0 && info.break && pi === 0) out.push(`<print new-${info.break}="yes"/>`)
   if (info.repeatStart || (info.volta && !(s.measures[m - 1]?.volta?.join() === info.volta.join() && !s.measures[m - 1].repeatEnd)))
     out.push(`<barline location="left">${info.repeatStart ? '<bar-style>heavy-light</bar-style>' : ''}${info.volta ? `<ending number="${info.volta.join(',')}" type="start"/>` : ''}${info.repeatStart ? '<repeat direction="forward"/>' : ''}</barline>`)
@@ -68,8 +75,18 @@ function measure(s: Score, p: Part, pi: number, m: number): string {
     attr += `<key><fifths>${k}</fifths><mode>${info.key.minor ? 'minor' : 'major'}</mode></key>`
   }
   if (info.meter) attr += `<time><beats>${info.meter.beats}</beats><beat-type>${info.meter.unit}</beat-type></time>`
-  if (m === 0 && p.clefs.length > 1) attr += `<staves>${p.clefs.length}</staves>`
-  clefs.forEach((c, i) => c && (attr += `<clef${p.clefs.length > 1 ? ` number="${i + 1}"` : ''}>${CLEF[c]}</clef>`))
+  if (m === 0 && several) attr += `<staves>${p.clefs.length + (tab ? 1 : 0)}</staves>`
+  clefs.forEach((c, i) => c && (attr += `<clef${several ? ` number="${i + 1}"` : ''}>${CLEF[c]}</clef>`))
+  if (m === 0 && tab) {
+    const capo = tab.kind === 'bass' ? 0 : s.settings.capo
+    attr += '<clef number="2"><sign>TAB</sign><line>5</line></clef>'
+    attr += `<staff-details number="2"><staff-lines>${tab.open.length}</staff-lines>${tab.open
+      .map((o, i) => {
+        const q = spellMidi(o - capo, 0)
+        return `<staff-tuning line="${i + 1}"><tuning-step>${q.step}</tuning-step><tuning-octave>${q.octave}</tuning-octave></staff-tuning>`
+      })
+      .join('')}${capo ? `<capo>${capo}</capo>` : ''}</staff-details>`
+  }
   if (m === 0 && p.transpose.chrom) {
     const oct = Math.trunc(p.transpose.chrom / 12)
     attr += `<transpose><diatonic>${p.transpose.dia - 7 * oct}</diatonic><chromatic>${p.transpose.chrom - 12 * oct}</chromatic>${oct ? `<octave-change>${oct}</octave-change>` : ''}</transpose>`
@@ -77,7 +94,7 @@ function measure(s: Score, p: Part, pi: number, m: number): string {
   p.clefs.forEach((_, i) => {
     const [was, now] = [p.measures[m - 1]?.slash?.[i] ?? undefined, pm.slash?.[i] ?? undefined]
     if (was === now) return
-    const style = (type: string, x: Slash) => `<measure-style${p.clefs.length > 1 ? ` number="${i + 1}"` : ''}><slash type="${type}" use-stems="${x === 'rhythm' ? 'yes' : 'no'}"/></measure-style>`
+    const style = (type: string, x: Slash) => `<measure-style${several ? ` number="${i + 1}"` : ''}><slash type="${type}" use-stems="${x === 'rhythm' ? 'yes' : 'no'}"/></measure-style>`
     attr += (was ? style('stop', was) : '') + (now ? style('start', now) : '')
   })
   if (attr) out.push(`<attributes>${attr}</attributes>`)
@@ -105,11 +122,18 @@ function measure(s: Score, p: Part, pi: number, m: number): string {
       v.forEach((e, i) => {
         const d = evTicks(e, len)
         if (si === 0 && vi === 0) while (chords.length && chords[0].tick < pos + d) out.push(harmony(s, chords[0], chords.shift()!.tick - pos))
-        out.push(event(s, p, pi, e, d, si, vi, m, v[i - 1], v[i + 1], i))
+        out.push(event(s, p, pi, e, d, si, vi, m, v[i - 1], v[i + 1], i, several))
         pos += d
       })
     }),
   )
+  if (tab)
+    pm.staves[0].forEach((v, vi) => {
+      if (!v.length) return
+      move(0)
+      v.forEach((e, i) => out.push(tabEvent(tab, e, evTicks(e, len), vi, v[i - 1] ?? (i ? undefined : p.measures[m - 1]?.staves[0][vi]?.at(-1)), v[i - 1], v[i + 1])))
+      pos = len
+    })
   if (pi === 0 && info.jump && info.jump !== 'segno' && info.jump !== 'coda') {
     const snd = info.jump === 'fine' ? 'fine="yes"' : info.jump === 'toCoda' ? 'tocoda="coda"' : info.jump.startsWith('dc') ? 'dacapo="yes"' : 'dalsegno="segno"'
     out.push(`<direction placement="above"><direction-type><words>${JUMP_TEXT[info.jump]}</words></direction-type><sound ${snd}/></direction>`)
@@ -136,9 +160,9 @@ function harmony(s: Score, c: ChordSym, offset: number): string {
   return `<harmony${c.voicing ? '' : v ? ' print-frame="yes"' : ''}>${p('root', c.root)}<kind text="${esc(c.kind)}">${q?.xml ?? 'other'}</kind>${c.bass ? p('bass', c.bass) : ''}${frame}${offset ? `<offset>${offset}</offset>` : ''}</harmony>`
 }
 
-function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: number, voice: number, m: number, prev: Ev | undefined, next: Ev | undefined, i: number): string {
+function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: number, voice: number, m: number, prev: Ev | undefined, next: Ev | undefined, i: number, several: boolean): string {
   const v = `<voice>${staff * 4 + voice + 1}</voice>`
-  const stf = p.clefs.length > 1 ? `<staff>${staff + 1}</staff>` : ''
+  const stf = several ? `<staff>${staff + 1}</staff>` : ''
   let pre = ''
   if (e.dyn) pre += `<direction placement="below"><direction-type><dynamics><${e.dyn}/></dynamics></direction-type>${v}${stf}</direction>`
   if (e.text) pre += `<direction placement="above"><direction-type><words font-style="italic">${esc(e.text)}</words></direction-type>${v}${stf}</direction>`
@@ -163,12 +187,12 @@ function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: numbe
   const before = prev ?? (i === 0 && m > 0 ? s.parts[pi].measures[m - 1].staves[staff]?.[voice]?.at(-1) : undefined)
   const tiedIn = (n: Note) => !!before?.notes.some((x) => x.tie && midiOf(x) === midiOf(n))
   const pitch = (n: Note) =>
-    p.percussion ? `<unpitched><display-step>${n.step}</display-step><display-octave>${n.octave}</display-octave></unpitched>` : `<pitch><step>${n.step}</step>${n.alter ? `<alter>${n.alter}</alter>` : ''}<octave>${n.octave}</octave></pitch>`
+    p.percussion ? `<unpitched><display-step>${n.step}</display-step><display-octave>${n.octave}</display-octave></unpitched>` : pitchXml(n)
   const inst = (n: Note) => (p.percussion ? `<instrument id="P${pi + 1}-I${drumOf(n).midi}"/>` : '')
   const head = (n: Note) => (p.measures[m].slash?.[staff] === 'rhythm' ? '<notehead>slash</notehead>' : p.percussion && drumOf(n).x ? '<notehead>x</notehead>' : '')
   const beam = e.beam ? `<?notalizer beam-${e.beam}?>` : ''
   const graces = (e.graces ?? [])
-    .map((g) => g.notes.map((n, k) => `<note><grace${g.slash ? ' slash="yes"' : ''}/>${k ? '<chord/>' : ''}${pitch(n)}${inst(n)}${v}<type>${TYPE[g.base]}</type>${stf}</note>`).join(''))
+    .map((g) => g.notes.map((n, k) => `${chosen(n)}<note><grace${g.slash ? ' slash="yes"' : ''}/>${k ? '<chord/>' : ''}${pitch(n)}${inst(n)}${v}<type>${TYPE[g.base]}</type>${stf}</note>`).join(''))
     .join('')
   const notes = e.notes
     .map((n, k) => {
@@ -176,10 +200,43 @@ function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: numbe
       const nt = `${inn ? '<tied type="stop"/>' : ''}${n.tie ? '<tied type="start"/>' : ''}${k === 0 ? slurs + tupN + (art ? `<articulations>${art}</articulations>` : '') + (artics.includes('fermata') ? '<fermata/>' : '') : ''}`
       const ly = k === 0 ? (e.lyrics ?? []).map((l, vi) => (l ? `<lyric number="${vi + 1}"><syllabic>${l.syl}</syllabic><text>${esc(l.text)}</text></lyric>` : '')).join('') : ''
       const acc = `<accidental>${ACC[n.alter]}</accidental>`
-      return `<note>${k ? '<chord/>' : ''}${pitch(n)}<duration>${ticks}</duration>${inn ? '<tie type="stop"/>' : ''}${n.tie ? '<tie type="start"/>' : ''}${inst(n)}${v}${type}${!p.percussion && needsAcc(s, pi, m, n) ? acc : ''}${tm}${head(n)}${stf}${nt ? `<notations>${nt}</notations>` : ''}${ly}</note>`
+      return `${chosen(n)}<note>${k ? '<chord/>' : ''}${pitch(n)}<duration>${ticks}</duration>${inn ? '<tie type="stop"/>' : ''}${n.tie ? '<tie type="start"/>' : ''}${inst(n)}${v}${type}${!p.percussion && needsAcc(s, pi, m, n) ? acc : ''}${tm}${head(n)}${stf}${nt ? `<notations>${nt}</notations>` : ''}${ly}</note>`
     })
     .join('')
   return pre + beam + graces + notes + post
+}
+const pitchXml = (n: Note, octaves = 0) => `<pitch><step>${n.step}</step>${n.alter ? `<alter>${n.alter}</alter>` : ''}<octave>${n.octave + octaves}</octave></pitch>`
+/** A string chosen by hand, which the tablature staff does not tell from the others */
+const chosen = (n: Note) => (n.string ? `<?notalizer string-${n.string}?>` : '')
+/** An event of the tablature staff, for other programs */
+function tabEvent(tab: Tab, e: Ev, ticks: number, voice: number, before: Ev | undefined, prev: Ev | undefined, next: Ev | undefined): string {
+  const tail = `<voice>${voice + 5}</voice>`
+  const type = e.full ? '' : `<type>${TYPE[e.dur.base]}</type>${'<dot/>'.repeat(e.dur.dots)}`
+  const tup = e.tuplet
+  const tm = tup ? `<time-modification><actual-notes>${tup.num}</actual-notes><normal-notes>${tup.den}</normal-notes></time-modification>` : ''
+  const marks = tup ? `${prev?.tuplet?.id !== tup.id ? '<tuplet type="start" show-number="none" bracket="no"/>' : ''}${next?.tuplet?.id !== tup.id ? '<tuplet type="stop"/>' : ''}` : ''
+  const place = (n: Note) => {
+    const f = tab.frets.get(n.id)!
+    return `<technical><string>${f.string}</string><fret>${f.fret}</fret></technical>`
+  }
+  const graces = (e.graces ?? []).map((g) =>
+    g.notes
+      .filter((n) => tab.frets.has(n.id))
+      .map((n, k) => `<note><grace${g.slash ? ' slash="yes"' : ''}/>${k ? '<chord/>' : ''}${pitchXml(n, tab.shift / 12)}${tail}<type>${TYPE[g.base]}</type><staff>2</staff><notations>${place(n)}</notations></note>`)
+      .join(''),
+  )
+  const into = (n: Note) => tab.held.has(n.id) && !!before?.notes.some((x) => x.tie && midiOf(x) === midiOf(n))
+  const notes = e.notes.filter((n) => tab.frets.has(n.id) && (into(n) || !tab.held.has(n.id)))
+  if (!notes.length) return `${graces.join('')}<note print-object="no"><rest${e.full ? ' measure="yes"' : ''}/><duration>${ticks}</duration>${tail}${type}${tm}<staff>2</staff>${marks ? `<notations>${marks}</notations>` : ''}</note>`
+  return (
+    graces.join('') +
+    notes
+      .map((n, k) => {
+        const inn = into(n)
+        return `<note>${k ? '<chord/>' : ''}${pitchXml(n, tab.shift / 12)}<duration>${ticks}</duration>${inn ? '<tie type="stop"/>' : ''}${n.tie ? '<tie type="start"/>' : ''}${tail}${type}${tm}<stem>none</stem><staff>2</staff><notations>${inn ? '<tied type="stop"/>' : ''}${n.tie ? '<tied type="start"/>' : ''}${k ? '' : marks}${place(n)}</notations></note>`
+      })
+      .join('')
+  )
 }
 /** Accidentals foreign to the key; the rest follows from the key signature. */
 const needsAcc = (s: Score, pi: number, m: number, n: Note) => n.alter !== keyAlter(writtenFifths(keyAt(s, m).fifths, s.parts[pi].transpose), n.step)
