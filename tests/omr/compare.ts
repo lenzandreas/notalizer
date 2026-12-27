@@ -29,7 +29,7 @@ export function facts(s: Score): Facts {
   s.measures.forEach((_, m) => starts.push(starts[m] + measureLen(s, m)))
   const staffNo = s.parts.map((_, i) => s.parts.slice(0, i).reduce((a, p) => a + p.clefs.length, 0))
   s.parts.forEach((p, i) => {
-    const f = flatten(s, i, 0, s.measures.length)
+    const f = flatten(s, i, 0, s.measures.length, false)
     f.staves.forEach((st, si) =>
       st.forEach((v) =>
         v.forEach((e) => {

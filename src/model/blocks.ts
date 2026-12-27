@@ -1,6 +1,6 @@
 /** Whole bars of one or several staves, with all their voices: copy, clear and paste them. */
 import { evTicks } from './duration'
-import { appendMeasures, cleanTies, cloneEvents, copyEvents, pasteAt, putChord, reads, replaceSpan, restsFor, rewritten, rewrittenChord, type Clip } from './edit'
+import { appendMeasures, cleanTies, cloneEvents, copyEvents, dropSpans, mendTies, pasteAt, putChord, reads, replaceSpan, restsFor, rewritten, rewrittenChord, type Clip } from './edit'
 import { fullRest, measureLen, measureOffset, meterAt, staffList, uid, voiceOf } from './score'
 import { putSlash } from './slash'
 import type { ChordSym, Ev, Score, Slash, Span } from './types'
@@ -68,21 +68,14 @@ export function slashBars(s: Score, b: Bars, style: Slash | undefined) {
 export function clearBars(s: Score, b: Bars, chords = false) {
   for (const { part, staff } of stavesOf(s, b)) {
     const p = s.parts[part]
-    const gone = new Set<string>()
     for (const m of range(b.from, b.to)) {
-      p.measures[m].staves[staff].flat().forEach((e) => gone.add(e.id))
       p.measures[m].staves[staff] = [[fullRest()]]
       putSlash(p.measures[m], staff, undefined)
       if (chords && !staff) p.measures[m].chords = []
     }
-    p.spans = p.spans.filter((x) => !gone.has(x.start) && !gone.has(x.end))
+    dropSpans(p)
     mendTies(s, part, staff, b.from)
   }
-}
-/** Notes before a bar may have been tied into it. */
-function mendTies(s: Score, part: number, staff: number, m: number) {
-  const before = s.parts[part].measures[m - 1]?.staves[staff].length ?? 1
-  for (let voice = 0; voice < before; voice++) cleanTies(s, { part, staff, voice }, m)
 }
 
 /**
@@ -105,11 +98,7 @@ export function pasteBars(s: Score, m: number, top: number, block: Block): { bar
     const p = s.parts[part]
     if (fits)
       src.bars.forEach((voices, i) => {
-        p.measures[m + i].staves[staff] = voices.map((v) => {
-          const evs = cloneEvents(copy(rewritten(v, src.from, p)))
-          v.forEach((e, j) => ids.set(e.id, evs[j].id))
-          return evs
-        })
+        p.measures[m + i].staves[staff] = voices.map((v) => cloneEvents(copy(rewritten(v, src.from, p)), ids))
         putSlash(p.measures[m + i], staff, src.slash[i])
       })
     else {
@@ -142,9 +131,9 @@ export function pasteBars(s: Score, m: number, top: number, block: Block): { bar
   // slurs and hairpins; the old ones of these bars have lost their notes
   targets.forEach(({ part }, k) => {
     const p = s.parts[part]
-    const here = new Set(p.measures.flatMap((pm) => pm.staves.flat(2).map((e) => e.id)))
     const fresh = block.staves[k].spans.map((x) => ({ id: uid('s'), kind: x.kind, start: ids.get(x.start) ?? '', end: ids.get(x.end) ?? '' }))
-    p.spans = [...p.spans, ...fresh].filter((x) => here.has(x.start) && here.has(x.end))
+    p.spans = [...p.spans, ...fresh]
+    dropSpans(p)
   })
   return { bars: { from: m, to, top, bottom: top + targets.length - 1 }, left: block.staves.length - targets.length }
 }
