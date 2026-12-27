@@ -5,10 +5,10 @@ import { likelyMeter, makeMeasureVoice, type Written } from './rhythm'
 import { CLEF_MID, diaOf, keyAlter, midiOf, pitchFromDia } from '../model/pitch'
 import { DEFAULT_SETTINGS, emptyMeasure, INSTRUMENTS, newPart, uid, validate, type Instrument } from '../model/score'
 import type { Artic, Base, ClefName, Dynamic, Ev, Jump, MeasureInfo, Meter, Note, Part, Score, SylType } from '../model/types'
-import { PPQ } from '../model/types'
+import { DYNAMICS, PPQ } from '../model/types'
 import { placeOf, printed, type Curve, type PageArt, type Place, type Segment, type Word } from './page'
 import type { Matcher } from './shape'
-import { findBars, findStaves, findSystems, type Bar, type Staff, type System } from './staves'
+import { findBars, findStaves, findSystems, near, type Bar, type Staff, type System } from './staves'
 
 interface Sym {
   cls: string
@@ -61,9 +61,8 @@ export interface Recognised {
 }
 
 const HEADS = new Set(['black', 'half', 'whole', 'x'])
+const isDyn = (x: string) => (DYNAMICS as readonly string[]).includes(x)
 const CLEFS: Record<string, ClefName> = { gclef: 'G', gclef8: 'G8vb', fclef: 'F', cclef: 'C', perc: 'perc' }
-const DYN = new Set(['p', 'f', 'mp', 'mf', 'pp', 'ff', 'ppp', 'fff'])
-const near = (a: number, b: number, t: number) => Math.abs(a - b) <= t
 
 interface Page {
   art: PageArt
@@ -279,7 +278,7 @@ interface BarData {
   meter?: Meter
   keys: (number | undefined)[]
   info: Partial<MeasureInfo>
-  /** x → ticks for text placement, per staff */
+  /** `tick` is still the place on the page */
   chords: { tick: number; text: string }[]
   x0: number
   x1: number
@@ -546,7 +545,6 @@ function collectHeads(art: PageArt, st: Staff, syms: Sym[], beams: Segment[]): H
     v.group = joined[0] ?? v.beams[0]
     for (const q of stems) if (q.group && joined.includes(q.group)) q.group = v.group
   }
-  // stems left without beams in a cross-staff beam keep their plain value
   return heads
 }
 
@@ -700,12 +698,12 @@ function makeGroups(st: Staff, heads: Head[], rests: Sym[], syms: Sym[]): Group[
     if (host && !host.artics.includes(kind) && Math.abs(host.y - q.y) < s * (kind === 'stacc' ? 2.2 : 9)) host.artics.push(kind)
   }
   // dynamics made of single letters
-  const letters = syms.filter((q) => DYN.has(q.cls) || q.cls === 'm').sort((a, b) => a.x - b.x)
+  const letters = syms.filter((q) => isDyn(q.cls) || q.cls === 'm').sort((a, b) => a.x - b.x)
   for (let i = 0; i < letters.length; ) {
     let t = letters[i].cls
     let j = i + 1
     while (j < letters.length && letters[j].x0 - letters[j - 1].x1 < s * 0.6 && near(letters[j].y, letters[i].y, s * 0.5)) t += letters[j++].cls
-    const host = DYN.has(t) && out.filter((g) => g.heads.length).sort((a, b) => Math.abs(a.xc - letters[i].x) - Math.abs(b.xc - letters[i].x))[0]
+    const host = isDyn(t) && out.filter((g) => g.heads.length).sort((a, b) => Math.abs(a.xc - letters[i].x) - Math.abs(b.xc - letters[i].x))[0]
     if (host && Math.abs(host.xc - letters[i].x) < s * 4) host.dyn = t as Dynamic
     i = j
   }
@@ -1128,11 +1126,11 @@ function assemble(d: {
       const to = b.notes.find((q) => diaOf(q) === h.dia)
       if (n && to) {
         n.tie = true
+        // also beyond the bar line, where the accidental itself ends
         to.alter = n.alter
       }
     }
   }
-  // accidentals do not carry over a tie's bar line, but the tied note keeps them
   for (const q of d.slurs) {
     const a = evOf.get(q.a)
     const b = evOf.get(q.b)

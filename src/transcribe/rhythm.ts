@@ -1,5 +1,5 @@
 /** Tempo, beats and bar lines. */
-import { median } from './dsp'
+import { median } from '../model/numbers'
 import type { Activations } from './pitchmodel'
 
 export interface Beats {

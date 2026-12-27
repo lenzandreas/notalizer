@@ -8,8 +8,7 @@ import type { Base, Ev, Meter, Score, Step, Syllable, Tuplet } from './types'
  * Bars are separated by `|`. Tokens: `[Am7]` chord symbol, `C#4:8.` note, `C4+E4:4` chord, `r:4` rest,
  * `R` full rest, `~` after the duration ties, `{ … }` triplet.
  */
-export function parseVoice(src: string, meter: Meter): { evs: Ev[]; chords: { tick: number; text: string }[] }[] {
-  void meter
+export function parseVoice(src: string): { evs: Ev[]; chords: { tick: number; text: string }[] }[] {
   return src.split('|').map((bar) => {
     const evs: Ev[] = []
     const chords: { tick: number; text: string }[] = []
@@ -39,7 +38,7 @@ export function parseVoice(src: string, meter: Meter): { evs: Ev[]; chords: { ti
 }
 export function tinyScore(o: { title: string; composer?: string; meter?: Meter; fifths?: number; minor?: boolean; tempo?: number; pickup?: number; instruments?: string[]; voices: string[]; lyrics?: string[] }): Score {
   const meter = o.meter ?? { beats: 4, unit: 4 }
-  const parsed = o.voices.map((v) => parseVoice(v, meter))
+  const parsed = o.voices.map(parseVoice)
   const s = newScore({ ...o, meter, measures: Math.max(...parsed.map((p) => p.length)), instruments: (o.instruments ?? ['Voice']).map(instrument) })
   let k = 0
   s.parts.forEach((p) =>

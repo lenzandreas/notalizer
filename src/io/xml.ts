@@ -13,3 +13,6 @@ export const num = (e: Element | null | undefined, name?: string): number | unde
 }
 /** Descends through a path of child names. */
 export const path = (e: Element | null | undefined, ...names: string[]) => names.reduce<Element | undefined>((x, n) => kid(x, n), e ?? undefined)
+export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+/** An element with text, or nothing if there is none */
+export const tag = (n: string, v: string | number | undefined, attr = '') => (v === undefined || v === '' ? '' : `<${n}${attr}>${typeof v === 'string' ? esc(v) : v}</${n}>`)

@@ -6,14 +6,13 @@ import { keyName } from '../../model/pitch'
 import type { Score } from '../../model/types'
 import { Listener, type Recording } from '../../transcribe/client'
 import type { TranscribeOptions } from '../../transcribe/transcribe'
-import { Btn, Field, Modal, Num, pickFile, Seg } from '../bits'
+import { Btn, clock, Field, Modal, Num, pickFile, Seg } from '../bits'
 import * as S from '../store'
 import { embedUrl, Video, videoId } from '../youtube'
 import { close } from './Basics'
 
 const PHONE = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent)
 type Stage = 'pick' | 'video' | 'work' | 'done'
-const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 
 export function SongDialog() {
   const shared = S.get().songLink ?? ''

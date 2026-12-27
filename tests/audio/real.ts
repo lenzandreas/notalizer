@@ -23,7 +23,7 @@ export const rd = (p: string) => {
 }
 export function acts(path: string): Activations {
   const notes = rd(path + '.notes')
-  return { T: notes.length / 88, dt: HOP / RATE, notes, onsets: rd(path + '.onsets'), contours: rd(path + '.contours') }
+  return { T: notes.length / 88, dt: HOP / RATE, notes, onsets: rd(path + '.onsets') }
 }
 type N = { t: number; midi: number }
 /** Pairs of matching notes; both lists in time order. */
@@ -82,7 +82,7 @@ if (process.argv[1]?.endsWith('real.ts')) {
   const sum: Record<string, number[]> = {}
   for (const f of fs.readdirSync(refs).filter((x) => x.endsWith('.json') && new RegExp(filter).test(x)).sort()) {
     const name = f.slice(0, -5)
-    if (!fs.existsSync(`${cache}/${name}.contours`)) continue
+    if (!fs.existsSync(`${cache}/${name}.notes`)) continue
     const truth: Truth = JSON.parse(fs.readFileSync(`${refs}/${f}`, 'utf8'))
     const a = acts(`${cache}/${name}`)
     const flux = fluxes(rd(`${cache}/${name}.audio`), RATE, HOP)

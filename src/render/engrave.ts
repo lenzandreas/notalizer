@@ -6,8 +6,9 @@ import { keyAt, measureLen } from '../model/score'
 import { chooseLines } from './lines'
 import { articId, diagramStrings, tabId } from '../model/tab'
 import type { Artic, ChordSym, Score } from '../model/types'
-import { esc, TAB_DYN, TAB_HELD, TAB_SLASH, tabsOf, toMei, type Tabs } from '../io/mei'
+import { TAB_DYN, TAB_HELD, TAB_SLASH, tabsOf, toMei, type Tabs } from '../io/mei'
 import { once } from '../io/once'
+import { esc } from '../io/xml'
 import { fretDiagram } from './fretdiagram'
 
 export interface EngraveOptions {

@@ -39,4 +39,3 @@ export function fretDiagram(v: Voicing, x: number, y: number, s: number, color =
   if (base > 1) out.push(`<text x="${r(x + w + s * 0.55)}" y="${r(y + fh * 0.75)}" font-family="Notalizer Text" font-size="${r(s * 1.35)}px" fill="${color}">${base}fr</text>`)
   return out.join('')
 }
-export const diagramSize = (strings: number, s: number) => ({ w: s * (strings - 1), h: s * 1.15 * 4, top: s * 1.1 })

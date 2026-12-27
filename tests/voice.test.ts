@@ -55,7 +55,7 @@ it('writes down real singing', async () => {
   const notes = tuned(voiceNotes(curve, attack))
   const ref = truth.map(([t, , midi]) => ({ t, midi }))
   expect(fOf(match(ref, notes, 0.1, 0.7).length, ref.length, notes.length)).toBeGreaterThan(0.65)
-  const written = transcribeHum(curve, attack, { bpm: 100, start: 0, fifths: 0 })
+  const written = transcribeHum(curve, attack, { bpm: 100, start: 0 })
   expect(written.length).toBeGreaterThan(ref.length * 0.7)
   expect(written.every((n, i) => !i || n.start > written[i - 1].start)).toBe(true)
   expect(audio.length / VOICE_RATE).toBeGreaterThan(5)

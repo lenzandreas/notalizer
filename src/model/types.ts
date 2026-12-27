@@ -31,7 +31,8 @@ export interface Syllable {
   syl: SylType
 }
 export type Artic = 'stacc' | 'ten' | 'acc' | 'marc' | 'fermata'
-export type Dynamic = 'ppp' | 'pp' | 'p' | 'mp' | 'mf' | 'f' | 'ff' | 'fff'
+export const DYNAMICS = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'] as const
+export type Dynamic = (typeof DYNAMICS)[number]
 export interface Tuplet {
   id: string
   num: number

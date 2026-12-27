@@ -1,5 +1,7 @@
 /** Pictures of pages: paper and ink, where the staves are, and how to make them level. */
 
+import { median } from '../model/numbers'
+
 export interface Bits {
   w: number
   h: number
@@ -414,5 +416,4 @@ function meanAround(sum: Float64Array, w: number, h: number, x: number, y: numbe
   const [x0, x1, y0, y1] = [Math.max(0, x - r), Math.min(w, x + r + 1), Math.max(0, y - r), Math.min(h, y + r + 1)]
   return (sum[y1 * W + x1] - sum[y0 * W + x1] - sum[y1 * W + x0] + sum[y0 * W + x0]) / ((y1 - y0) * (x1 - x0))
 }
-const median = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1] ?? 0
 

@@ -20,7 +20,7 @@ if (process.argv[1]?.endsWith('lines.ts')) {
   const sum: Record<string, number[]> = {}
   for (const f of fs.readdirSync(refs).filter((x) => x.endsWith('.tr.json') && new RegExp(filter).test(x)).sort()) {
     const n = f.slice(0, 3)
-    if (!fs.existsSync(`${stems}/rwc${n}.o.contours`) || !fs.existsSync(`${stems}/rwc${n}.b.contours`)) continue
+    if (!fs.existsSync(`${stems}/rwc${n}.o.notes`) || !fs.existsSync(`${stems}/rwc${n}.b.notes`)) continue
     const tracks = Object.entries(JSON.parse(fs.readFileSync(`${refs}/${f}`, 'utf8')) as Record<string, [number, number, number][]>).map(([name, l]) => ({ name, notes: l.map(([t, , midi]): N => ({ t, midi })) }))
     const all = tracks.flatMap((t) => t.notes).sort((a, b) => a.t - b.t)
     const bass = tracks.filter((t) => /bass/i.test(t.name)).sort((a, b) => b.notes.length - a.notes.length)[0]?.notes

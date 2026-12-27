@@ -2,6 +2,8 @@ import { Component, useEffect, useId, useRef, useState, type ButtonHTMLAttribute
 import { X } from 'lucide-react'
 
 /** Size of a file */
+/** Seconds as minutes and seconds */
+export const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 export const size = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} kB` : `${(n / 1e6).toFixed(1)} MB`)
 
 export function Btn({ on, tip, className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean; tip?: string }) {

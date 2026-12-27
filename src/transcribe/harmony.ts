@@ -1,6 +1,7 @@
 /** Chord recognition: beat-wise chroma, templates and a Viterbi pass. */
 import type { Step } from '../model/types'
 import { spellPc } from '../model/pitch'
+import { SCALE_MAJ } from '../model/quantize'
 import type { Activations } from './pitchmodel'
 
 export interface ChordSpan {
@@ -78,7 +79,7 @@ export function detectChords(chroma: Float32Array[], bass: Float32Array[], fifth
         let outside = 0
         for (let p = 0; p < 12; p++) if (!ty.tones.includes((p - r + 12) % 12)) outside += c[p]
         // diatonic chords are more likely
-        const dia = ty.tones.filter((x) => [0, 2, 4, 5, 7, 9, 11].includes((((r + x - fifths * 7) % 12) + 12) % 12)).length / ty.tones.length
+        const dia = ty.tones.filter((x) => SCALE_MAJ.includes((((r + x - fifths * 7) % 12) + 12) % 12)).length / ty.tones.length
         return inside / Math.sqrt(ty.tones.length) - 0.35 * outside + ty.prior + 0.16 * dia + 0.22 * b[r] + 0.05 * b[(r + 7) % 12]
       }),
     )

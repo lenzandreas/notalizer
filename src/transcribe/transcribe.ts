@@ -153,7 +153,6 @@ export interface HumOptions {
   bpm: number
   /** Seconds into the recording at which beat 1 falls */
   start: number
-  fifths: number
 }
 /** Notes of a hummed or sung line recorded against a metronome, in ticks from beat 1. */
 export function transcribeHum(curve: Curve, attack: Float32Array, o: HumOptions): RawNote[] {

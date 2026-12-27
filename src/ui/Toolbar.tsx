@@ -1,6 +1,6 @@
 import { AudioLines, ChevronDown, CircleHelp, Disc3, Download, FileImage, Menu as MenuIcon, Mic, Moon, PanelRight, Pencil, PianoIcon, Redo2, Sun, TypeOutline, Undo2 } from 'lucide-react'
 import * as E from '../model/edit'
-import type { Artic, Base, Dynamic } from '../model/types'
+import { DYNAMICS, type Artic, type Base } from '../model/types'
 import { Btn, Menu } from './bits'
 import { AccidentalIcon, DotIcon, GraceIcon, HairpinIcon, NoteIcon, RepitchIcon, RestIcon, SlurIcon, TieIcon, TripletIcon } from './icons'
 import * as S from './store'
@@ -68,7 +68,6 @@ const ARTICS: [Artic, string][] = [
   ['marc', 'Marcato'],
   ['fermata', 'Fermata'],
 ]
-const DYNS: Dynamic[] = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff']
 
 export function NoteBar() {
   const s = useStore((x) => x)
@@ -125,7 +124,7 @@ export function NoteBar() {
           </button>
         ))}
         <div className="dyns">
-          {DYNS.map((v) => (
+          {DYNAMICS.map((v) => (
             <button
               key={v}
               type="button"

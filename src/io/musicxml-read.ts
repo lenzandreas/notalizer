@@ -2,13 +2,12 @@ import { qualityByXml, qualityOf, QUALITIES } from '../model/chords'
 import { evTicks, exactDur, meterTicks, splitTicks, tempoUnit } from '../model/duration'
 import { DRUMS, midiOf } from '../model/pitch'
 import { DEFAULT_SETTINGS, fullRest, INSTRUMENTS, measureLen, measureOffset, meterAt, note, rest, uid } from '../model/score'
-import { PPQ, type Artic, type Base, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Jump, type MeasureInfo, type Note, type Part, type PartMeasure, type Play, type Score, type Slash, type Step, type Syllable, type Tuplet } from '../model/types'
+import { DYNAMICS, PPQ, type Artic, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Jump, type MeasureInfo, type Note, type Part, type PartMeasure, type Play, type Score, type Slash, type Step, type Syllable, type Tuplet } from '../model/types'
 import { putSlash } from '../model/slash'
 import { neckOf, setTab, setTuning, TUNED } from '../model/tab'
+import { BASE } from './names'
 import { kid, kids, num, parseXml, path, text } from './xml'
 
-const BASE: Record<string, Base> = { whole: 1, half: 2, quarter: 4, eighth: 8, '16th': 16, '32nd': 32, '64th': 64 }
-const DYNS = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff']
 
 function clefName(c: Element): ClefName {
   const sign = text(c, 'sign')
@@ -219,7 +218,7 @@ export function fromMusicXml(src: string): Score {
               if (first && kid(dt, 'segno')) info.jump = 'segno'
               if (first && kid(dt, 'coda')) info.jump = 'coda'
               const dyn = kids(kid(dt, 'dynamics'))[0]?.localName
-              if (dyn && DYNS.includes(dyn)) pend.dyn = dyn as Dynamic
+              pend.dyn = DYNAMICS.find((d) => d === dyn) ?? pend.dyn
               const words = kids(dt, 'words').map((w) => w.textContent ?? '').join(' ').trim()
               if (words) {
                 const j = jumpFromText(words)

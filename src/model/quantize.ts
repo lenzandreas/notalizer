@@ -72,9 +72,9 @@ export function toVoice(notes: RawNote[], pitch: (midi: number) => Note, legato 
 
 const PROFILE_MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
 const PROFILE_MIN = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
-/** Krumhansl-Schmuckler key estimate from a pitch-class weight vector. */
-const SCALE_MAJ = [0, 2, 4, 5, 7, 9, 11]
+export const SCALE_MAJ = [0, 2, 4, 5, 7, 9, 11]
 const SCALE_MIN = [0, 2, 3, 5, 7, 8, 10, 11]
+/** Krumhansl-Schmuckler key estimate from a pitch-class weight vector. */
 export function estimateKey(hist: number[]): { fifths: number; minor: boolean } {
   const corr = (p: number[], r: number) => {
     const mx = hist.reduce((a, b) => a + b, 0) / 12

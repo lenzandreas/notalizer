@@ -1,21 +1,19 @@
 /** Score → MuseScore file (format 3.01, which every MuseScore from 3.0 on opens). */
 import { strToU8, zipSync } from 'fflate'
 import { voicingFor } from '../model/chords'
-import { evTicks } from '../model/duration'
+import { evTicks, isCompound } from '../model/duration'
+import { gcd } from '../model/numbers'
 import { drumOf, lofOf, midiOf, writtenFifths } from '../model/pitch'
-import { isCompound } from '../model/duration'
 import { measureLen, meterAt } from '../model/score'
 import { drawn } from '../model/slash'
 import { diagramStrings, tabOf, tuningText, type Tab } from '../model/tab'
 import { PPQ, type Artic, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score } from '../model/types'
-import { esc, JUMP_TEXT } from './mei'
+import { JUMP_TEXT, TYPE } from './names'
+import { esc, tag } from './xml'
 
-const TYPE: Record<number, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th' }
 const CLEF: Record<ClefName, string> = { G: 'G', F: 'F', C: 'C3', T: 'C4', G8vb: 'G8vb', perc: 'PERC' }
 const ARTIC: Partial<Record<Artic, string>> = { stacc: 'articStaccatoAbove', ten: 'articTenutoAbove', acc: 'articAccentAbove', marc: 'articMarcatoAbove' }
 const VELOCITY = { ppp: 16, pp: 33, p: 49, mp: 64, mf: 80, f: 96, ff: 112, fff: 126 }
-const tag = (n: string, v: string | number | undefined) => (v === undefined || v === '' ? '' : `<${n}>${typeof v === 'string' ? esc(v) : v}</${n}>`)
-const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
 /** Ticks as a fraction of a whole note */
 function frac(t: number): string {
   const g = gcd(Math.abs(Math.round(t)), PPQ * 4) || 1
@@ -247,7 +245,7 @@ function event(s: Score, p: Part, pi: number, si: number, vi: number, at: Place,
     const v = p.measures[at.m].staves[si][vi]
     const total = v.filter((x) => x.tuplet?.id === tu.id).reduce((a, x) => a + evTicks(x, 0), 0)
     const unit = total / tu.den
-    const base = [1, 2, 4, 8, 16, 32, 64].find((b) => (PPQ * 4) / b <= unit + 1) ?? 8
+    const base = ([1, 2, 4, 8, 16, 32, 64] as const).find((b) => (PPQ * 4) / b <= unit + 1) ?? 8
     o += `<Tuplet><normalNotes>${tu.den}</normalNotes><actualNotes>${tu.num}</actualNotes><baseNote>${TYPE[base]}</baseNote><Number><style>Tuplet</style><text>${tu.num}</text></Number></Tuplet>`
   }
   if (e.artics?.includes('fermata')) o += '<Fermata><subtype>fermataAbove</subtype></Fermata>'
