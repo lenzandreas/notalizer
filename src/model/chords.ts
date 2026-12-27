@@ -118,15 +118,21 @@ const MOVABLE: Record<string, string[]> = {
 const toFrets = (s: string) => [...s].map((c) => (c === 'x' ? -1 : +c))
 
 /** Playable voicings, best first. */
-export function voicings(c: ChordName, tuning: keyof typeof TUNINGS = 'guitar', max = 8): Voicing[] {
-  const strings = TUNINGS[tuning]
+export function voicings(c: ChordName, strings: number[] = TUNINGS.guitar, max = 8): Voicing[] {
   const pcs = chordPcs(c)
   const q = qualityOf(c.kind)
   const root = pcs[0]
   const bass = c.bass ? pcOf(c.bass) : root
   const allowed = new Set([...pcs, bass])
   const must = pcs.filter((_, i) => !q?.optional?.includes(q.tones[i]))
-  const uke = tuning === 'ukulele'
+  const uke = strings.length === 4
+  // the usual shapes, moved along with strings that are all tuned down alike; a low string more is not played
+  const extra = strings.length - TUNINGS.guitar.length
+  const by = strings.at(-1)! - TUNINGS.guitar.at(-1)!
+  const usual = (frets: number[]) => [...Array<number>(Math.max(0, extra)).fill(-1), ...frets]
+  const alike = extra >= 0 && TUNINGS.guitar.every((o, i) => strings[i + extra] === o + by)
+  const open = OPEN[chordLabel(capoChord(c, by))]
+  const known = open && extra >= 0 ? usual(toFrets(open)) : undefined
   const found = new Map<string, { frets: number[]; cost: number }>()
   for (let base = 1; base <= (uke ? 9 : 11); base++) {
     const opts = strings.map((open) => {
@@ -177,20 +183,21 @@ export function voicings(c: ChordName, tuning: keyof typeof TUNINGS = 'guitar', 
       if (hi - lo === 3) cost += 2
     }
     cost += (strings.length - on.length) * 1.6
+    // on strings tuned as usual the usual shape comes easier
+    if (known?.every((f, i) => f === fr[i] && (f < 0 || strings[i] === TUNINGS.guitar[i - extra] + by))) cost -= 2
     // a doubled third sounds muddy
     if (q && q.tones.length === 3 && on.filter((x) => x % 12 === pcs[1]).length > 1) cost += 2
     return cost
   }
   const list = [...found.values()].sort((a, b) => a.cost - b.cost).map((x) => x.frets)
-  const known = tuning === 'guitar' ? OPEN[chordLabel(c)] : undefined
-  if (known) list.unshift(toFrets(known))
-  else if (tuning === 'guitar' && !c.bass) {
+  if (alike && known) list.unshift(known)
+  else if (alike && !c.bass) {
     const shapes = (MOVABLE[c.kind] ?? []).map((sh) => {
       const f = toFrets(sh)
       const i = f.findIndex((x) => x >= 0)
       const lowest = Math.min(...f.filter((x) => x >= 0))
-      const shift = mod(root - strings[i] - f[i] + lowest, 12) - lowest
-      return f.map((x) => (x < 0 ? x : x + shift))
+      const shift = mod(root - strings[i + extra] - f[i] + lowest, 12) - lowest
+      return usual(f.map((x) => (x < 0 ? x : x + shift)))
     })
     list.unshift(...shapes.sort((a, b) => Math.max(...a) - Math.max(...b)))
   }
@@ -203,10 +210,10 @@ export function voicings(c: ChordName, tuning: keyof typeof TUNINGS = 'guitar', 
   }
   return out
 }
-export const voicingFor = (c: ChordSym, tuning: keyof typeof TUNINGS, capo = 0): Voicing | undefined => {
-  if (c.voicing && c.voicing.frets.length === TUNINGS[tuning].length) return c.voicing
-  const key = `${tuning}|${chordLabel(capoChord(c, capo))}`
-  if (!cache.has(key)) cache.set(key, voicings(capoChord(c, capo), tuning, 1)[0])
+export const voicingFor = (c: ChordSym, strings: number[], capo = 0): Voicing | undefined => {
+  if (c.voicing && c.voicing.frets.length === strings.length) return c.voicing
+  const key = `${strings}|${chordLabel(capoChord(c, capo))}`
+  if (!cache.has(key)) cache.set(key, voicings(capoChord(c, capo), strings, 1)[0])
   return cache.get(key)
 }
 const cache = new Map<string, Voicing | undefined>()

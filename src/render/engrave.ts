@@ -1,10 +1,10 @@
 /** Verovio wrapper shared by the render worker, exporters and tests. */
 import createVerovioModule from 'verovio/wasm'
 import { VerovioToolkit } from 'verovio/esm'
-import { capoChord, chordLabel, TUNINGS, voicingFor } from '../model/chords'
+import { capoChord, chordLabel, voicingFor } from '../model/chords'
 import { keyAt, measureLen } from '../model/score'
 import { chooseLines } from './lines'
-import { tabId } from '../model/tab'
+import { diagramStrings, tabId } from '../model/tab'
 import type { ChordSym, Score } from '../model/types'
 import { esc, tabsOf, tabStaffId, toMei, type Tabs } from '../io/mei'
 import { fretDiagram } from './fretdiagram'
@@ -188,12 +188,13 @@ const ACCIDENTALS = ['♭♭', '♭', '♮', '♯', '♯♯']
 function finish(svg: string, s: Score, inline: boolean, top: { label: string; chord: ChordSym }[], perRow: number, inner: number): string {
   // accidentals and signs come from our own text font, which is also embedded in PDFs
   svg = svg.replace(/<tspan font-family="Leipzig"([^>]*?)font-size="([\d.]+)px">([\uEA63-\uEA67])/g, (_a, rest: string, size: string, c: string) => `<tspan font-family="Notalizer Text"${rest}font-size="${Math.round(+size * 0.525)}px">${ACCIDENTALS[c.charCodeAt(0) - 0xea63]}`)
+  const strings = diagramStrings(s)
   svg = svg.replaceAll('font-family="Leipzig"', 'font-family="Notalizer Text"')
   if (inline) {
     const chords = new Map(s.parts.flatMap((p) => p.measures.flatMap((m) => m.chords.map((c) => [c.id, c] as const))))
     svg = svg.replace(/<g id="fd-([^"]+)"[^>]*>[\s\S]*?<text x="(-?[\d.]+)" y="(-?[\d.]+)"[\s\S]*?<\/text>\s*<\/g>/g, (_all, id: string, x: string, y: string) => {
       const c = chords.get(id)
-      const v = c && voicingFor(c, s.settings.tuning, s.settings.capo)
+      const v = c && voicingFor(c, strings, s.settings.capo)
       return v ? `<g id="fd-${id}" class="fret">${fretDiagram(v, +x + 40, +y - 120, 118)}</g>` : ''
     })
   }
@@ -202,12 +203,11 @@ function finish(svg: string, s: Score, inline: boolean, top: { label: string; ch
       const ys = [...body.matchAll(/ x="0" y="([\d.]+)"/g)].map((m) => +m[1])
       const lines = Math.ceil(top.length / perRow) * TOP_LINES
       const y0 = (ys[ys.length - lines] ?? 1300) + 40
-      const strings = TUNINGS[s.settings.tuning].length
       const boxes = top.map(({ chord }, i) => {
         const x = (i % perRow) * TOP_CELL + 200
         const y = y0 + Math.floor(i / perRow) * TOP_LINES * 386
-        const v = voicingFor(chord, s.settings.tuning, s.settings.capo)
-        const name = `<text x="${x + ((strings - 1) * TOP_GRID) / 2}" y="${y}" text-anchor="middle" font-size="380px" font-family="Notalizer Text">${esc(chordLabel(capoChord(chord, s.settings.capo)))}</text>`
+        const v = voicingFor(chord, strings, s.settings.capo)
+        const name = `<text x="${x + ((strings.length - 1) * TOP_GRID) / 2}" y="${y}" text-anchor="middle" font-size="380px" font-family="Notalizer Text">${esc(chordLabel(capoChord(chord, s.settings.capo)))}</text>`
         return `<g class="fret overview" data-chord="${chord.id}">${name}${v ? fretDiagram(v, x, y + 310, TOP_GRID) : ''}</g>`
       })
       const capo = s.settings.capo ? `<text x="${inner}" y="${y0}" text-anchor="end" font-size="340px" font-family="Notalizer Text">Capo ${s.settings.capo}</text>` : ''

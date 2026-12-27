@@ -10,7 +10,7 @@ export { findEvent } from '../model/score'
 import { diaOf, midiOf } from '../model/pitch'
 import { DEFAULT_SETTINGS, eventAt, findChord, findEvent, graceNote, iterVoice, measureLen, neighbour, newScore, note, rangeIds, staffList, uid, voiceOf, type Pos } from '../model/score'
 import { hiddenIds, slashAt } from '../model/slash'
-import { guessKind, placesOf, setString, setTab, setTuning, tabKind, tabOf } from '../model/tab'
+import { guessKind, placesOf, setString, setTab, setTuning, keepShapes, tabKind, tabOf } from '../model/tab'
 import { timeOf } from '../model/timeline'
 import type { Recording } from '../transcribe/client'
 import type { Base, Dynamic, Ev, Fretted, Loc, Pitch, Score, Slash, Step } from '../model/types'
@@ -471,10 +471,10 @@ export function nextSlashes() {
 /** The part of the selection */
 const partOfSel = (s = state) => (s.sel.kind === 'chord' ? findChord(s.score, s.sel.id)?.part : (selEvent(s)?.pos ?? s.caret)?.part) ?? s.viewPart ?? 0
 export function showTab(part: number, kind: Fretted | undefined) {
-  edit((d) => setTab(d.parts[part], kind))
+  edit((d) => keepShapes(d, () => setTab(d.parts[part], kind)))
 }
 export function tune(part: number, open: number[] | undefined) {
-  edit((d) => setTuning(d.parts[part], open), { key: 'tune-' + part })
+  edit((d) => keepShapes(d, () => setTuning(d.parts[part], open)), { key: 'tune-' + part })
 }
 export function toggleTab() {
   const part = partOfSel()

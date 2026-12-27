@@ -8,7 +8,7 @@ import { toMusicXml } from '../src/io/musicxml-write'
 import { slashBars } from '../src/model/blocks'
 import { midiOf } from '../src/model/pitch'
 import { note, validate } from '../src/model/score'
-import { FRETTED, guessKind, neckOf, placesOf, setString, setTab, setTuning, stringNames, tabOf, TUNED, tuningText } from '../src/model/tab'
+import { diagramStrings, FRETTED, guessKind, keepShapes, neckOf, placesOf, setString, setTab, setTuning, stringNames, tabOf, TUNED, tuningText } from '../src/model/tab'
 import { tinyScore } from '../src/model/tiny'
 import type { Ev, Fretted, Score } from '../src/model/types'
 import { dump, richScore } from './helpers'
@@ -148,6 +148,18 @@ describe('tablature', () => {
   })
   it('names strings with flats when they are tuned down', () => {
     expect(TUNED.guitar.map(([n, o]) => `${n} ${stringNames(o).join('')}`)).toEqual(['Standard EADGBE', 'Drop D DADGBE', 'Half step down E♭A♭D♭G♭B♭E♭', 'Whole step down DGCFAD', 'Drop C CGCFAD', 'DADGAD DADGAD', 'Open D DADF♯AD', 'Open G DGDGBD', '7 strings BEADGBE'])
+  })
+  it('tunes the chord diagrams along', () => {
+    const s = song('guitar', 'B4:1')
+    const p = s.parts[0]
+    const chord = (id: string, frets: number[]) => ({ id, tick: 0, root: { step: 'G' as const, alter: 0 }, kind: '', voicing: { frets } })
+    p.measures[0].chords = [chord('a', [3, 2, 0, 0, 0, 3]), chord('b', [-1, -1, 0, 0, 0, 3])]
+    keepShapes(s, () => setTuning(p, [38, 45, 50, 55, 59, 64]))
+    expect(diagramStrings(s)[0]).toBe(38)
+    // the first shape uses the string that is tuned down
+    expect(p.measures[0].chords.map((c) => !!c.voicing)).toEqual([false, true])
+    setTab(p, undefined)
+    expect(diagramStrings(s)).toBe(FRETTED.guitar.open)
   })
   it('keeps the tuning while the tablature is off, but not on another instrument', () => {
     const s = song('guitar', 'B4:1')

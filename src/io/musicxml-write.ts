@@ -3,7 +3,7 @@ import { qualityOf, voicingFor } from '../model/chords'
 import { evTicks } from '../model/duration'
 import { drumOf, keyAlter, midiOf, spellMidi, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, meterAt } from '../model/score'
-import { tabOf, tuningText, type Tab } from '../model/tab'
+import { diagramStrings, tabOf, tuningText, type Tab } from '../model/tab'
 import { PPQ, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score, type Slash } from '../model/types'
 import { esc, JUMP_TEXT } from './mei'
 
@@ -150,7 +150,7 @@ function measure(s: Score, p: Part, pi: number, m: number, tab: Tab | undefined)
 function harmony(s: Score, c: ChordSym, offset: number): string {
   const q = qualityOf(c.kind)
   const p = (n: string, x: { step: string; alter: number }) => `<${n}><${n}-step>${x.step}</${n}-step>${x.alter ? `<${n}-alter>${x.alter}</${n}-alter>` : ''}</${n}>`
-  const v = c.voicing ?? (s.settings.diagrams === 'inline' ? voicingFor(c, s.settings.tuning) : undefined)
+  const v = c.voicing ?? (s.settings.diagrams === 'inline' ? voicingFor(c, diagramStrings(s)) : undefined)
   let frame = ''
   if (v) {
     const hi = Math.max(...v.frets)

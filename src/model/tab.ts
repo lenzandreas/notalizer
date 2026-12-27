@@ -70,6 +70,22 @@ const same = (a: number[], b: number[]) => a.join() === b.join()
 /** Open strings of a part, without the capo */
 export const openOf = (p: Part, kind: Fretted): number[] => p.tuning ?? FRETTED[kind].open
 export const tuningName = (kind: Fretted, open: number[]) => TUNED[kind].find(([, o]) => same(o, open))?.[0]
+/** Open strings of the chord diagrams: those of the tablature for the same instrument, if there is one */
+export function diagramStrings(s: Score): number[] {
+  const kind = s.settings.tuning
+  return s.parts.find((p) => tabKind(p) === kind)?.tuning ?? FRETTED[kind].open
+}
+/** Chord shapes chosen by hand go when a string they use is tuned otherwise. */
+export function keepShapes(s: Score, change: () => void) {
+  const before = diagramStrings(s)
+  change()
+  const now = diagramStrings(s)
+  if (same(before, now)) return
+  for (const p of s.parts)
+    for (const m of p.measures)
+      for (const c of m.chords)
+        if (c.voicing?.frets.length === before.length && (now.length !== before.length || c.voicing.frets.some((f, i) => f >= 0 && now[i] !== before[i]))) delete c.voicing
+}
 /** Names of the strings from the bottom line up. Strings tuned down get flats. */
 export function stringNames(open: number[]): string[] {
   const flats = open.some((o) => [3, 8, 10].includes(o % 12))

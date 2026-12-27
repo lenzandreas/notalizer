@@ -17,7 +17,7 @@ it('finds a correct, playable voicing for every root and quality', () => {
       for (const q of QUALITIES) {
         if (tuning === 'ukulele' && q.tones.length > 5) continue
         const c = parseChord(r + q.kind)!
-        const vs = voicings(c, tuning)
+        const vs = voicings(c, TUNINGS[tuning])
         expect(vs.length, `${tuning} ${r}${q.kind}`).toBeGreaterThan(0)
         for (const v of vs) {
           const pcs = v.frets.flatMap((f, i) => (f < 0 ? [] : [(TUNINGS[tuning][i] + f) % 12]))
@@ -31,6 +31,14 @@ it('finds a correct, playable voicing for every root and quality', () => {
 it('generates the usual barre shapes', () => {
   const f = (n: string) => voicings(parseChord(n)!)[0].frets.map((x) => (x < 0 ? 'x' : x)).join('')
   expect(['Bm', 'Bb', 'F#m', 'Cm', 'Gm', 'B', 'F#'].map(f)).toEqual(['x24432', 'x13331', '244222', 'x35543', '355333', 'x24442', '244322'])
+})
+it('finds shapes for other tunings', () => {
+  const f = (open: number[], ...n: string[]) => n.map((x) => voicings(parseChord(x)!, open)[0].frets.map((k) => (k < 0 ? 'x' : k)).join('')).join(' ')
+  expect(f([38, 45, 50, 55, 59, 64], 'D', 'E', 'Am', 'C')).toBe('000232 222100 x02210 x32010')
+  // all strings a half step down: E♭ is played like E
+  expect(f([39, 44, 49, 54, 58, 63], 'Eb', 'Ab', 'E')).toBe('022100 x02220 133211')
+  expect(f([35, 40, 45, 50, 55, 59, 64], 'G', 'Bm')).toBe('x320003 xx24432')
+  expect(f([38, 43, 50, 55, 59, 62], 'G', 'A')).toBe('x00000 x22222')
 })
 it('names notes', () => {
   expect(chordLabel(nameNotes([57, 60, 64, 67])!)).toBe('Am7')

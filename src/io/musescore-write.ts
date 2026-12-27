@@ -6,7 +6,7 @@ import { drumOf, lofOf, midiOf, writtenFifths } from '../model/pitch'
 import { isCompound } from '../model/duration'
 import { measureLen, meterAt } from '../model/score'
 import { drawn } from '../model/slash'
-import { tabOf, tuningText, type Tab } from '../model/tab'
+import { diagramStrings, tabOf, tuningText, type Tab } from '../model/tab'
 import { PPQ, type Artic, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score } from '../model/types'
 import { esc, JUMP_TEXT } from './mei'
 
@@ -184,7 +184,7 @@ function jump(j: NonNullable<Score['measures'][number]['jump']>): string {
 }
 const tpc = (x: { step: Note['step']; alter: number }) => lofOf(x) + 14
 function harmony(s: Score, c: ChordSym): string {
-  const v = c.voicing ?? (s.settings.diagrams === 'inline' ? voicingFor(c, s.settings.tuning) : undefined)
+  const v = c.voicing ?? (s.settings.diagrams === 'inline' ? voicingFor(c, diagramStrings(s)) : undefined)
   let box = ''
   if (v) {
     const hi = Math.max(...v.frets)

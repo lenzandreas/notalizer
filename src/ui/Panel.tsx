@@ -1,14 +1,14 @@
 import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, Copy, Disc3, FileImage, Guitar, Headphones, ListMusic, Plus, SlidersHorizontal, SquarePen, Trash2, Volume2, VolumeX, X, Gauge, Eye } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { player } from '../audio/player'
-import { capoChord, chordLabel, parseChord, QUALITIES, TUNINGS, voicingFor, voicings } from '../model/chords'
+import { capoChord, chordLabel, parseChord, QUALITIES, voicingFor, voicings } from '../model/chords'
 import { beatTicks, meterTicks } from '../model/duration'
 import * as E from '../model/edit'
 import { shiftWords, versesOf } from '../model/lyrics'
 import { DRUMS, keyName, pitchLabel, spellMidi, transposition } from '../model/pitch'
 import { barName, barNumber, clefAt, findChord, INSTRUMENTS, keyAt, meterAt, tempoAt } from '../model/score'
-import { FRETTED, openOf, placesOf, stringNames, tabOf, TUNED, tuningName } from '../model/tab'
-import type { ChordSym, ClefName, Ev, Fretted, Jump, Loc, MeasureInfo, Note, ScoreSettings, Step } from '../model/types'
+import { diagramStrings, FRETTED, openOf, placesOf, stringNames, tabOf, TUNED, tuningName } from '../model/tab'
+import type { ChordSym, ClefName, Ev, Fretted, Jump, Loc, MeasureInfo, Note, Score, ScoreSettings, Step } from '../model/types'
 import { fretDiagram } from '../render/fretdiagram'
 import { attach } from './actions'
 import { Btn, Field, Num, pickFile, Seg, size, Switch } from './bits'
@@ -651,9 +651,15 @@ function PartsPanel() {
 }
 
 // ---------------------------------------------------------------- chords
-function Diagram({ frets, tuning }: { frets: number[]; tuning: ScoreSettings['tuning'] }) {
-  const n = TUNINGS[tuning].length
+function Diagram({ frets }: { frets: number[] }) {
+  const n = frets.length
   return <svg viewBox={`-9 0 ${n * 10 + 25} 66`} width={n * 10 + 25} height="66" dangerouslySetInnerHTML={{ __html: fretDiagram({ frets }, 2, 13, 10) }} />
+}
+/** Says that the chord diagrams follow the tablature, when its strings are not tuned as usual */
+function tunedOtherwise(s: Score) {
+  const open = diagramStrings(s)
+  if (open === FRETTED[s.settings.tuning].open) return
+  return `The shapes follow the tuning of the tablature: ${stringNames(open).join(' ')}.`
 }
 function ChordEditor({ id }: { id: string }) {
   const score = useStore((s) => s.score)
@@ -662,8 +668,10 @@ function ChordEditor({ id }: { id: string }) {
   const st = score.settings
   const c = f.chord
   const shape = capoChord(c, st.capo)
-  const list = voicings(shape, st.tuning, 9)
-  const now = voicingFor(c, st.tuning, st.capo)
+  const strings = diagramStrings(score)
+  const tuned = tunedOtherwise(score)
+  const list = voicings(shape, strings, 9)
+  const now = voicingFor(c, strings, st.capo)
   const put = (o: Partial<ChordSym>) => S.edit((d) => void Object.assign(findChord(d, id)!.chord, { voicing: undefined }, o))
   return (
     <>
@@ -713,6 +721,7 @@ function ChordEditor({ id }: { id: string }) {
         <h3>
           {st.tuning === 'guitar' ? 'Guitar' : 'Ukulele'} shapes{st.capo ? ` for ${chordLabel(shape)}, capo ${st.capo}` : ''}
         </h3>
+        {tuned && <p className="tip">{tuned}</p>}
         <div className="shapes">
           {list.map((v) => (
             <button
@@ -722,10 +731,10 @@ function ChordEditor({ id }: { id: string }) {
               aria-label={v.frets.map((x) => (x < 0 ? 'x' : x)).join(' ')}
               onClick={() => {
                 put({ voicing: v })
-                player.previewChord(score, f.part, c, v.frets.flatMap((x, i) => (x < 0 ? [] : [TUNINGS[st.tuning][i] + x + st.capo])))
+                player.previewChord(score, f.part, c, v.frets.flatMap((x, i) => (x < 0 ? [] : [strings[i] + x + st.capo])))
               }}
             >
-              <Diagram frets={v.frets} tuning={st.tuning} />
+              <Diagram frets={v.frets} />
             </button>
           ))}
         </div>
@@ -755,6 +764,7 @@ function ChordsPanel() {
   }
   const key = keyAt(score, 0)
   const capo = [...Array(8).keys()].map((n) => ({ n, open: [...used.values()].filter((u) => ['C', 'D', 'E', 'G', 'A', 'Am', 'Dm', 'Em', 'C7', 'D7', 'E7', 'G7', 'A7', 'B7', 'Am7', 'Dm7', 'Em7'].includes(chordLabel(capoChord(u.c, n)).split('/')[0])).length }))
+  const tuned = tunedOtherwise(score)
   const best = capo.reduce((a, b) => (b.open > a.open ? b : a))
   return (
     <>
@@ -764,6 +774,7 @@ function ChordsPanel() {
         <Field label="Instrument" row>
           <Seg label="Instrument" value={st.tuning} items={[['guitar', 'Guitar'], ['ukulele', 'Ukulele']]} set={(tuning) => put({ tuning })} />
         </Field>
+        {tuned && <p className="tip">{tuned}</p>}
         <Field label="Capo" row>
           <select value={st.capo} onChange={(e) => put({ capo: Number(e.target.value) })}>
             <option value={0}>None</option>
@@ -774,7 +785,7 @@ function ChordsPanel() {
             ))}
           </select>
         </Field>
-        {used.size > 1 && best.n !== st.capo && best.open > (capo[st.capo]?.open ?? 0) && (
+        {!tuned && used.size > 1 && best.n !== st.capo && best.open > (capo[st.capo]?.open ?? 0) && (
           <p className="tip">
             {best.n ? `Capo ${best.n}` : 'No capo'} gives {best.open} of {used.size} chords easy open shapes.{' '}
             <button type="button" className="link" onClick={() => put({ capo: best.n })}>
@@ -801,11 +812,11 @@ function ChordsPanel() {
         {used.size ? (
           <div className="shapes">
             {[...used].map(([k, { c, n }]) => {
-              const v = voicingFor(c, st.tuning, st.capo)
+              const v = voicingFor(c, diagramStrings(score), st.capo)
               return (
                 <button key={k} type="button" title={`${n} times. Click to change the shape.`} onClick={() => S.set({ sel: { kind: 'chord', id: c.id }, panel: 'edit' })}>
                   <b>{chordLabel(capoChord(c, st.capo))}</b>
-                  {v && <Diagram frets={v.frets} tuning={st.tuning} />}
+                  {v && <Diagram frets={v.frets} />}
                 </button>
               )
             })}

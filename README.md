@@ -12,7 +12,7 @@ Write, hear and extract lead sheets in the browser. There is no server and no ac
 - **Tablature** for guitar, bass or ukulele below the staff. The program chooses strings and frets, as low on the neck as possible and counted from the capo, in standard tuning, drop D, open tunings, with 5-string bass or with every string tuned as you like; any note can be put on another string by dragging its number. Tablature in MusicXML, MuseScore and Guitar Pro files is read with its fingering.
 - **Correct drafts**: bars whose note values did not add up in a scan or PDF are marked, and so is any bar you want to come back to; go from one to the next and tick them off. Type new pitches over a rhythm that is already right.
 - **Compare with the original**: the scan or PDF stays above the score or beside it, follows the selected or sounding bar, and a click in it selects the bar in the score. A recording can be heard instead of the instruments or together with them, in time with the score, looped and slower without changing its pitch. The original is stored in the browser with the score, recordings as a small MP3, until you remove it or delete the score.
-- **Chords**: symbols above the staff, guitar diagrams with alternative fingerings, capo and tunings, chord playback.
+- **Chords**: symbols above the staff, guitar and ukulele diagrams with alternative fingerings, for a capo and for the tuning of the tablature, chord playback.
 - **Listen and practise**: real instrument sounds, slower or faster without changing pitch, loops, count-in, metronome, mute, solo and volume per part.
 - **Export** PDF, MuseScore, MusicXML, MIDI, MP3, WAV, PNG, SVG, ChordPro, MEI, or print.
 
