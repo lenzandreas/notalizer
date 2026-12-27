@@ -1,4 +1,4 @@
-import { AudioLines, ChevronDown, CircleHelp, Download, FileImage, Menu as MenuIcon, Mic, Moon, PanelRight, Pencil, PianoIcon, Redo2, Sun, TypeOutline, Undo2 } from 'lucide-react'
+import { AudioLines, ChevronDown, CircleHelp, Disc3, Download, FileImage, Menu as MenuIcon, Mic, Moon, PanelRight, Pencil, PianoIcon, Redo2, Sun, TypeOutline, Undo2 } from 'lucide-react'
 import * as E from '../model/edit'
 import type { Artic, Base, Dynamic } from '../model/types'
 import { Btn, Menu } from './bits'
@@ -22,8 +22,8 @@ export function TopBar() {
         <Redo2 />
       </Btn>
       {s.original && (
-        <Btn tip="Compare with the original (O)" className="labelled" on={s.compare} onClick={() => S.setCompare(!s.compare)}>
-          <FileImage />
+        <Btn tip={s.original.places ? 'Compare with the original (O)' : 'Hear the original recording (O)'} className="labelled" on={s.original.places ? s.compare : s.sound !== 'score'} onClick={S.toggleOriginal}>
+          {s.original.places ? <FileImage /> : <Disc3 />}
           <span className="wide-only">Original</span>
         </Btn>
       )}

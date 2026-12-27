@@ -39,7 +39,7 @@ export const HELP: [string, [string, string][]][] = [
     ['Ctrl + A', 'Select the whole staff, then everything'],
     ['V', 'Next marked bar'],
     ['Shift + V', 'Bar is right, on to the next'],
-    ['O', 'Show the scan or PDF it was read from'],
+    ['O', 'Show the scan, or hear the recording it was read from'],
     ['Esc', 'Stop writing, clear the selection'],
   ]],
   ['Chords, words, playback', [
@@ -157,7 +157,7 @@ export function onKey(e: KeyboardEvent) {
     case 'v':
       return e.shiftKey ? S.settle() : S.nextMarked()
     case 'o':
-      return s.original && S.setCompare(!s.compare)
+      return S.toggleOriginal()
     case 'j':
       return S.command((d, ids, n) => E.respell(d, ids, n))
     case 'k':

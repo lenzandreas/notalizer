@@ -1,6 +1,7 @@
 import { produce, setAutoFreeze } from 'immer'
 import { useSyncExternalStore } from 'react'
-import { player } from '../audio/player'
+import { pack, unpack } from '../audio/pack'
+import { player, type Sound } from '../audio/player'
 import { parseChord } from '../model/chords'
 
 import { barVoices, clearBars, copyBars, pasteBars, type Bars, type Block } from '../model/blocks'
@@ -9,6 +10,7 @@ export { findEvent } from '../model/score'
 import { diaOf, midiOf } from '../model/pitch'
 import { DEFAULT_SETTINGS, eventAt, findChord, findEvent, graceNote, iterVoice, measureLen, neighbour, newScore, note, rangeIds, staffList, uid, voiceOf, type Pos } from '../model/score'
 import { timeOf } from '../model/timeline'
+import type { Recording } from '../transcribe/client'
 import type { Base, Dynamic, Ev, Loc, Pitch, Score, Step } from '../model/types'
 import { deleteEntry, deleteOriginal, loadEntry, loadOriginal, saveEntry, saveOriginal, type Original, type Entry as Saved } from './library'
 
@@ -74,8 +76,9 @@ export interface State {
   piano: boolean
   /** Lines fitted to the window instead of paper pages */
   flow: boolean
-  /** The scan or PDF the score was read from */
+  /** The scan, PDF or recording the score was read from */
   original?: Original
+  sound: Sound
   /** Shows the original, above the score or beside it */
   compare: boolean
   beside: boolean
@@ -112,6 +115,7 @@ let state: State = {
   dark: saved('dark') ? saved('dark') === '1' : typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches,
   playing: false,
   speed: 1,
+  sound: 'score',
   metronome: false,
   countIn: 0,
   trainer: 0,
@@ -222,7 +226,9 @@ export async function openScore(score: Score, id = uid('s') + Date.now().toStrin
   past.length = 0
   future = []
   lastKey = ''
-  set({ id, sel: { kind: 'none' }, caret: undefined, entry: undefined, write: false, repitch: false, dialog, playing: false, loop: undefined, viewPart: null, voice: 0, original: undefined })
+  set({ id, sel: { kind: 'none' }, caret: undefined, entry: undefined, write: false, repitch: false, dialog, playing: false, loop: undefined, viewPart: null, voice: 0, original: undefined, sound: 'score' })
+  heard = undefined
+  player.setSound('score', undefined)
   player.seek(0)
   apply(score, { kind: 'none' })
   if (store) touch()
@@ -245,6 +251,49 @@ export async function addOriginal(o: Omit<Original, 'id'>) {
     toast('There is no room to store the original. You can compare with it until you open another score.', true)
   }
 }
+/** The recording of the open score, ready to be played */
+let heard: Recording | undefined
+/** Keeps the recording the open score was written down from, as a small copy. */
+export async function addRecording(r: Recording, name: string) {
+  const id = state.id
+  heard = r
+  let o: Original = { id, name, type: 'audio/mpeg', data: new ArrayBuffer(0), storing: true, mark: { rate: r.rate, at: 0, samples: new Float32Array() } }
+  set({ original: o })
+  try {
+    o = { ...o, ...(await pack(r)), storing: false }
+    // it may have been removed or its score deleted in the meantime
+    if (state.id === id ? !state.original : !(await loadEntry(id))) return
+    await saveOriginal(o)
+    if (state.id === id) set({ original: o })
+  } catch (e) {
+    console.error(e)
+    if (state.id !== id) return
+    set({ original: { ...o, storing: false } })
+    toast('The recording could not be stored. You can compare with it until you open another score.', true)
+  }
+}
+/** Chooses between the instruments and the recording, or both. */
+export async function setSound(sound: Sound) {
+  const { id, original } = state
+  if (sound !== 'score' && !heard) {
+    if (!original?.mark || !original.data.byteLength) return
+    try {
+      const r = await unpack(original.data, original.mark)
+      if (state.id !== id) return
+      heard = r
+    } catch {
+      return toast('The recording cannot be played here.', true)
+    }
+  }
+  set({ sound })
+  player.setSound(sound, heard)
+  syncLoop()
+}
+/** Shows the scan or lets the recording be heard, or goes back. */
+export function toggleOriginal() {
+  if (state.original?.places) setCompare(!state.compare)
+  else if (state.original) void setSound(state.sound === 'score' ? 'recording' : 'score')
+}
 export async function dropOriginal() {
   const id = state.id
   try {
@@ -252,7 +301,12 @@ export async function dropOriginal() {
   } catch {
     return toast('The original could not be removed.', true)
   }
-  if (state.id === id) set({ original: undefined })
+  if (state.id === id) {
+    set({ original: undefined, sound: 'score' })
+    heard = undefined
+    player.setSound('score', undefined)
+    syncLoop()
+  }
   toast('The original is removed. The score stays.')
 }
 /** Deletes a score with its original, and returns how to bring both back. */

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, Copy, Guitar, Headphones, ListMusic, Plus, SlidersHorizontal, SquarePen, Trash2, Volume2, VolumeX, X, Gauge, Eye } from 'lucide-react'
+import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, Copy, Disc3, FileImage, Guitar, Headphones, ListMusic, Plus, SlidersHorizontal, SquarePen, Trash2, Volume2, VolumeX, X, Gauge, Eye } from 'lucide-react'
 import { player } from '../audio/player'
 import { capoChord, chordLabel, parseChord, QUALITIES, TUNINGS, voicingFor, voicings } from '../model/chords'
 import { beatTicks, meterTicks } from '../model/duration'
@@ -8,7 +8,8 @@ import { DRUMS, keyName, pitchLabel, transposition } from '../model/pitch'
 import { barName, barNumber, clefAt, findChord, INSTRUMENTS, keyAt, meterAt, tempoAt } from '../model/score'
 import type { ChordSym, ClefName, Ev, Jump, Loc, MeasureInfo, ScoreSettings, Step } from '../model/types'
 import { fretDiagram } from '../render/fretdiagram'
-import { Btn, Field, Num, Seg, Switch } from './bits'
+import { attach } from './actions'
+import { Btn, Field, Num, pickFile, Seg, size, Switch } from './bits'
 import * as S from './store'
 import { useStore, type Panel as PanelId } from './store'
 import { toggleLoop } from './shortcuts'
@@ -388,6 +389,7 @@ function DrumPads() {
 
 // ---------------------------------------------------------------- score
 function ScorePanel() {
+  const original = useStore((s) => s.original)
   const score = useStore((s) => s.score)
   const st = score.settings
   const put = (o: Partial<ScoreSettings>, key?: string) => S.edit((d) => void Object.assign(d.settings, o), { key })
@@ -409,6 +411,15 @@ function ScorePanel() {
         {text('lyricist', 'Words by')}
         {text('copyright', 'Footer')}
       </section>
+      {!original && (
+        <section>
+          <h3>Original</h3>
+          <p className="tip">Was this score read from a scan or PDF? Add the file, and you can compare with it. Your corrections stay.</p>
+          <Btn className="labelled" onClick={() => pickFile('.pdf,.png,.jpg,.jpeg,.webp', (f) => void attach(f))}>
+            <FileImage /> Add the original
+          </Btn>
+        </section>
+      )}
       <section>
         <h3>Page</h3>
         <Field label="Staff size" row>
@@ -734,6 +745,25 @@ function QuickChords() {
 }
 
 // ---------------------------------------------------------------- practice
+function Heard() {
+  const o = useStore((s) => s.original)
+  const sound = useStore((s) => s.sound)
+  if (!o?.mark) return null
+  return (
+    <section>
+      <h3>
+        <Disc3 /> Original recording
+      </h3>
+      <Seg label="What you hear" value={sound} items={[['score', 'Score'], ['both', 'Both'], ['recording', 'Recording']]} set={(v) => void S.setSound(v)} />
+      <p className="tip">The key O switches between the two, also while it plays. Bars that you have added are played by the instruments.</p>
+      <div className="line">
+        <Btn className="labelled" disabled={o.storing} onClick={() => void S.dropOriginal()}>
+          <Trash2 /> {o.storing ? 'Being stored…' : o.data.byteLength ? `Remove it (${size(o.data.byteLength)})` : 'Remove it'}
+        </Btn>
+      </div>
+    </section>
+  )
+}
 function PracticePanel() {
   const s = useStore((x) => x)
   const n = s.score.measures.length
@@ -741,6 +771,7 @@ function PracticePanel() {
   const sections = s.score.measures.flatMap((m, i) => (m.section ? [{ name: m.section, from: i }] : []))
   return (
     <>
+      <Heard />
       <section>
         <h3>
           <Gauge /> Speed

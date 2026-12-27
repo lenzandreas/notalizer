@@ -1,4 +1,7 @@
 /** Finds bars in the original. */
+import { evTicks } from '../model/duration'
+import { midiOf } from '../model/pitch'
+import { measureLen } from '../model/score'
 import type { Score } from '../model/types'
 import type { Place } from '../omr/page'
 
@@ -23,4 +26,27 @@ export function barAt(s: Score, places: Record<string, Place>, page: number, x: 
     .sort(([, a], [, b]) => far(a) - far(b))
   const m = best ? s.measures.findIndex((q) => q.id === best[0]) : -1
   return m < 0 ? undefined : m
+}
+/** How far two scores with the same bars have the same notes at the same places, 0..1. One of them may be transposed. */
+export function alike(a: Score, b: Score): number {
+  const notes = (s: Score) =>
+    s.measures.map((_, m) => {
+      const out = new Map<number, Set<number>>()
+      for (const p of s.parts)
+        p.measures[m].staves.forEach((st) =>
+          st.forEach((v) => {
+            let tick = 0
+            for (const e of v) {
+              for (const n of e.notes) out.set(tick, (out.get(tick) ?? new Set()).add((midiOf(n) + p.transpose.chrom + 1200) % 12))
+              tick += evTicks(e, measureLen(s, m))
+            }
+          }),
+        )
+      return out
+    })
+  const [x, y] = [notes(a), notes(b)]
+  const count = (l: typeof x) => l.reduce((n, m) => n + [...m.values()].reduce((q, v) => q + v.size, 0), 0)
+  const all = Math.max(count(x), count(y), 1)
+  const same = (by: number) => x.reduce((n, m, i) => n + [...m].reduce((q, [t, v]) => q + [...v].filter((pc) => y[i]?.get(t)?.has((pc + by) % 12)).length, 0), 0)
+  return Math.max(...Array.from({ length: 12 }, (_, by) => same(by))) / all
 }

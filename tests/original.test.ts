@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest'
-import { deleteMeasures, insertMeasures } from '../src/model/edit'
+import { deleteMeasures, insertMeasures, transposeScore } from '../src/model/edit'
+import { amazingGrace } from '../src/model/demos'
 import { newScore } from '../src/model/score'
 import { placeOf, type PageArt } from '../src/omr/page'
-import { barAt, runs } from '../src/ui/places'
+import { alike, barAt, runs } from '../src/ui/places'
 
 /** Eight bars, four in a line, the second line lower on the page */
 function scanned() {
@@ -37,6 +38,16 @@ test('places stay with their bars when others come and go', () => {
   deleteMeasures(s, 0, 1)
   expect(barAt(s, places, 0, 0.35, 0.25)).toBe(0)
   expect(barAt(s, places, 0, 0.15, 0.25)).toBeUndefined()
+})
+test('a score is recognised after corrections and in another key', () => {
+  const s = amazingGrace()
+  expect(alike(s, s)).toBe(1)
+  const d = structuredClone(s)
+  d.parts[0].measures.slice(0, 5).forEach((m) => m.staves[0][0].forEach((e) => e.notes.forEach((n) => (n.step = 'C'))))
+  expect(alike(s, d)).toBeGreaterThan(0.55)
+  const up = structuredClone(s)
+  transposeScore(up, 3)
+  expect(alike(s, up)).toBe(1)
 })
 test('a box on the level page is found on the crooked one', () => {
   const art: PageArt = { width: 600, height: 800, h: [], v: [], slants: [], blobs: [], words: [] }

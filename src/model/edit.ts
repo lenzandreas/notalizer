@@ -1,5 +1,6 @@
 /** Editing operations. They mutate the score they are given; callers wrap them in immer drafts. */
 import { durTicks, evTicks, exactDur, meterTicks, splitTicks } from './duration'
+import { clockOf, setClock } from './heard'
 import { CLEF_MID, diaOf, keyAlter, midiOf, pitchFromDia, spellMidi, transposeName, transposePitch, transposition, writtenFifths } from './pitch'
 import { clefAt, emptyMeasure, findChord, findEvent, findEvents, fullRest, graceNote, iterVoice, keyAt, measureLen, measureOffset, meterAt, neighbour, newPart, note, rest, uid, voiceOf, type Instrument, type Pos } from './score'
 import { PPQ, type Artic, type ChordSym, type Dur, type Dynamic, type Ev, type Grace, type Loc, type Meter, type Note, type Part, type Pitch, type Score, type Span, type Syllable, type Tuplet } from './types'
@@ -535,6 +536,7 @@ export function setMeter(s: Score, m: number, meter: Meter) {
   while (end < s.measures.length && !s.measures[end].meter) end++
   const oldPickup = m === 0 ? s.measures[0].length : undefined
   const flat = s.parts.map((_, part) => flatten(s, part, m, end))
+  const clock = clockOf(s, m, end)
   const total = Array.from({ length: end - m }, (_, k) => measureLen(s, m + k)).reduce((a, b) => a + b, 0)
   s.measures[m].meter = meter
   const len = meterTicks(meter)
@@ -543,12 +545,15 @@ export function setMeter(s: Score, m: number, meter: Meter) {
   const need = Math.max(1, Math.ceil((total - first) / len) + 1)
   if (need > end - m) insertMeasures(s, end, need - (end - m))
   else if (need < end - m) deleteMeasures(s, m + need, end - 1)
+  setClock(s, m, m + need, clock)
   flat.forEach((f, part) => unflatten(s, part, m, m + need, f))
 }
 export function setPickup(s: Score, len: number | undefined) {
   const flat = s.parts.map((_, part) => flatten(s, part, 0, 1))
+  const clock = clockOf(s, 0, 1)
   if (!len || len >= meterTicks(meterAt(s, 0))) delete s.measures[0].length
   else s.measures[0].length = len
+  setClock(s, 0, 1, clock)
   flat.forEach((f, part) => unflatten(s, part, 0, 1, f))
 }
 
@@ -687,11 +692,13 @@ function notateMeasure(segs: { a: number; b: number; c: Content; first: boolean;
 /** Moves all music (not the barlines) by a number of ticks, e.g. to correct a wrong downbeat. */
 export function shiftMusic(s: Score, ticks: number) {
   const flats = s.parts.map((_, p) => flatten(s, p, 0, s.measures.length))
+  const clock = clockOf(s, 0, s.measures.length)
   if (ticks > 0) {
     const total = s.measures.reduce((a, _, m) => a + measureLen(s, m), 0)
     const end = Math.max(0, ...flats.flatMap((f) => f.staves.flat(2).map((e) => e.start + e.len)))
     if (end + ticks > total) appendMeasures(s, Math.ceil((end + ticks - total) / meterTicks(meterAt(s, s.measures.length - 1))))
   }
+  setClock(s, 0, s.measures.length, clock, ticks)
   flats.forEach((f, p) => {
     f.staves.forEach((st) => st.forEach((v, i) => (st[i] = v.map((e) => ({ ...e, start: e.start + ticks, len: e.start + ticks < 0 ? e.len + e.start + ticks : e.len })).map((e) => ({ ...e, start: Math.max(0, e.start) })).filter((e) => e.len > 0))))
     f.chords = f.chords.map((c) => ({ ...c, at: c.at + ticks })).filter((c) => c.at >= 0)

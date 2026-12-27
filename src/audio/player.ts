@@ -3,7 +3,9 @@ import { chordMidi, transposeChord, type ChordName } from '../model/chords'
 import { drumOf, midiOf } from '../model/pitch'
 import { buildTimeline, type Timeline } from '../model/timeline'
 import type { Note, Score } from '../model/types'
+import type { Recording } from '../transcribe/client'
 import { audible, channelOf, CHORD_CHANNEL } from './offline'
+import { Tape } from './tape'
 
 export const BASE = import.meta.env.BASE_URL
 let bank: Promise<ArrayBuffer> | undefined
@@ -36,7 +38,7 @@ export function soundBank(progress?: (x: number) => void): Promise<ArrayBuffer> 
 }
 
 export interface PlayOptions {
-  /** Playback rate; pitch is unaffected because everything is synthesised */
+  /** Playback rate; the pitch stays */
   speed: number
   metronome: boolean
   /** Bars of clicks before the music starts */
@@ -46,6 +48,8 @@ export interface PlayOptions {
   /** Raises the speed by this much after every loop round, up to 1.0 (or `speed` if higher) */
   trainer: number
 }
+/** What is heard: the instruments, the recording, or both. Bars that are not in the recording are always played by the instruments. */
+export type Sound = 'score' | 'both' | 'recording'
 const AHEAD = 0.18
 
 export class Player {
@@ -56,6 +60,10 @@ export class Player {
   private score?: Score
   private tl?: Timeline
   private programs = ''
+  private limit?: AudioNode
+  private recording?: Recording
+  private tape?: Tape
+  sound: Sound = 'score'
   playing = false
   /** Score time (s) at context time `t0` */
   private origin = 0
@@ -85,6 +93,7 @@ export class Player {
       gain.connect(limit).connect(c.destination)
       await s.soundBankManager.addSoundBank(data.slice(0), 'main')
       await s.isReady
+      this.limit = limit
       this.synth = s
     })().catch((e) => {
       this.loading = undefined
@@ -95,12 +104,34 @@ export class Player {
     if (this.score === s) return
     const pos = this.position()
     this.score = s
-    this.tl = buildTimeline(s)
+    this.tl = this.timed(s)
     if (this.playing) {
+      this.silence()
       this.anchor(Math.min(pos, this.tl.duration))
-      this.synth?.stopAll()
     }
     this.mix()
+  }
+  private timed(s: Score) {
+    return buildTimeline(s, this.sound !== 'score' && !!this.recording)
+  }
+  /** Changes what is heard, and goes on at the same place. */
+  setSound(sound: Sound, recording: Recording | undefined) {
+    if (recording !== this.recording) this.tape = undefined
+    this.recording = recording
+    this.sound = recording ? sound : 'score'
+    const { score, tl } = this
+    if (!score || !tl) return
+    const pos = this.position()
+    const i = tl.slots.findLastIndex((s) => s.t <= pos)
+    const now = (this.tl = this.timed(score))
+    const at = i < 0 ? 0 : Math.min(now.duration, now.slots[i].t + ((pos - tl.slots[i].t) / tl.slots[i].dur) * now.slots[i].dur)
+    // the store sets the loop anew, as its times have changed
+    this.opts.loop = undefined
+    this.seek(at)
+  }
+  private silence() {
+    this.synth?.stopAll()
+    this.tape?.silence()
   }
   private mix() {
     const { synth: y, score: s } = this
@@ -131,6 +162,7 @@ export class Player {
     const tl = this.tl!
     this.cursor = tl.notes.findIndex((n) => n.t >= pos - 1e-4)
     if (this.cursor < 0) this.cursor = tl.notes.length
+    this.tape?.reset()
     this.beatCursor = tl.beats.findIndex((n) => n.t >= pos - 1e-4)
     if (this.beatCursor < 0) this.beatCursor = tl.beats.length
   }
@@ -164,7 +196,7 @@ export class Player {
     this.synth?.noteOff(9, strong ? 76 : 77, { time: t + 0.1 })
   }
   private tick() {
-    const { tl, score, synth, opts } = this
+    const { tl, score, synth, opts, sound } = this
     if (!tl || !score || !synth || !this.playing) return
     const end = opts.loop?.[1] ?? tl.duration
     const horizon = this.now() + AHEAD
@@ -173,10 +205,14 @@ export class Player {
       const n = tl.notes[this.cursor]
       const at = ctxOf(n.t)
       if (at > horizon || n.t >= end - 1e-4) break
-      if (!audible(score, n.part)) continue
+      if (!audible(score, n.part) || (sound === 'recording' && tl.runs.some((r) => n.t > r.t - 1e-3 && n.t < r.end - 1e-3))) continue
       const ch = channelOf(score, n.part)
       synth.noteOn(ch, n.midi, Math.max(1, Math.round(n.vel * 110)), { time: at })
       synth.noteOff(ch, n.midi, { time: ctxOf(Math.min(n.t + n.dur, end)) })
+    }
+    if (sound !== 'score' && this.recording) {
+      this.tape ??= new Tape(this.ctx!, this.limit!, this.recording.audio, this.recording.rate)
+      this.tape.schedule(tl.runs, this.origin, end, opts.speed, ctxOf, horizon)
     }
     if (opts.metronome)
       for (; this.beatCursor < tl.beats.length; this.beatCursor++) {
@@ -205,11 +241,11 @@ export class Player {
     if (this.playing) this.origin = Math.min(this.position(), this.tl?.duration ?? 0)
     this.playing = false
     clearInterval(this.timer)
-    this.synth?.stopAll()
+    this.silence()
   }
   seek(t: number) {
     if (this.playing) {
-      this.synth?.stopAll()
+      this.silence()
       this.stopAt = Infinity
       this.anchor(t, this.now() + 0.03)
     } else this.origin = t

@@ -122,6 +122,8 @@ export interface MeasureInfo {
   jump?: Jump
   /** To be looked at again: the note values of a scan or PDF did not add up, or the user wants to come back */
   check?: 'rhythm' | 'later'
+  /** When the bar is heard in the recording it was written down from: seconds at equal steps, from its start to its end */
+  heard?: number[]
 }
 export interface ScoreSettings {
   /** 'none' | above each chord | only once at the top */

@@ -22,7 +22,7 @@ export function App() {
   const dark = useStore((s) => s.dark)
   const piano = useStore((s) => s.piano)
   const title = useStore((s) => s.score.title)
-  const compare = useStore((s) => !!s.original && s.compare)
+  const compare = useStore((s) => !!s.original?.places && s.compare)
   const beside = useStore((s) => s.beside)
   const [over, setOver] = useState(false)
   useEffect(() => {

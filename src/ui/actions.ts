@@ -1,11 +1,34 @@
-import { exportScore, isAudio, openFile, type Format } from '../io/files'
+import { exportScore, isAudio, openFile, type Format, type Opened } from '../io/files'
 import { unlessCancelled } from '../io/cancel'
+import { alike } from './places'
 import * as S from './store'
 
 const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
 
 export async function openAny(f: File) {
   if (isAudio(f)) return S.set({ dialog: 'song', songFile: f })
+  await reading(f, async (r) => {
+    const data = r.places && (await f.arrayBuffer())
+    await S.openScore(r.score)
+    if (data) void S.addOriginal({ name: f.name, type: f.type, data, places: r.places! })
+    if (r.note) S.toast(r.note)
+  })
+}
+/** Adds the scan or PDF that the open score was once read from. It is read again to find where the bars stand. */
+export async function attach(f: File) {
+  const { id } = S.get()
+  await reading(f, async (r) => {
+    const { score } = S.get()
+    if (!r.places || S.get().id !== id) throw new Error('This is not a scan or PDF that can be compared.')
+    const [here, there] = [score.measures.length, r.score.measures.length]
+    if (here !== there) throw new Error(`This file has ${there} bars and the score ${here}, so they cannot be matched. Add or delete bars first.`)
+    if (alike(score, r.score) < 0.4) throw new Error('The notes in this file are too different from the score. Is it another piece?')
+    const places = Object.fromEntries(score.measures.map((m, i) => [m.id, r.places![r.score.measures[i].id]]))
+    await S.addOriginal({ name: f.name, type: f.type, data: await f.arrayBuffer(), places })
+    S.setCompare(true)
+  })
+}
+async function reading(f: File, use: (r: Opened) => Promise<void>) {
   const { dialog } = S.get()
   const stop = new AbortController()
   const { signal } = stop
@@ -13,11 +36,7 @@ export async function openAny(f: File) {
   S.set({ dialog: null })
   show(0, `Opening ${f.name}`)
   try {
-    const r = await unlessCancelled(signal, () => openFile(f, show, signal))
-    const data = r.places && (await f.arrayBuffer())
-    await S.openScore(r.score)
-    if (data) void S.addOriginal({ name: f.name, type: f.type, data, places: r.places! })
-    if (r.note) S.toast(r.note)
+    await use(await unlessCancelled(signal, () => openFile(f, show, signal)))
   } catch (e) {
     // back to where the file was chosen; the open score has not been touched
     if (signal.aborted) return S.set({ dialog })

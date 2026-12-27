@@ -1,4 +1,5 @@
-/** Scores kept in the browser (IndexedDB), and the scans and PDFs they were read from. */
+/** Scores kept in the browser (IndexedDB), and the scans, PDFs and recordings they were read from. */
+import type { Mark } from '../audio/mark'
 import type { Score } from '../model/types'
 import type { Place } from '../omr/page'
 
@@ -14,9 +15,13 @@ export interface Original {
   id: string
   name: string
   type: string
+  /** Empty until a recording has been made smaller */
   data: ArrayBuffer
-  /** Where the bars stand, by their ids */
-  places: Record<string, Place>
+  storing?: boolean
+  /** Scan or PDF: where the bars stand, by their ids */
+  places?: Record<string, Place>
+  /** Recording: to find its exact beginning again. The bars of the score know when they are heard. */
+  mark?: Mark
 }
 type Store = 'scores' | 'originals'
 // two databases, so that older versions of the app can still open the scores

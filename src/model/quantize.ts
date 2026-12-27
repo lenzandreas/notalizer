@@ -1,5 +1,6 @@
 /** Turns freely timed notes (MIDI files, transcriptions, humming) into notation. */
 import { appendMeasures, unflatten, type FlatEv } from './edit'
+import { setClock } from './heard'
 import { CLEF_MID, diaOf, DRUMS, spellMidi, writtenFifths } from './pitch'
 import { INSTRUMENTS, measureLen, newPart, newScore, note, type Instrument } from './score'
 import { PPQ, type ChordSym, type Meter, type Note, type Score } from './types'
@@ -127,6 +128,8 @@ export interface RawScore {
   chords?: (Omit<ChordSym, 'id' | 'tick'> & { at: number })[]
   pickup?: number
   quant?: Partial<QuantOptions>
+  /** When a position is heard in the recording, in seconds */
+  heard?: (tick: number) => number
 }
 /** Builds a score with one part per track. Positions are counted from the start of the first bar. */
 export function buildScore(r: RawScore): Score {
@@ -160,6 +163,7 @@ export function buildScore(r: RawScore): Score {
       chords: i === 0 ? (r.chords ?? []).map((c) => ({ ...c, id: `c${i}-${c.at}` })) : [],
     })
   })
+  setClock(s, 0, s.measures.length, r.heard)
   if (r.pickup === undefined && s.measures.length > 1) s.measures[s.measures.length - 1].barline = 'final'
   return s
 }

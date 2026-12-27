@@ -6,10 +6,10 @@ import { keyName } from '../../model/pitch'
 import type { Score } from '../../model/types'
 import { Listener, type Recording } from '../../transcribe/client'
 import type { TranscribeOptions } from '../../transcribe/transcribe'
-import { Btn, Field, Modal, Num, Seg } from '../bits'
+import { Btn, Field, Modal, Num, pickFile, Seg } from '../bits'
 import * as S from '../store'
 import { embedUrl, Video, videoId } from '../youtube'
-import { close, pickFile } from './Basics'
+import { close } from './Basics'
 
 const PHONE = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent)
 type Stage = 'pick' | 'video' | 'work' | 'done'
@@ -29,6 +29,7 @@ export function SongDialog() {
   const [voice, setVoice] = useState(!PHONE)
   const listener = useRef<Listener>(undefined)
   const run = useRef(0)
+  const heard = useRef<Recording>(undefined)
   const video = videoId(link)
   useEffect(
     () => () => {
@@ -42,8 +43,10 @@ export function SongDialog() {
   const analyse = async (rec: Recording | undefined, o: TranscribeOptions, title: string, sung = voice) => {
     const mine = ++run.current
     setError('')
-    if (rec) setStage('work')
-    else setWork({ x: 0, text: 'Listening again' })
+    if (rec) {
+      heard.current = rec
+      setStage('work')
+    } else setWork({ x: 0, text: 'Listening again' })
     try {
       listener.current ??= new Listener()
       const r = await listener.current.song(rec, { ...o, title }, sung, (x, text) => mine === run.current && setWork({ x, text }))
@@ -143,7 +146,7 @@ export function SongDialog() {
             <Btn className="labelled" onClick={() => (setStage('pick'), setScore(undefined), setLink(''))}>
               Another song
             </Btn>
-            <Btn className="primary" disabled={again} onClick={() => void S.openScore(score)}>
+            <Btn className="primary" disabled={again} onClick={() => void S.openScore(score).then(() => S.addRecording(heard.current!, name || 'Recording'))}>
               Open the lead sheet
             </Btn>
           </>

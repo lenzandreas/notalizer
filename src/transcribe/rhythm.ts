@@ -152,6 +152,11 @@ export function beatAt(times: number[], t: number): number {
   }
   return lo + (t - times[lo]) / (times[hi] - times[lo])
 }
+/** Time of a fractional beat index; the inverse of `beatAt`. */
+export function beatTime(times: number[], beat: number): number {
+  const i = Math.max(0, Math.min(times.length - 2, Math.floor(beat)))
+  return times[i] + (beat - i) * (times[i + 1] - times[i])
+}
 
 /** Chooses 3 or 4 beats per bar and the position of the first downbeat from per-beat accents. */
 export function findBars(accent: number[], change: number[], allow: number[] = [4, 3]): { beats: number; phase: number } {

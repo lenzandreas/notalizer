@@ -8,7 +8,7 @@ import { keyName } from '../../model/pitch'
 import { barName, INSTRUMENTS, keyAt, meterAt, newScore, staffList } from '../../model/score'
 import { transposition } from '../../model/pitch'
 import { exportAs, openAny, print } from '../actions'
-import { Btn, Field, Modal, Num, Seg } from '../bits'
+import { Btn, Field, Modal, Num, pickFile, Seg } from '../bits'
 import { listEntries, type Entry } from '../library'
 import { InstrumentOptions, KeySelect, MeterSelect } from '../Panel'
 import { HELP } from '../shortcuts'
@@ -17,13 +17,6 @@ import { useStore } from '../store'
 
 export const close = () => S.set({ dialog: null, songFile: undefined, songLink: undefined })
 
-export function pickFile(accept: string, done: (f: File) => void) {
-  const i = document.createElement('input')
-  i.type = 'file'
-  i.accept = accept
-  i.onchange = () => i.files?.[0] && done(i.files[0])
-  i.click()
-}
 const ago = (t: number) => {
   const d = (Date.now() - t) / 1000
   const f = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })

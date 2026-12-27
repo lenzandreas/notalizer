@@ -33,6 +33,8 @@ test('a played song becomes a lead sheet', async () => {
   const names = s.parts[0].measures.flatMap((m) => m.staves[0][0].flatMap((e) => e.notes.filter((n) => !n.tie).map((n) => n.step))).join('')
   expect(names).toContain('FABCFABCFABCAFAG')
   expect(s.parts[0].measures.flatMap((m) => m.chords.map((c) => chordLabel(c)))).toEqual(expect.arrayContaining(['F', 'C7', 'B♭']))
+  // the bars know when they are heard; the song has a steady tempo and an empty beat at its start
+  s.measures.slice(0, 16).forEach((m, i) => expect(Math.abs(m.heard![0] - (i * 4 * 60) / 132)).toBeLessThan(0.07))
   // further lines come as parts of their own and leave the melody alone
   const more = transcribe(act, flux, { extras: ['bass'] })
   const plain = (x: unknown) => JSON.stringify(x, (k, v) => (k === 'id' ? undefined : v))

@@ -31,6 +31,8 @@ export function HumDialog() {
   const [level, setLevel] = useState(0)
   const [notes, setNotes] = useState<RawNote[]>([])
   const [keep, setKeep] = useState<Recording>()
+  /** When the first beat falls in the recording */
+  const [first, setFirst] = useState(0)
   const rec = useRef<Recorder>(undefined)
   const t0 = useRef(0)
   const listener = useRef<Listener>(undefined)
@@ -94,6 +96,7 @@ export function HumDialog() {
       return setError('That was too short.')
     }
     setKeep(audio)
+    setFirst(t0.current - from + latency)
     setStage('work')
     setWork(0)
     try {
@@ -123,8 +126,9 @@ export function HumDialog() {
       key,
       tracks: [{ name: here ? p.name : 'Melody', ...(here && { instrument: { name: p.name, abbr: p.abbr, program: p.program, clefs: [p.clefs[0]], transpose: p.transpose, group: '' } }), ...(!here && { program: 52 }), notes: list }],
       quant: { legato: PPQ / 2 },
+      heard: (tick) => first + ((tick / PPQ) * 60) / quarter,
     })
-    if (!here) return void S.openScore(s)
+    if (!here) return void S.openScore(s).then(() => keep && S.addRecording(keep, 'Your singing'))
     S.edit((d) => {
       const at = voiceOf(d, { part: pos.part, staff: pos.staff, voice: 0 }, target)[0]
       const clip = E.copyEvents(s, s.parts[0].measures.flatMap((m) => m.staves[0][0].map((e) => e.id)))

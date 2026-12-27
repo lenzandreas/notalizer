@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { player } from '../audio/player'
 import type { Pictures } from '../omr/pdfjs'
 import type { Place } from '../omr/page'
-import { Btn, Menu } from './bits'
+import { Btn, Menu, size } from './bits'
 import type { Original as Stored } from './library'
 import { barAt, runs } from './places'
 import * as S from './store'
@@ -13,7 +13,6 @@ import { useStore } from './store'
 /** Narrower than this, a page is hard to read */
 const LEAST = 640
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
-const size = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} kB` : `${(n / 1e6).toFixed(1)} MB`)
 
 interface Leaves {
   sizes: { width: number; height: number }[]
@@ -59,6 +58,7 @@ function useLeaves(o: Stored): Leaves | 'bad' | undefined {
 
 export function Original() {
   const file = useStore((s) => s.original)!
+  const places = file.places!
   const score = useStore((s) => s.score)
   const beside = useStore((s) => s.beside)
   const sel = useStore((s) => s.sel)
@@ -85,11 +85,11 @@ export function Original() {
   const played = usePlayed()
   const chosen = sel.kind !== 'none' || caret ? S.selMeasures() : undefined
   const [from, to] = played >= 0 ? [played, played] : (chosen ?? [-1, -2])
-  const now = useMemo(() => runs(score, file.places, from, to), [score, file, from, to])
-  const marks = useMemo(() => S.marked(score).flatMap((m) => file.places[score.measures[m].id] ?? []), [score, file])
+  const now = useMemo(() => runs(score, places, from, to), [score, places, from, to])
+  const marks = useMemo(() => S.marked(score).flatMap((m) => places[score.measures[m].id] ?? []), [score, places])
   // the end that moves while the selection grows
   const lead = played >= 0 ? played : sel.kind === 'bars' ? sel.b.m : from
-  const at = lead >= 0 ? file.places[score.measures[lead]?.id] : undefined
+  const at = lead >= 0 ? places[score.measures[lead]?.id] : undefined
 
   const ready = typeof leaves === 'object'
   const seen = useRef(false)
@@ -113,7 +113,7 @@ export function Original() {
 
   const pick = (page: number, e: React.MouseEvent) => {
     const r = e.currentTarget.getBoundingClientRect()
-    const m = barAt(score, file.places, page, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
+    const m = barAt(score, places, page, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
     if (m !== undefined) S.goTo(m)
   }
   const resize = (v: number) => {

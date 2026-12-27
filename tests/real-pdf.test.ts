@@ -2,6 +2,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, it } from 'vitest'
+import { amazingGrace } from '../src/model/demos'
+import { alike } from '../src/ui/places'
 import { makeMeasureVoice, type Written } from '../src/omr/rhythm'
 import { facts } from './omr/compare'
 import { readDrawing } from './omr/read'
@@ -27,6 +29,10 @@ it('reads a fiddle tune with chord names completely', async () => {
 it('reads a hymn in two voices per staff with three verses', async () => {
   const want = JSON.parse(fs.readFileSync(at('hymn.json'), 'utf8')) as Record<string, string[]>
   const { score } = await readDrawing(at('hymn.pdf'))
+  // another piece with as many bars is not taken for this one
+  const other = amazingGrace()
+  expect(other.measures).toHaveLength(score.measures.length)
+  expect(alike(score, other)).toBeLessThan(0.25)
   const got = facts(score)
   expect(share(want.pitches, got.pitches)).toBeGreaterThan(0.95)
   expect(share(want.lyrics, got.lyrics.map((l) => l.split('|')[2]))).toBeGreaterThan(0.9)

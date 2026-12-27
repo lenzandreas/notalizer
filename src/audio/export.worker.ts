@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
-import { Mp3Encoder } from '@breezystack/lamejs'
 import type { Score } from '../model/types'
+import { mp3 } from './mp3'
 import { renderAudio } from './offline'
 
 export interface AudioJob {
@@ -14,7 +14,7 @@ self.onmessage = async (e: MessageEvent<AudioJob>) => {
     const { score, format, bank } = e.data
     const [L, R] = await renderAudio(score, bank, RATE, (x) => self.postMessage({ progress: x * (format === 'mp3' ? 0.5 : 0.95) }))
     const [l, r] = normalise(L, R)
-    const result = format === 'wav' ? wav(l, r) : mp3(l, r, (x) => self.postMessage({ progress: 0.5 + x / 2 }))
+    const result = format === 'wav' ? wav(l, r) : mp3(l, r, RATE, 192, (x) => self.postMessage({ progress: 0.5 + x / 2 }))
     self.postMessage({ result }, { transfer: [result.buffer as ArrayBuffer] })
   } catch (err) {
     self.postMessage({ error: err instanceof Error ? err.message : String(err) })
@@ -47,20 +47,4 @@ function wav(l: Int16Array, r: Int16Array): Uint8Array {
     b.setInt16(46 + i * 4, r[i], true)
   }
   return new Uint8Array(b.buffer)
-}
-function mp3(l: Int16Array, r: Int16Array, progress: (x: number) => void): Uint8Array {
-  const enc = new Mp3Encoder(2, RATE, 192)
-  const out: Uint8Array[] = []
-  for (let i = 0; i < l.length; i += 1152) {
-    out.push(new Uint8Array(enc.encodeBuffer(l.subarray(i, i + 1152), r.subarray(i, i + 1152))))
-    if (i % (1152 * 200) === 0) progress(i / l.length)
-  }
-  out.push(new Uint8Array(enc.flush()))
-  const res = new Uint8Array(out.reduce((a, x) => a + x.length, 0))
-  let p = 0
-  for (const x of out) {
-    res.set(x, p)
-    p += x.length
-  }
-  return res
 }

@@ -7,7 +7,7 @@ import { beatChroma, chromaNovelty, detectChords, type ChordSpan } from './harmo
 import { bassLine, EXTRAS, instrumentLine, secondVoice, type Extra, type Stem } from './extras'
 import { melodyNotes, melodyPath, type MelodyNote } from './melody'
 import type { Activations } from './pitchmodel'
-import { beatAt, findBars, onsetEnvelope, pulseBars, pulseBeats, trackBeats, type Beats, type Pulse } from './rhythm'
+import { beatAt, beatTime, findBars, onsetEnvelope, pulseBars, pulseBeats, trackBeats, type Beats, type Pulse } from './rhythm'
 import { detuning, keyScale, meantPitches, tuned, voiceNotes, withoutSlips, type Curve } from './voice'
 
 export interface TranscribeOptions {
@@ -145,6 +145,7 @@ export function toRaw(an: Analysis, o: TranscribeOptions = {}): RawScore {
     tracks: [{ name: 'Melody', instrument: INSTRUMENTS.find((i) => i.name === 'Voice'), notes: notes.map((n) => ({ ...n, midi: n.midi + oct })) }, ...lines.filter((l) => l.notes.length > 3)],
     chords,
     quant: { triplets: o.triplets ?? true, legato: PPQ / 2 },
+    heard: (tick) => beatTime(an.beats.times, origin + tick / PPQ),
   }
 }
 export interface HumOptions {

@@ -1,6 +1,7 @@
 /** Unrolls repeats and turns the score into timed events for playback, MIDI and audio export. */
 import { chordMidi, transposeChord } from './chords'
 import { beatTicks, evTicks, isCompound } from './duration'
+import { heardAt, isHeard } from './heard'
 import { drumOf, midiOf } from './pitch'
 import { measureLen, measureOffset, meterAt } from './score'
 import { PPQ, type Score } from './types'
@@ -22,6 +23,8 @@ export interface Slot {
   /** Playback tick at the start */
   tick: number
   len: number
+  /** Times of the recording, if the bar follows it */
+  heard?: number[]
 }
 export interface Beat {
   t: number
@@ -34,6 +37,8 @@ export interface Timeline {
   /** Event onsets for the cursor, sorted by time */
   cues: { t: number; m: number; tick: number }[]
   duration: number
+  /** Where the recording runs through: from `t` to `end` it plays from `rec` on */
+  runs: { t: number; end: number; rec: number }[]
 }
 
 /** Order in which measures are played. */
@@ -115,9 +120,13 @@ const swung = (x: number, ratio: number) => {
   return b + PPQ * (f < 0.5 ? f * 2 * ratio : ratio + (f - 0.5) * 2 * (1 - ratio))
 }
 
-export function buildTimeline(s: Score): Timeline {
+/** Time at a tick of a slot */
+const within = (sl: Slot, tick: number) => (sl.heard ? sl.t + heardAt(sl.heard, sl.len, tick) - sl.heard[0] : sl.t + (tick * sl.dur) / sl.len)
+
+/** `live`: bars last as long as in the recording they come from. */
+export function buildTimeline(s: Score, live = false): Timeline {
   const order = playOrder(s)
-  const out: Timeline = { notes: [], slots: [], beats: [], cues: [], duration: 0 }
+  const out: Timeline = { notes: [], slots: [], beats: [], cues: [], duration: 0, runs: [] }
   let t = 0
   let tick = 0
   let bpm = 100
@@ -127,11 +136,19 @@ export function buildTimeline(s: Score): Timeline {
     const len = measureLen(s, m)
     // tempo marks count the beat unit: dotted quarters in compound time
     const spt = 60 / tempoOf[m] / (isCompound(meter) ? PPQ * 1.5 : PPQ)
-    out.slots.push({ m, t, dur: len * spt, tick, len })
+    const info = s.measures[m]
+    const heard = live && isHeard(info) ? info.heard : undefined
+    const sl: Slot = { m, t, dur: heard ? heard[heard.length - 1] - heard[0] : len * spt, tick, len, ...(heard && { heard }) }
+    out.slots.push(sl)
+    if (heard) {
+      const last = out.runs[out.runs.length - 1]
+      if (last && Math.abs(last.end - t) < 1e-6 && Math.abs(last.rec + last.end - last.t - heard[0]) < 2e-3) last.end = t + sl.dur
+      else out.runs.push({ t, end: t + sl.dur, rec: heard[0] })
+    }
     const beat = beatTicks(meter)
     const off = measureOffset(s, m)
-    for (let b = Math.ceil(off / beat) * beat; b < off + len; b += beat) out.beats.push({ t: t + (b - off) * spt, strong: b === 0 })
-    t += len * spt
+    for (let b = Math.ceil(off / beat) * beat; b < off + len; b += beat) out.beats.push({ t: within(sl, b - off), strong: b === 0 })
+    t += sl.dur
     tick += len
   }
   out.duration = t
@@ -146,13 +163,12 @@ export function buildTimeline(s: Score): Timeline {
         for (const sl of out.slots) {
           const v = p.measures[sl.m].staves[staff]?.[voice]
           if (!v?.length) continue
-          const spt = sl.dur / sl.len
           const off = measureOffset(s, sl.m)
           let x = 0
           for (const ev of v) {
             const d = evTicks(ev, sl.len)
             const sw = ev.tuplet ? 0.5 : swing(sl.m)
-            events.push({ ev, m: sl.m, tick: x, t: sl.t + (swung(x + off, sw) - off) * spt, end: sl.t + (swung(x + d + off, sw) - off) * spt })
+            events.push({ ev, m: sl.m, tick: x, t: within(sl, swung(x + off, sw) - off), end: within(sl, swung(x + d + off, sw) - off) })
             x += d
           }
         }
@@ -193,7 +209,7 @@ export function buildTimeline(s: Score): Timeline {
   if (cp >= 0 && s.settings.chordPlayback !== 'off') {
     const tr = s.parts[cp].transpose
     const list: { t: number; notes: number[]; m: number }[] = []
-    for (const sl of out.slots) for (const c of s.parts[cp].measures[sl.m].chords) list.push({ t: sl.t + (c.tick * sl.dur) / sl.len, notes: chordMidi(transposeChord(c, tr.dia, tr.chrom)), m: sl.m })
+    for (const sl of out.slots) for (const c of s.parts[cp].measures[sl.m].chords) list.push({ t: within(sl, c.tick), notes: chordMidi(transposeChord(c, tr.dia, tr.chrom)), m: sl.m })
     list.forEach((c, i) => {
       const end = list[i + 1]?.t ?? out.duration
       const strum = (t: number, until: number, vel: number, notes: number[]) =>
@@ -210,5 +226,5 @@ export function buildTimeline(s: Score): Timeline {
 /** Playback time of a written position (its first occurrence at or after `from`). */
 export function timeOf(tl: Timeline, m: number, tick: number, from = 0): number | undefined {
   const sl = tl.slots.find((x) => x.m === m && x.t + x.dur > from) ?? tl.slots.find((x) => x.m === m)
-  return sl && sl.t + (tick / sl.len) * sl.dur
+  return sl && within(sl, tick)
 }

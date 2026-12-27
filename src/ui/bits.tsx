@@ -1,8 +1,18 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
+/** Size of a file */
+export const size = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} kB` : `${(n / 1e6).toFixed(1)} MB`)
+
 export function Btn({ on, tip, className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean; tip?: string }) {
   return <button type="button" className={`btn ${className}`} aria-pressed={on} title={tip} aria-label={tip && typeof p.children !== 'string' ? tip.replace(/ \(.*\)$/, '') : undefined} {...p} />
+}
+export function pickFile(accept: string, done: (f: File) => void) {
+  const i = document.createElement('input')
+  i.type = 'file'
+  i.accept = accept
+  i.onchange = () => i.files?.[0] && done(i.files[0])
+  i.click()
 }
 export function Field({ label, children, row }: { label: string; children: ReactNode; row?: boolean }) {
   return (
