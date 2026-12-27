@@ -193,6 +193,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .entry small { font-size: 10.5px; background: #1b2528; color: #fff; padding: 2px 6px; border-radius: 4px; width: max-content; }
 .wait { position: absolute; inset: 40% 0 auto; text-align: center; color: var(--soft); }
 .wait.bad { color: var(--bad); padding: 0 20px; }
+.broken { margin: auto; padding: 20px; text-align: center; color: var(--bad); }
 .hint { position: absolute; bottom: 16px; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 32px); pointer-events: none; background: var(--raised); border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: 10px; padding: 8px 14px; }
 
 /* panel */

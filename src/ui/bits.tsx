@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { Component, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type RefObject } from 'react'
 import { X } from 'lucide-react'
 
 /** Size of a file */
@@ -6,6 +6,39 @@ export const size = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)
 
 export function Btn({ on, tip, className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean; tip?: string }) {
   return <button type="button" className={`btn ${className}`} aria-pressed={on} title={tip} aria-label={tip && typeof p.children !== 'string' ? tip.replace(/ \(.*\)$/, '') : undefined} {...p} />
+}
+/** Zooming with Ctrl and the wheel, or by pinching a touchpad; React's own handler could not keep the browser from zooming too. */
+export function useZoomWheel(ref: RefObject<HTMLElement | null>, zoom: (by: number) => void) {
+  const latest = useRef(zoom)
+  useEffect(() => {
+    latest.current = zoom
+  })
+  useEffect(() => {
+    const el = ref.current
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return
+      e.preventDefault()
+      latest.current(Math.exp(-e.deltaY * 0.002))
+    }
+    el?.addEventListener('wheel', wheel, { passive: false })
+    return () => el?.removeEventListener('wheel', wheel)
+  }, [ref])
+}
+/** Keeps an error in one part of the page from emptying all of it. */
+export class Guard extends Component<{ children: ReactNode }, { error?: unknown }> {
+  state: { error?: unknown } = {}
+  static getDerivedStateFromError = (error: unknown) => ({ error })
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="broken" role="alert">
+        <p>Something went wrong here. Your score is not affected.</p>
+        <Btn className="labelled" onClick={() => this.setState({ error: undefined })}>
+          Try again
+        </Btn>
+      </div>
+    )
+  }
 }
 export function pickFile(accept: string, done: (f: File) => void) {
   const i = document.createElement('input')

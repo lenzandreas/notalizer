@@ -2,6 +2,7 @@ import { CircleStop, Mic, Play } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { microphone, Recorder } from '../../audio/record'
 import { player } from '../../audio/player'
+import { tempoUnit } from '../../model/duration'
 import * as E from '../../model/edit'
 import { barNumber, voiceOf, keyAt, meterAt, tempoAt } from '../../model/score'
 import { buildScore, estimateKey, histogram, octaveFit, type RawNote } from '../../model/quantize'
@@ -45,7 +46,8 @@ export function HumDialog() {
       listener.current?.close()
     }
   }, [])
-  const beatLen = (60 / bpm) * (4 / meter.unit)
+  const quarters = bpm * tempoUnit(meter)
+  const beatLen = (60 / quarters) * (4 / meter.unit)
 
   const start = async () => {
     setError('')
@@ -88,7 +90,7 @@ export function HumDialog() {
     if (!r) return
     rec.current = undefined
     // sound arrives late by the way through the speakers and the microphone
-    const latency = Math.min(0.25, (r.ctx.outputLatency || 0.02) + (r.stream.getAudioTracks()[0]?.getSettings() as { latency?: number })?.latency! || 0.03)
+    const latency = Math.min(0.25, (r.ctx.outputLatency || 0.02) + ((r.stream.getAudioTracks()[0]?.getSettings() as { latency?: number })?.latency ?? 0.01))
     const from = Math.max(0, t0.current - 0.3)
     const audio = r.stop(from)
     if (audio.audio.length / audio.rate < 1) {
@@ -101,7 +103,7 @@ export function HumDialog() {
     setWork(0)
     try {
       listener.current ??= new Listener()
-      const n = await listener.current.hum(audio, { bpm, start: t0.current - from + latency, fifths: 0 }, setWork)
+      const n = await listener.current.hum(audio, { bpm: quarters, start: t0.current - from + latency, fifths: 0 }, setWork)
       if (!alive.current) return
       if (!n.length) throw new Error('No melody was heard. Sing a little louder or closer to the microphone, on “la” or “da”.')
       setNotes(n)
@@ -113,7 +115,6 @@ export function HumDialog() {
     }
   }
   const use = () => {
-    const quarter = bpm
     const key = here ? keyAt(st.score, target) : estimateKey(histogram(notes))
     const oct = octaveFit(notes)
     const list = notes.map((n) => ({ ...n, midi: n.midi + oct }))
@@ -121,12 +122,12 @@ export function HumDialog() {
     const p = st.score.parts[pos.part]
     const s = buildScore({
       title: '',
-      tempo: quarter,
+      tempo: bpm,
       meter,
       key,
       tracks: [{ name: here ? p.name : 'Melody', ...(here && { instrument: { name: p.name, abbr: p.abbr, program: p.program, clefs: [p.clefs[0]], transpose: p.transpose, group: '' } }), ...(!here && { program: 52 }), notes: list }],
       quant: { legato: PPQ / 2 },
-      heard: (tick) => first + ((tick / PPQ) * 60) / quarter,
+      heard: (tick) => first + ((tick / PPQ) * 60) / quarters,
     })
     if (!here) return void S.openScore(s).then(() => keep && S.addRecording(keep, 'Your singing'))
     S.edit((d) => {

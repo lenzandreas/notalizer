@@ -39,7 +39,7 @@ export async function openFile(f: File, progress: (x: number, text: string) => v
   // gp7 and later are archives, gp6 starts with BCF, older ones with their name
   if (/^(gp|gp[3-8x]|gpx)$/.test(ext) || /^(BCF[SZ]|.FICHIER GUITAR PRO)/.test(strFromU8(data.subarray(0, 20), true))) {
     const { fromGuitarPro } = await import('./guitarpro')
-    return titled({ score: fromGuitarPro(data), note: 'Imported from Guitar Pro. Fingerings and playing techniques are left out.' })
+    return titled({ score: fromGuitarPro(data), note: 'Imported from Guitar Pro. Fingerings, hammer-ons, slides and bends are kept, other techniques are left out.' })
   }
   if (data[0] === 0x50 && data[1] === 0x4b) {
     const files = unzipSync(data, { filter: (x) => /\.(xml|musicxml|mscx)$/i.test(x.name) })

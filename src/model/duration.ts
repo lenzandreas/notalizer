@@ -7,6 +7,8 @@ export const durTicks = (d: Dur) => {
 }
 export const meterTicks = (m: Meter) => (PPQ * 4 * m.beats) / m.unit
 export const isCompound = (m: Meter) => m.unit >= 8 && m.beats % 3 === 0 && m.beats > 3
+/** Quarter notes in the beat that tempo marks count: dotted quarters in compound time */
+export const tempoUnit = (m: Meter) => (isCompound(m) ? 1.5 : 1)
 export const beatTicks = (m: Meter) => (isCompound(m) ? (PPQ * 12) / m.unit : (PPQ * 4) / m.unit)
 
 /** Length of an event; `full` events need the measure length. */

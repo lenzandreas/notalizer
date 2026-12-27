@@ -1,5 +1,5 @@
 import { qualityByXml, qualityOf, QUALITIES } from '../model/chords'
-import { evTicks, exactDur, meterTicks, splitTicks } from '../model/duration'
+import { evTicks, exactDur, meterTicks, splitTicks, tempoUnit } from '../model/duration'
 import { DRUMS, midiOf } from '../model/pitch'
 import { DEFAULT_SETTINGS, fullRest, INSTRUMENTS, measureLen, measureOffset, meterAt, note, rest, uid } from '../model/score'
 import { PPQ, type Artic, type Base, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Jump, type MeasureInfo, type Note, type Part, type PartMeasure, type Play, type Score, type Slash, type Step, type Syllable, type Tuplet } from '../model/types'
@@ -129,6 +129,8 @@ export function fromMusicXml(src: string): Score {
         }
         if (node.nodeType !== 1) continue
         const e = node as Element
+        /** From quarters to the beats of the meter */
+        const beatTempo = (q: number) => Math.round(q / tempoUnit(info.meter ?? meterAt(s, m)))
         switch (e.localName) {
           case 'attributes': {
             div = num(e, 'divisions') ?? div
@@ -201,17 +203,16 @@ export function fromMusicXml(src: string): Score {
             }
             break
           case 'sound':
-            if (first && Number(e.getAttribute('tempo'))) info.tempo ??= Math.round(Number(e.getAttribute('tempo')))
+            if (first && Number(e.getAttribute('tempo'))) info.tempo ??= beatTempo(Number(e.getAttribute('tempo')))
             break
           case 'direction': {
             const snd = kid(e, 'sound')
             for (const dt of kids(e, 'direction-type')) {
               const met = kid(dt, 'metronome')
               if (met && first && pos === 0 && num(met, 'per-minute')) {
-                const mt = info.meter ?? meterAt(s, m)
                 const unit = (PPQ * 4) / (BASE[text(met, 'beat-unit') ?? 'quarter'] ?? 4)
                 const q = (num(met, 'per-minute')! * unit * (kid(met, 'beat-unit-dot') ? 1.5 : 1)) / PPQ
-                info.tempo = Math.round(mt.unit >= 8 && mt.beats % 3 === 0 && mt.beats > 3 ? q / 1.5 : q)
+                info.tempo = beatTempo(q)
               }
               const reh = text(dt, 'rehearsal')
               if (reh && first) info.section = reh
@@ -237,9 +238,7 @@ export function fromMusicXml(src: string): Score {
               }
             }
             if (first && snd && Number(snd.getAttribute('tempo')) && !info.tempo && pos === 0) {
-              const mt = info.meter ?? meterAt(s, m)
-              const q = Number(snd.getAttribute('tempo'))
-              info.tempo = Math.round(mt.unit >= 8 && mt.beats % 3 === 0 && mt.beats > 3 ? q / 1.5 : q)
+              info.tempo = beatTempo(Number(snd.getAttribute('tempo')))
             }
             break
           }

@@ -149,6 +149,7 @@ export function toRaw(an: Analysis, o: TranscribeOptions = {}): RawScore {
   }
 }
 export interface HumOptions {
+  /** Quarter notes per minute */
   bpm: number
   /** Seconds into the recording at which beat 1 falls */
   start: number

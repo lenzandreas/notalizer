@@ -152,19 +152,26 @@ let lastAt = 0
 let dirty = false
 let saveTimer = 0
 
-function touch() {
+/** Whether the last attempt to save failed, which is said only once */
+let failing = false
+
+function touch(wait = 600) {
   dirty = true
   clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(() => void flush(), 600)
+  saveTimer = window.setTimeout(() => void flush(), wait)
 }
 /** Writes pending changes to the library. */
 export async function flush() {
   if (!dirty) return
   dirty = false
+  const { id, score } = state
   try {
-    await saveEntry({ id: state.id, title: state.score.title, updated: Date.now(), score: state.score })
+    await saveEntry({ id, title: score.title, updated: Date.now(), score })
+    failing = false
   } catch {
-    toast('Autosave failed. Save the score as a file to keep your work.', true)
+    if (state.id === id) touch(10000)
+    if (!failing) toast('Autosave failed. Save the score as a file to keep your work.', true)
+    failing = true
   }
 }
 /**
@@ -199,10 +206,15 @@ function apply(score: Score, sel: Sel) {
     const within = (c: Corner): Corner => ({ m: Math.min(c.m, last), row: Math.min(c.row, rows) })
     sel = { kind: 'bars', a: within(sel.a), b: within(sel.b) }
   } else if (sel.kind === 'chord' && !findChord(score, sel.id)) sel = { kind: 'none' }
-  let caret = state.caret
-  if (caret && caret.m >= score.measures.length) caret = { ...caret, m: score.measures.length - 1, tick: 0 }
+  // parts may have been removed or moved
+  const partNow = (i: number) => score.parts.findIndex((p) => p.id === state.score.parts[i]?.id)
+  const at = state.caret
+  const part = at ? partNow(at.part) : -1
+  const caret = at && part >= 0 ? { ...at, part, staff: Math.min(at.staff, score.parts[part].clefs.length - 1), ...(at.m >= score.measures.length && { m: score.measures.length - 1, tick: 0 }) } : undefined
+  const viewPart = state.viewPart === null ? -1 : partNow(state.viewPart)
+  const entry = state.entry?.kind === 'chord' && partNow(state.entry.part) !== state.entry.part ? undefined : state.entry
   const loop = state.loop && state.loop[0] < score.measures.length ? ([state.loop[0], Math.min(state.loop[1], score.measures.length - 1)] as [number, number]) : undefined
-  set({ score, sel, caret, loop, canUndo: past.length > 0, canRedo: future.length > 0, viewPart: state.viewPart !== null && state.viewPart >= score.parts.length ? null : state.viewPart })
+  set({ score, sel, caret, entry, loop, canUndo: past.length > 0, canRedo: future.length > 0, viewPart: viewPart < 0 ? null : viewPart })
   player.setScore(score)
   syncLoop()
 }
@@ -224,6 +236,7 @@ export function redo() {
 }
 export async function openScore(score: Score, id = uid('s') + Date.now().toString(36), store = true, dialog: Dialog = null) {
   await flush()
+  dirty = false
   player.pause()
   past.length = 0
   future = []

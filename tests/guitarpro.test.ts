@@ -65,3 +65,8 @@ test('a Guitar Pro file keeps hammer-ons, slides and bends', () => {
   expect(s.parts[0].measures.flatMap((m) => m.staves[0][0].map((e) => e.notes[0].play))).toEqual(['hammer', 'hammer', undefined, 'slide', 'slide', undefined, 2, 1, undefined, 3])
   expect(tabOf(s, 0)!.signs.map((x) => x.kind)).toEqual(['H', 'P', 'S', 'S', 2, 1, 3])
 })
+
+test('tempo counts dotted quarters in compound time', () => {
+  const s = fromGuitarPro(file('\\tempo 120\n.\n\\ts 6 8 0.1.4{d} 0.1.4{d} | 0.1.4{d} 0.1.4{d} | \\ts 4 4 0.1.1'))
+  expect(s.measures.map((m) => m.tempo)).toEqual([80, undefined, 120])
+})
