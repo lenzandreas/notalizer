@@ -9,7 +9,7 @@ import { buildScore, estimateKey, histogram, octaveFit, type RawNote } from '../
 import { PPQ, type Score } from '../../model/types'
 import { Listener, type Recording } from '../../transcribe/client'
 import { Btn, Field, Modal, Num, Seg, Switch } from '../bits'
-import { MeterSelect } from '../Panel'
+import { MeterSelect } from '../panels/choices'
 import * as S from '../store'
 import { useStore } from '../store'
 import { close } from './Basics'
