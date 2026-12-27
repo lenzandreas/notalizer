@@ -4,7 +4,6 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { attachment } from './attachment'
 import type { Opened } from '../io/files'
 import { fromMusicXml } from '../io/musicxml-read'
-import { barNumber } from '../model/score'
 import glyphs from './glyphs.json'
 import type { PageArt } from './page'
 import { analysePage, reconstruct, type Recognised } from './reconstruct'
@@ -96,9 +95,10 @@ async function finish(arts: PageArt[], scanned: boolean, progress: Progress, sig
     }
   }
   const { score, doubtful } = recognise(arts)
+  for (const m of doubtful) score.measures[m].check = 'rhythm'
   if (scanned && (coarse || (doubtful.length > score.measures.length * 0.4 && score.measures.length > 3)))
     return { score, note: `${coarse ? 'This picture is too coarse to be read well.' : 'Most of this scan could not be read reliably.'} Scan it again with 300 dpi, straight and evenly lit, or use a PDF made by a notation program.` }
-  const where = doubtful.length ? ` Check bar${doubtful.length > 1 ? 's' : ''} ${doubtful.slice(0, 6).map((m) => barNumber(score, m)).join(', ')}${doubtful.length > 6 ? ' and others' : ''}, where the note values do not add up.` : ''
+  const where = doubtful.length ? ` ${doubtful.length === 1 ? 'One bar is' : `${doubtful.length} bars are`} marked, where the note values do not add up.` : ''
   return { score, note: (scanned ? 'Read from a scan. Expect mistakes and compare it with the original.' : 'Read from the PDF. Please compare it with the original.') + noText + where }
 }
 export function recognise(arts: PageArt[]): Recognised {

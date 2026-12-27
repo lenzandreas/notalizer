@@ -5,7 +5,7 @@ import { amazingGrace } from '../../model/demos'
 import { PPQ } from '../../model/types'
 import * as E from '../../model/edit'
 import { keyName } from '../../model/pitch'
-import { barName, INSTRUMENTS, keyAt, meterAt, newScore } from '../../model/score'
+import { barName, INSTRUMENTS, keyAt, meterAt, newScore, staffList } from '../../model/score'
 import { transposition } from '../../model/pitch'
 import { exportAs, openAny, print } from '../actions'
 import { Btn, Field, Modal, Num, Seg } from '../bits'
@@ -272,7 +272,8 @@ export function HelpDialog() {
 export function TransposeDialog() {
   const s = useStore((x) => x)
   const key = keyAt(s.score, 0)
-  const ranged = s.sel.kind === 'ev' && s.sel.a !== s.sel.b
+  const bars = S.selBars(s)
+  const ranged = !!bars || (s.sel.kind === 'ev' && s.sel.a !== s.sel.b)
   const [semis, setSemis] = useState(0)
   const [all, setAll] = useState(!ranged)
   const [a, b] = S.selMeasures(s)
@@ -287,7 +288,7 @@ export function TransposeDialog() {
           className="primary"
           disabled={!semis}
           onClick={() => {
-            S.edit((d) => E.transposeScore(d, semis, all ? undefined : { from: a, to: b, parts: s.sel.kind === 'ev' ? [S.selEvent(s)!.pos.part] : undefined }))
+            S.edit((d) => E.transposeScore(d, semis, all ? undefined : { from: a, to: b, parts: bars ? [...new Set(staffList(s.score).slice(bars.top, bars.bottom + 1).map((r) => r.part))] : ranged ? [S.selEvent(s)!.pos.part] : undefined }))
             close()
           }}
         >

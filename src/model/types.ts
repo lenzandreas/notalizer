@@ -120,6 +120,8 @@ export interface MeasureInfo {
   barline?: 'double' | 'final'
   break?: 'system' | 'page'
   jump?: Jump
+  /** To be looked at again: the note values of a scan or PDF did not add up, or the user wants to come back */
+  check?: 'rhythm' | 'later'
 }
 export interface ScoreSettings {
   /** 'none' | above each chord | only once at the top */

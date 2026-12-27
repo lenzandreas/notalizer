@@ -30,7 +30,7 @@ export function Piano() {
     const fifths = E.partKey(s.score, c.part, c.m)
     const written = spellMidi(midi - p.transpose.chrom, fifths)
     const e = S.selEvent()
-    if (add && e?.ev.notes.length) return S.edit((d) => void E.addNote(d, e.ev.id, written))
+    if (add && e?.ev.notes.length) return S.addNote(e.ev.id, written)
     S.writeNotes(c, [written])
   }
   return (

@@ -1,15 +1,17 @@
+import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as PE } from 'react'
 import { player } from '../audio/player'
 import { durTicks, evTicks } from '../model/duration'
 import * as E from '../model/edit'
 import { CLEF_MID, keyAlter, pitchFromDia, pitchLabel } from '../model/pitch'
-import { clefAt, findEvent, iterVoice, measureLen } from '../model/score'
+import { barNumber, clefAt, eventAt, findEvent, iterVoice, measureLen, staffList } from '../model/score'
 import type { Engraving } from '../render/engrave'
 import { engraveAsync } from '../render/client'
 import { measureGeometry, staffAt, xOfTick, type Geometry, type StaffBox } from './geometry'
 import * as S from './store'
 import { useStore } from './store'
 import { EntryField } from './EntryField'
+import { Btn } from './bits'
 
 const PX = 96 / 25.4 // CSS pixels per mm at zoom 1
 
@@ -97,15 +99,17 @@ export function ScoreView() {
     const root = pages.current
     if (!root) return
     root.querySelectorAll('.sel').forEach((e) => e.classList.remove('sel'))
-    const ids = sel.kind === 'chord' ? [sel.id, 'fd-' + sel.id] : sel.kind === 'ev' ? (sel.note && sel.a === sel.b ? [sel.note] : S.selIds()) : []
-    for (const id of ids) root.querySelector(`[id="${CSS.escape(id)}"]`)?.classList.add('sel')
+    const ids = sel.kind === 'chord' ? [sel.id, 'fd-' + sel.id] : sel.kind === 'ev' && sel.note && sel.a === sel.b ? [sel.note] : S.selIds()
+    for (const id of ids) document.getElementById(id)?.classList.add('sel')
   }, [sel, art, score])
 
   // keep the caret or selection in view while editing
   useEffect(() => {
     if (playing || !scroller.current) return
     const id = sel.kind === 'ev' ? sel.b : sel.kind === 'chord' ? sel.id : undefined
-    const b = id ? geo.items.get(id) : undefined
+    const corner = sel.kind === 'bars' ? { ...staffList(S.get().score)[sel.b.row], m: sel.b.m } : undefined
+    const st = corner && geo.staves.find((q) => q.m === corner.m && q.part === corner.part && q.staff === corner.staff)
+    const b = st ? { y: st.top, h: st.gap * 4 } : id ? geo.items.get(id) : undefined
     if (b) reveal(scroller.current, b.y * zoom, b.h * zoom)
   }, [sel, geo, zoom, playing])
 
@@ -116,6 +120,8 @@ export function ScoreView() {
 
   // ---------------------------------------------------------------- pointer
   const [ghost, setGhost] = useState<{ x: number; y: number; gap: number; label: string }>()
+  /** The bar the mouse has reached while it selects bars */
+  const sweep = useRef('')
   const drag = useRef<{ id: string; note: string; y: number; moved: number; gap: number } | undefined>(undefined)
 
   /** Position and pitch under the pointer for note entry. */
@@ -162,9 +168,11 @@ export function ScoreView() {
       if (!slot) return
       e.preventDefault()
       const at = { ...slot.l, m: slot.sb.m, tick: slot.tick }
+      // only notes can get new pitches; elsewhere the next one is waited for
+      if (st.repitch && !eventAt(st.score, at, at.m, at.tick)?.ev.notes.length) return S.setCaret(at)
       if (e.shiftKey) {
         const f = [...iterVoice(st.score, slot.l, slot.sb.m)].find((q) => q.pos.m === slot.sb.m && q.pos.tick === slot.tick)
-        if (f?.ev.notes.length) return S.edit((d) => void E.addNote(d, f.ev.id, slot.p))
+        if (f?.ev.notes.length) return S.addNote(f.ev.id, slot.p)
       }
       S.writeNotes(at, st.rest ? [] : [slot.p])
       return
@@ -180,7 +188,7 @@ export function ScoreView() {
       const f = findEvent(st.score, id)!
       const note = g!.classList.contains('note') ? id : undefined
       S.select(f.ev.id, note, e.shiftKey)
-      player.preview(st.score, f.pos.part, note && f.ev.notes.length > 1 ? f.ev.notes.filter((n) => n.id === note) : f.ev.notes)
+      player.preview(st.score, f.pos.part, S.sounding(f.ev, note))
       if (note && !e.shiftKey) {
         const sb = staffAt(geo, x, y)
         drag.current = { id: f.ev.id, note, y, moved: 0, gap: sb?.gap ?? 6 }
@@ -189,8 +197,12 @@ export function ScoreView() {
       return
     }
     const sb = staffAt(geo, x, y)
-    if (sb && y > sb.top - sb.gap * 2 && y < sb.top + sb.gap * 6) S.selectMeasure(sb.part, sb.staff, sb.m, e.shiftKey)
-    else if (!e.shiftKey) S.set({ sel: { kind: 'none' } })
+    if (sb && y > sb.top - sb.gap * 2 && y < sb.top + sb.gap * 6) {
+      S.selectMeasure(sb.part, sb.staff, sb.m, e.shiftKey)
+      if (e.pointerType !== 'mouse') return
+      sweep.current = `${sb.part}.${sb.staff}.${sb.m}`
+      ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+    } else if (!e.shiftKey) S.set({ sel: { kind: 'none' } })
   }
   const moveP = (e: PE) => {
     const { x, y } = place(e)
@@ -202,9 +214,16 @@ export function ScoreView() {
         d.moved = n
         S.edit((dr) => E.movePitch(dr, [d.id], d.note, by, 'dia'), { key: 'drag-' + d.note })
         const f = findEvent(S.get().score, d.id)
-        if (f) player.preview(S.get().score, f.pos.part, f.ev.notes.filter((q) => q.id === d.note))
+        if (f) player.preview(S.get().score, f.pos.part, S.sounding(f.ev, d.note))
       }
       return
+    }
+    if (sweep.current) {
+      const sb = staffAt(geo, x, y)
+      const at = sb && `${sb.part}.${sb.staff}.${sb.m}`
+      if (!at || at === sweep.current) return
+      sweep.current = at
+      return S.selectMeasure(sb.part, sb.staff, sb.m, true)
     }
     if (!write || e.pointerType === 'touch') return
     const s = slotAt(x, y)
@@ -236,18 +255,32 @@ export function ScoreView() {
   }, [caret, write, geo, score])
 
   const loopBoxes = useMemo(() => (loop ? systemRuns(geo, loop[0], loop[1]) : []), [geo, loop])
+  const barBoxes = useMemo(() => {
+    const b = sel.kind === 'bars' && S.selBars()
+    if (!b) return []
+    const rows = new Set(staffList(score).slice(b.top, b.bottom + 1).map((r) => `${r.part}.${r.staff}`))
+    return systemRuns({ ...geo, staves: geo.staves.filter((s) => rows.has(`${s.part}.${s.staff}`)) }, b.from, b.to)
+  }, [geo, sel, score])
+  const marks = useMemo(() => S.marked(score).flatMap((m) => systemRuns(geo, m, m)), [geo, score])
   const empty = !score.parts.some((p) => p.measures.some((m) => m.staves.some((st) => st.some((v) => v.some((q) => q.notes.length)))))
 
   return (
     <div className="score">
+    <Review />
     <div className="scroller" ref={scroller} onWheel={(e) => {
       if (!e.ctrlKey && !e.metaKey) return
       S.setZoom(zoom * Math.exp(-e.deltaY * 0.002))
     }}>
-      <div className={`desk${write ? ' writing' : ''}${flow ? ' flow' : ''}`} onPointerDown={down} onPointerMove={moveP} onPointerUp={() => (drag.current = undefined)} onPointerLeave={() => setGhost(undefined)} onDoubleClick={dbl}>
+      <div className={`desk${write ? ' writing' : ''}${flow ? ' flow' : ''}`} onPointerDown={down} onPointerMove={moveP} onPointerUp={() => ((drag.current = undefined), (sweep.current = ''))} onPointerCancel={() => ((drag.current = undefined), (sweep.current = ''))} onPointerLeave={() => setGhost(undefined)} onDoubleClick={dbl}>
         <div className="stage">
         <div ref={pages} className="pages" />
         <div className="overlay" style={{ transform: `scale(${zoom})` }}>
+          {marks.map((b, i) => (
+            <div key={i} className="mark" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
+          ))}
+          {barBoxes.map((b, i) => (
+            <div key={i} className="bars" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
+          ))}
           {loopBoxes.map((b, i) => (
             <div key={i} className="loop" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
           ))}
@@ -282,6 +315,50 @@ function reveal(el: HTMLElement, y: number, h: number) {
   const pad = 90
   if (y - pad < top) el.scrollTo({ top: Math.max(0, y - pad), behavior: 'smooth' })
   else if (y + h + pad > top + el.clientHeight) el.scrollTo({ top: y + h + pad - el.clientHeight, behavior: 'smooth' })
+}
+/** Leads from one marked bar to the next. */
+function Review() {
+  const s = useStore((x) => x)
+  const list = S.marked(s.score)
+  if (!list.length) return null
+  const m = S.hasSel(s) ? S.selMeasures(s)[0] : -1
+  const at = list.indexOf(m)
+  return (
+    <div className="review" role="region" aria-label="Marked bars">
+      <p>
+        {at < 0 ? (
+          list.length === 1 ? 'One bar is marked to look at again' : `${list.length} bars are marked to look at again`
+        ) : (
+          <>
+            <b>Bar {barNumber(s.score, m)}</b>
+            {s.score.measures[m].check === 'rhythm' && <span className="why">The note values did not add up here</span>}
+            <span>
+              {at + 1} of {list.length}
+            </span>
+          </>
+        )}
+      </p>
+      <Btn tip="Marked bar before" onClick={() => S.nextMarked(-1)}>
+        <ChevronLeft />
+      </Btn>
+      <Btn tip="Next marked bar (V)" onClick={() => S.nextMarked()}>
+        <ChevronRight />
+      </Btn>
+      <Btn className="labelled" tip="Take the mark away and go to the next bar (Shift+V)" disabled={at < 0} onClick={() => S.settle(m)}>
+        <Check />
+        Looks right
+      </Btn>
+      <Btn
+        tip="Take all marks away"
+        onClick={() => {
+          S.edit((d) => d.measures.forEach((q) => void delete q.check))
+          S.toast('The marks are gone. Undo brings them back.')
+        }}
+      >
+        <X />
+      </Btn>
+    </div>
+  )
 }
 /** One rectangle per system for a range of measures. */
 function systemRuns(g: Geometry, a: number, b: number) {

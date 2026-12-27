@@ -15,6 +15,7 @@ export const HELP: [string, [string, string][]][] = [
     ['Alt + 3', 'Triplet (2–7 for others)'],
     ['Backspace', 'Take back the last note'],
     ['Shift + click', 'Add a note to the chord on the staff'],
+    ['Q', 'New pitches, same rhythm'],
   ]],
   ['Changing notes', [
     ['↑ ↓', 'By a semitone'],
@@ -23,6 +24,7 @@ export const HELP: [string, [string, string][]][] = [
     ['T', 'Tie'],
     ['S', 'Slur'],
     ['J', 'Other spelling (F♯ / G♭)'],
+    ['/', 'Grace note; then name it with A – G'],
     ['< >', 'Crescendo, diminuendo'],
     ['Delete', 'Clear'],
   ]],
@@ -32,7 +34,11 @@ export const HELP: [string, [string, string][]][] = [
     ['Shift + ← →', 'Extend the selection'],
     ['Page ↑ ↓', 'Staff above or below'],
     ['Click in a bar', 'Select the bar'],
-    ['Ctrl + A', 'Select the whole staff'],
+    ['Drag, Shift + click', 'Select several bars and staves'],
+    ['Shift + Page ↑ ↓', 'Extend to the staff above or below'],
+    ['Ctrl + A', 'Select the whole staff, then everything'],
+    ['V', 'Next marked bar'],
+    ['Shift + V', 'Bar is right, on to the next'],
     ['Esc', 'Stop writing, clear the selection'],
   ]],
   ['Chords, words, playback', [
@@ -54,7 +60,7 @@ const BASE_KEYS: Record<string, Base> = { 1: 1, 2: 2, 3: 4, 4: 8, 5: 16, 6: 32 }
 export function toggleLoop() {
   const s = S.get()
   if (s.loop) return S.practice({ loop: undefined })
-  S.practice({ loop: s.sel.kind === 'ev' ? S.selMeasures() : [0, s.score.measures.length - 1] })
+  S.practice({ loop: S.hasSel(s) ? S.selMeasures() : [0, s.score.measures.length - 1] })
 }
 export function onKey(e: KeyboardEvent) {
   const s = S.get()
@@ -84,8 +90,8 @@ export function onKey(e: KeyboardEvent) {
   // Alt+digit: tuplet; use the code because Alt changes the character on some layouts
   if (e.altKey && /^Digit[2-7]$/.test(e.code)) return done(), S.tuplet(Number(e.code[5]))
   if (k === 'ArrowUp' || k === 'ArrowDown') {
-    if (s.sel.kind !== 'ev') return
-    return done(), S.move(k === 'ArrowUp' ? 1 : -1, e.altKey || s.score.parts[S.selEvent()?.pos.part ?? 0]?.percussion ? 'dia' : 'semi')
+    if (!S.hasSel(s)) return
+    return done(), S.move(k === 'ArrowUp' ? 1 : -1, e.altKey ? 'dia' : 'semi')
   }
   if (e.altKey) return
   const onButton = !!t.closest('button, input, summary, a')
@@ -103,7 +109,7 @@ export function onKey(e: KeyboardEvent) {
       return done(), S.step(k === 'ArrowRight' ? 1 : -1, e.shiftKey)
     case 'PageUp':
     case 'PageDown':
-      return done(), S.stepStaff(k === 'PageDown' ? 1 : -1)
+      return done(), S.stepStaff(k === 'PageDown' ? 1 : -1, e.shiftKey)
     case 'Home':
       return done(), S.setCaret({ part: 0, staff: 0, voice: s.voice, m: 0, tick: 0 })
     case 'Escape':
@@ -123,9 +129,11 @@ export function onKey(e: KeyboardEvent) {
     case '=':
       return S.alter(0)
     case '<':
-      return S.command((d, ids) => E.toggleSpan(d, ids, 'cresc'))
+      return S.span('cresc')
     case '>':
-      return S.command((d, ids) => E.toggleSpan(d, ids, 'dim'))
+      return S.span('dim')
+    case '/':
+      return done(), S.grace()
     case '?':
       return done(), S.set({ dialog: 'help' })
     case '0':
@@ -142,7 +150,11 @@ export function onKey(e: KeyboardEvent) {
     case 't':
       return S.command((d, ids) => E.toggleTie(d, ids))
     case 's':
-      return S.command((d, ids) => E.toggleSpan(d, ids, 'slur'))
+      return S.span('slur')
+    case 'q':
+      return s.repitch ? S.setWrite(false) : S.setRepitch(true)
+    case 'v':
+      return e.shiftKey ? S.settle() : S.nextMarked()
     case 'j':
       return S.command((d, ids, n) => E.respell(d, ids, n))
     case 'k':

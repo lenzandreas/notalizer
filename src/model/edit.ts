@@ -1,8 +1,8 @@
 /** Editing operations. They mutate the score they are given; callers wrap them in immer drafts. */
 import { durTicks, evTicks, exactDur, meterTicks, splitTicks } from './duration'
 import { CLEF_MID, diaOf, keyAlter, midiOf, pitchFromDia, spellMidi, transposeName, transposePitch, transposition, writtenFifths } from './pitch'
-import { clefAt, emptyMeasure, findChord, findEvent, fullRest, iterVoice, keyAt, measureLen, measureOffset, meterAt, newPart, note, rest, uid, voiceOf, type Instrument, type Pos } from './score'
-import { PPQ, type Artic, type ChordSym, type Dur, type Dynamic, type Ev, type Loc, type Meter, type Note, type Pitch, type Score, type Span, type Syllable, type Tuplet } from './types'
+import { clefAt, emptyMeasure, findChord, findEvent, findEvents, fullRest, graceNote, iterVoice, keyAt, measureLen, measureOffset, meterAt, neighbour, newPart, note, rest, uid, voiceOf, type Instrument, type Pos } from './score'
+import { PPQ, type Artic, type ChordSym, type Dur, type Dynamic, type Ev, type Grace, type Loc, type Meter, type Note, type Part, type Pitch, type Score, type Span, type Syllable, type Tuplet } from './types'
 
 /** What to write into a slot. No notes = rest. */
 export interface Content {
@@ -16,7 +16,7 @@ export interface Content {
 const contentOf = (e: Ev): Content => ({ notes: e.notes, lyrics: e.lyrics, artics: e.artics, dyn: e.dyn, text: e.text, graces: e.graces })
 const freshNotes = (ns: Note[], tie?: boolean): Note[] => ns.map((n) => ({ ...note(n), ...(tie ?? n.tie ? { tie: true } : {}) }))
 
-function restsFor(start: number, len: number, meter: Meter, tup?: Tuplet): Ev[] {
+export function restsFor(start: number, len: number, meter: Meter, tup?: Tuplet): Ev[] {
   if (len <= 0) return []
   if (tup) return splitTicks(0, (len * tup.num) / tup.den, { beats: 4, unit: 4 }).map((d) => ({ ...rest(d), tuplet: tup }))
   return splitTicks(start, len, meter, { rest: true }).map(rest)
@@ -35,7 +35,7 @@ export function tidyMeasure(s: Score, l: Loc, m: number) {
 }
 
 /** Replaces [tick, tick+len) of one measure with the given events (whose lengths must sum to len). */
-function replaceSpan(s: Score, l: Loc, m: number, tick: number, len: number, evs: Ev[]) {
+export function replaceSpan(s: Score, l: Loc, m: number, tick: number, len: number, evs: Ev[]) {
   const st = s.parts[l.part].measures[m].staves[l.staff]
   while (st.length <= l.voice) st.push([])
   const mLen = measureLen(s, m)
@@ -188,9 +188,7 @@ export function setDuration(s: Score, id: string, dur: Dur): string {
 /** Turns notes into rests. */
 export function clearEvents(s: Score, ids: string[]) {
   const touched = new Map<string, Pos>()
-  for (const id of ids) {
-    const f = findEvent(s, id)
-    if (!f) continue
+  for (const f of findEvents(s, ids)) {
     f.ev.notes = []
     delete f.ev.lyrics
     delete f.ev.artics
@@ -239,7 +237,11 @@ export function clearEvents(s: Score, ids: string[]) {
 export function removeNote(s: Score, noteId: string) {
   const f = findEvent(s, noteId)
   if (!f) return
-  if (f.ev.notes.length <= 1) clearEvents(s, [f.ev.id])
+  if (graceNote(f.ev, noteId)) {
+    const left = f.ev.graces!.map((g) => ({ ...g, notes: g.notes.filter((n) => n.id !== noteId) })).filter((g) => g.notes.length)
+    if (left.length) f.ev.graces = left
+    else delete f.ev.graces
+  } else if (f.ev.notes.length <= 1) clearEvents(s, [f.ev.id])
   else f.ev.notes = f.ev.notes.filter((n) => n.id !== noteId)
 }
 
@@ -255,26 +257,32 @@ export function addNote(s: Score, evId: string, p: Pitch): string | undefined {
   return n.id
 }
 
-/** Applies `fn` to selected notes; keeps chains of tied notes in step. */
-function mapNotes(s: Score, ids: string[], noteId: string | undefined, fn: (n: Note, m: number, part: number) => Pitch) {
+/** Applies `fn` to selected notes, or to the one with `noteId`; keeps chains of tied notes in step. */
+function mapNotes(s: Score, ids: string[], noteId: string | undefined, fn: (n: Note, m: number, part: number) => Pitch, graces = false) {
   const done = new Set<string>()
-  for (const id of ids) {
-    const f = findEvent(s, id)
-    if (!f) continue
+  for (const f of findEvents(s, ids)) {
+    for (const g of f.ev.graces ?? []) {
+      for (const n of g.notes)
+        if (noteId ? n.id === noteId : graces) {
+          const { step, alter, octave } = fn(n, f.pos.m, f.pos.part)
+          Object.assign(n, { step, alter, octave })
+        }
+      g.notes.sort((a, b) => midiOf(a) - midiOf(b))
+    }
     for (const n of f.ev.notes) {
       if ((noteId && n.id !== noteId) || done.has(n.id)) continue
       const chain: Note[] = [n]
       const old = midiOf(n)
       for (const dir of [1, -1] as const) {
         let cur = n
-        const evs = [...iterVoice(s, f.pos, Math.max(0, f.pos.m - 4))].filter((x) => x.pos.m < f.pos.m + 6)
-        let i = evs.findIndex((x) => x.ev.id === f.ev.id)
-        for (;;) {
-          i += dir
-          const nb = evs[i]?.ev.notes.find((x) => midiOf(x) === old)
-          if (!nb || !(dir > 0 ? cur.tie : nb.tie)) break
+        let at = f.pos
+        while (dir < 0 || cur.tie) {
+          const x = neighbour(s, at, dir)
+          const nb = x?.ev.notes.find((q) => midiOf(q) === old)
+          if (!x || !nb || (dir < 0 && !nb.tie)) break
           chain.push(nb)
           cur = nb
+          at = x.pos
         }
       }
       const q = fn(n, f.pos.m, f.pos.part)
@@ -292,7 +300,7 @@ export const partKey = (s: Score, part: number, m: number) => writtenFifths(keyA
 
 export type Move = 'semi' | 'dia' | 'octave'
 export function movePitch(s: Score, ids: string[], noteId: string | undefined, dir: number, how: Move) {
-  mapNotes(s, ids, noteId, (n, m, part) => {
+  const step = (n: Note, m: number, part: number): Pitch => {
     if (how === 'octave') return { ...n, octave: n.octave + dir }
     const f = partKey(s, part, m)
     if (how === 'semi') {
@@ -307,7 +315,9 @@ export function movePitch(s: Score, ids: string[], noteId: string | undefined, d
     }
     const q = pitchFromDia(diaOf(n) + dir)
     return { ...q, alter: keyAlter(f, q.step) }
-  })
+  }
+  // grace notes go along with a passage, but a single note is corrected by itself
+  mapNotes(s, ids, noteId, step, ids.length > 1 || how === 'octave')
 }
 export const setAlter = (s: Score, ids: string[], noteId: string | undefined, alter: number) =>
   mapNotes(s, ids, noteId, (n) => ({ ...n, alter }))
@@ -342,7 +352,7 @@ export function toggleTie(s: Score, ids: string[]) {
 }
 
 export function toggleArtic(s: Score, ids: string[], a: Artic) {
-  const evs = ids.map((i) => findEvent(s, i)?.ev).filter((e): e is Ev => !!e && (e.notes.length > 0 || a === 'fermata'))
+  const evs = findEvents(s, ids).map((f) => f.ev).filter((e) => e.notes.length > 0 || a === 'fermata')
   const on = evs.some((e) => !e.artics?.includes(a))
   for (const e of evs) {
     const set = new Set(e.artics ?? [])
@@ -351,6 +361,57 @@ export function toggleArtic(s: Score, ids: string[], a: Artic) {
     if (set.size) e.artics = [...set]
     else delete e.artics
   }
+}
+
+// ---------- grace notes ----------
+/** Puts a short note before a note, a step above it, and returns its id. */
+export function addGrace(s: Score, evId: string): string | undefined {
+  const f = findEvent(s, evId)
+  const main = f?.ev.notes[f.ev.notes.length - 1]
+  if (!f || !main) return
+  const up = pitchFromDia(diaOf(main) + 1)
+  // on drums the short stroke is played on the same drum
+  const n = note(s.parts[f.pos.part].percussion ? main : { ...up, alter: keyAlter(partKey(s, f.pos.part, f.pos.m), up.step) })
+  const list: Grace[] = [...(f.ev.graces ?? []), { id: uid('g'), notes: [n], base: 8, slash: true }]
+  // a single one is written with a stroke through its flag, a run in sixteenths without
+  f.ev.graces = list.length === 2 ? list.map((g) => ({ ...g, base: 16, slash: false })) : list.length > 2 ? list.map((g, i) => (i < list.length - 1 ? g : { ...g, base: list[0].base, slash: false })) : list
+  return n.id
+}
+
+/** With or without the stroke that makes a grace note as short as possible */
+export function strokeGraces(s: Score, evId: string, slash: boolean) {
+  for (const g of findEvent(s, evId)?.ev.graces ?? []) g.slash = slash
+}
+
+// ---------- new pitches in the same rhythm ----------
+const holds = (a: Ev, b: Ev) => a.notes.some((n) => n.tie && b.notes.some((x) => midiOf(x) === midiOf(n)))
+/** First note at or after a position */
+export function noteFrom(s: Score, l: Loc, m: number, tick: number) {
+  for (const x of iterVoice(s, l, m)) if (x.ev.notes.length && (x.pos.m > m || x.pos.tick + x.len > tick)) return x
+}
+/**
+ * Gives a note, with all notes tied to it, other pitches; everything else about it stays. Without pitches it becomes
+ * a rest. Returns the id of its first event and the position after it, at the very end the end of the last bar.
+ */
+export function repitch(s: Score, id: string, pitches: Pitch[]): { id: string; m: number; tick: number } | undefined {
+  const f = findEvent(s, id)
+  if (!f?.ev.notes.length) return
+  const chain: { ev: Ev; pos: Pos }[] = [f]
+  for (let x = neighbour(s, f.pos, -1); x && holds(x.ev, chain[0].ev); x = neighbour(s, x.pos, -1)) chain.unshift(x)
+  for (let x = neighbour(s, f.pos, 1); x && holds(chain[chain.length - 1].ev, x.ev); x = neighbour(s, x.pos, 1)) chain.push(x)
+  const last = chain[chain.length - 1]
+  const len = measureLen(s, last.pos.m)
+  const end = last.pos.tick + evTicks(last.ev, len)
+  const next = end >= len && last.pos.m + 1 < s.measures.length ? { m: last.pos.m + 1, tick: 0 } : { m: last.pos.m, tick: end }
+  const first = chain[0].ev.id
+  if (!pitches.length) clearEvents(s, chain.map((x) => x.ev.id))
+  else {
+    const sorted = [...pitches].sort((a, b) => midiOf(a) - midiOf(b))
+    chain.forEach((x) => (x.ev.notes = sorted.map((p) => ({ ...note(p), ...(x !== last && { tie: true }) }))))
+    // the note before may have been tied to the old pitch
+    cleanTies(s, f.pos, chain[0].pos.m)
+  }
+  return { id: first, ...next }
 }
 
 /** Replaces the time of one event by a tuplet holding the same total length. */
@@ -697,7 +758,10 @@ export function changeInstrument(s: Score, i: number, inst: Instrument) {
   const chrom = old.chrom - t.chrom
   if (chrom && !p.percussion && !inst.percussion)
     p.measures.forEach((pm) => {
-      pm.staves.forEach((st) => st.forEach((v) => v.forEach((e) => (e.notes = e.notes.map((n) => transposePitch(n, dia, chrom))))))
+      pm.staves.forEach((st) => st.forEach((v) => v.forEach((e) => {
+        e.notes = e.notes.map((n) => transposePitch(n, dia, chrom))
+        e.graces?.forEach((g) => (g.notes = g.notes.map((n) => transposePitch(n, dia, chrom))))
+      })))
       if (chrom % 12) pm.chords.forEach((c) => {
         c.root = transposeName(c.root, dia, chrom)
         if (c.bass) c.bass = transposeName(c.bass, dia, chrom)
@@ -716,7 +780,7 @@ export function changeInstrument(s: Score, i: number, inst: Instrument) {
 }
 
 // ---------- clipboard ----------
-const cloneEvents = (v: Ev[]): Ev[] => {
+export const cloneEvents = (v: Ev[]): Ev[] => {
   const tups = new Map<string, Tuplet>()
   return v.map((e) => {
     let tuplet = e.tuplet
@@ -724,12 +788,30 @@ const cloneEvents = (v: Ev[]): Ev[] => {
       if (!tups.has(tuplet.id)) tups.set(tuplet.id, { ...tuplet, id: uid('t') })
       tuplet = tups.get(tuplet.id)
     }
-    return { ...e, id: uid(), notes: freshNotes(e.notes), ...(tuplet && { tuplet }) }
+    return { ...e, id: uid(), notes: freshNotes(e.notes), ...(tuplet && { tuplet }), ...(e.graces && { graces: e.graces.map((g) => ({ ...g, id: uid('g'), notes: freshNotes(g.notes) })) }) }
   })
 }
+type Reads = Pick<Part, 'transpose' | 'percussion'>
+/** Copies of events for a part that may be written in another transposition; they sound the same. */
+export function rewritten(v: Ev[], from: Reads, to: Reads): Ev[] {
+  const dia = from.transpose.dia - to.transpose.dia
+  const chrom = from.transpose.chrom - to.transpose.chrom
+  if (!chrom || from.percussion || to.percussion) return v
+  const f = (n: Note) => transposePitch(n, dia, chrom)
+  return v.map((e) => ({ ...e, notes: e.notes.map(f), ...(e.graces && { graces: e.graces.map((g) => ({ ...g, notes: g.notes.map(f) })) }) }))
+}
+export function rewrittenChord(c: ChordSym, from: Reads, to: Reads): ChordSym {
+  const dia = from.transpose.dia - to.transpose.dia
+  const chrom = from.transpose.chrom - to.transpose.chrom
+  if (!(chrom % 12) || from.percussion || to.percussion) return c
+  return { ...c, root: transposeName(c.root, dia, chrom), ...(c.bass && { bass: transposeName(c.bass, dia, chrom) }), voicing: undefined }
+}
+export const reads = (p: Part): Reads => ({ transpose: { ...p.transpose }, percussion: p.percussion })
 export interface Clip {
   evs: { ev: Ev; ticks: number }[]
   chords: { c: ChordSym; at: number }[]
+  /** The part it comes from */
+  from: Reads
 }
 export function copyEvents(s: Score, ids: string[]): Clip | undefined {
   const fs = ids.map((i) => findEvent(s, i)).filter((x) => !!x)
@@ -744,25 +826,32 @@ export function copyEvents(s: Score, ids: string[]): Clip | undefined {
   const end = starts.get(fs[fs.length - 1].pos.m)! + fs[fs.length - 1].pos.tick + fs[fs.length - 1].len
   const chords: Clip['chords'] = []
   for (const [m, base] of starts) for (const c of s.parts[p0.part].measures[m].chords) if (base + c.tick >= 0 && base + c.tick < end) chords.push({ c: { ...c }, at: base + c.tick })
-  return { evs: fs.map((f) => ({ ev: JSON.parse(JSON.stringify(f.ev)) as Ev, ticks: f.len })), chords }
+  return { evs: fs.map((f) => ({ ev: JSON.parse(JSON.stringify(f.ev)) as Ev, ticks: f.len })), chords, from: reads(s.parts[p0.part]) }
 }
 /** Pastes at an event; returns the ids of the first and last pasted event. */
 export function pasteClip(s: Score, evId: string, clip: Clip): [string, string] | undefined {
   const f = findEvent(s, evId)
   if (!f) return
   const l: Loc = { part: f.pos.part, staff: f.pos.staff, voice: f.pos.voice }
-  let { m, tick } = f.pos
+  const [first, last] = pasteAt(s, l, f.pos.m, f.pos.tick, clip)
+  // full-measure rests may have replaced the ids
+  const a = findEvent(s, first) ? first : (voiceOf(s, l, f.pos.m)[0]?.id ?? evId)
+  return [a, findEvent(s, last) ? last : a]
+}
+/** Writes a clip from a position on; `ids` learns which new event stands for which copied one. */
+export function pasteAt(s: Score, l: Loc, m: number, tick: number, clip: Clip, ids?: Map<string, string>): [string, string] {
   let first = ''
   let last = ''
   const at0 = { m, tick }
   // tuplets are pasted as a block so they are never cut
-  const groups: { evs: Ev[]; ticks: number }[] = []
-  cloneEvents(clip.evs.map((x) => x.ev)).forEach((ev, i) => {
+  const groups: { evs: Ev[]; ticks: number; old: string }[] = []
+  cloneEvents(rewritten(clip.evs.map((x) => x.ev), clip.from, s.parts[l.part])).forEach((ev, i) => {
     const g = groups[groups.length - 1]
+    ids?.set(clip.evs[i].ev.id, ev.id)
     if (ev.tuplet && g?.evs[0].tuplet?.id === ev.tuplet.id) {
       g.evs.push(ev)
       g.ticks += clip.evs[i].ticks
-    } else groups.push({ evs: [ev], ticks: clip.evs[i].ticks })
+    } else groups.push({ evs: [ev], ticks: clip.evs[i].ticks, old: clip.evs[i].ev.id })
   })
   for (const g of groups) {
     if (m >= s.measures.length) appendMeasures(s, 1)
@@ -781,6 +870,7 @@ export function pasteClip(s: Score, evId: string, clip: Clip): [string, string] 
       const durs = e.full ? splitTicks(0, g.ticks, meterAt(s, m), { rest: true }) : [e.dur]
       for (const d of durs) {
         const r = writeAt(s, l, m, tick, d, { ...contentOf(e), notes: e.notes })
+        ids?.set(g.old, r.id)
         first ||= r.id
         last = r.id
         m = r.m
@@ -792,16 +882,15 @@ export function pasteClip(s: Score, evId: string, clip: Clip): [string, string] 
       tick = 0
     }
   }
-  for (const { c, at } of clip.chords) {
+  for (const x of clip.chords) {
+    const { at } = x
+    const c = rewrittenChord(x.c, clip.from, s.parts[l.part])
     let mm = at0.m
     let t = at0.tick + at
     while (mm < s.measures.length && t >= measureLen(s, mm)) t -= measureLen(s, mm++)
     if (mm < s.measures.length) putChord(s, l.part, mm, t, { root: c.root, kind: c.kind, bass: c.bass, voicing: c.voicing })
   }
   cleanTies(s, l, at0.m)
-  // full-measure rests may have replaced the ids
-  if (!findEvent(s, first)) first = voiceOf(s, l, at0.m)[0]?.id ?? evId
-  if (!findEvent(s, last)) last = first
   return [first, last]
 }
 

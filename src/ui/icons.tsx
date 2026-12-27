@@ -18,6 +18,22 @@ export function NoteIcon({ base }: { base: Base }) {
     </Svg>
   )
 }
+/** A note that moves up or down while its place stays */
+export const RepitchIcon = () => (
+  <Svg>
+    <ellipse cx="8" cy="17.5" rx="3.7" ry="2.7" transform="rotate(-20 8 17.5)" fill="currentColor" strokeWidth=".6" />
+    <path d="M11.6 16.500V4" strokeWidth="1.6" />
+    <path d="M18.5 5v14M16 7.500L18.5 5 21 7.500M16 16.500l2.5 2.5 2.5-2.5" strokeWidth="1.7" strokeLinejoin="round" />
+  </Svg>
+)
+export const GraceIcon = () => (
+  <Svg>
+    <ellipse cx="6" cy="17.5" rx="2.5" ry="1.8" transform="rotate(-20 6 17.5)" fill="currentColor" strokeWidth=".6" />
+    <path d="M8.4 16.800V8c.300 1.7 2.6 1.9 2.3 4.300M5.8 13.200l5.4-3.6" strokeWidth="1.4" />
+    <ellipse cx="16" cy="18" rx="3.5" ry="2.6" transform="rotate(-20 16 18)" fill="currentColor" strokeWidth=".6" />
+    <path d="M19.4 17V4.5" strokeWidth="1.6" />
+  </Svg>
+)
 export const DotIcon = ({ n }: { n: number }) => (
   <Svg>
     <ellipse cx="8" cy="14" rx="3.7" ry="2.7" transform="rotate(-20 8 14)" fill="currentColor" strokeWidth=".6" />

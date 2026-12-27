@@ -2,7 +2,7 @@ import { AudioLines, ChevronDown, CircleHelp, Download, Menu as MenuIcon, Mic, M
 import * as E from '../model/edit'
 import type { Artic, Base, Dynamic } from '../model/types'
 import { Btn, Menu } from './bits'
-import { AccidentalIcon, DotIcon, HairpinIcon, NoteIcon, RestIcon, SlurIcon, TieIcon, TripletIcon } from './icons'
+import { AccidentalIcon, DotIcon, GraceIcon, HairpinIcon, NoteIcon, RepitchIcon, RestIcon, SlurIcon, TieIcon, TripletIcon } from './icons'
 import * as S from './store'
 import { useStore } from './store'
 
@@ -67,29 +67,33 @@ const DYNS: Dynamic[] = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff']
 export function NoteBar() {
   const s = useStore((x) => x)
   const ev = S.selEvent(s)?.ev
-  const alt = s.write ? s.alter : ev?.notes.length === 1 || (s.sel.kind === 'ev' && s.sel.note) ? (ev?.notes.find((n) => n.id === (s.sel as { note?: string }).note) ?? ev?.notes[0])?.alter : undefined
-  const none = s.sel.kind !== 'ev'
+  const one = ev && s.sel.kind === 'ev' ? S.sounding(ev, s.sel.note) : []
+  const alt = s.write ? s.alter : one.length === 1 ? one[0].alter : undefined
+  const none = !S.hasSel(s)
   return (
     <div className="notebar" role="toolbar" aria-label="Notes">
-      <Btn tip="Write notes (N)" className="pen" on={s.write} onClick={() => S.setWrite(!s.write)}>
+      <Btn tip="Write notes (N)" className="pen" on={s.write && !s.repitch} onClick={() => (s.repitch ? S.setRepitch(false) : S.setWrite(!s.write))}>
         <Pencil />
+      </Btn>
+      <Btn tip="New pitches, same rhythm (Q)" className="pen" on={s.repitch} onClick={() => (s.repitch ? S.setWrite(false) : S.setRepitch(true))}>
+        <RepitchIcon />
       </Btn>
       <Btn tip="Piano keys on screen" on={s.piano} onClick={() => S.set({ piano: !s.piano })}>
         <PianoIcon />
       </Btn>
       <i />
       {DURS.map(([b, tip]) => (
-        <Btn key={b} tip={tip} on={s.dur === b} onClick={() => S.setDur(b)}>
+        <Btn key={b} tip={tip} disabled={s.repitch} on={s.dur === b && !s.repitch} onClick={() => S.setDur(b)}>
           <NoteIcon base={b} />
         </Btn>
       ))}
-      <Btn tip="Dotted (.)" on={s.dots === 1} onClick={() => S.toggleDots(1)}>
+      <Btn tip="Dotted (.)" disabled={s.repitch} on={s.dots === 1 && !s.repitch} onClick={() => S.toggleDots(1)}>
         <DotIcon n={1} />
       </Btn>
-      <Btn tip="Rest (R)" on={s.write && s.rest} onClick={() => (s.write ? S.set({ rest: !s.rest }) : S.typeRest())}>
+      <Btn tip="Rest (R)" on={s.write && s.rest} onClick={() => (s.write && !s.repitch ? S.set({ rest: !s.rest }) : S.typeRest())}>
         <RestIcon />
       </Btn>
-      <Btn tip="Triplet (Alt+3)" disabled={none && !s.write} on={!!ev?.tuplet} onClick={() => S.tuplet(3)}>
+      <Btn tip="Triplet (Alt+3)" disabled={s.repitch || (s.sel.kind !== 'ev' && !s.write)} on={!!ev?.tuplet} onClick={() => S.tuplet(3)}>
         <TripletIcon />
       </Btn>
       <i />
@@ -102,8 +106,11 @@ export function NoteBar() {
       <Btn tip="Tie to the next note (T)" disabled={none} on={!!ev?.notes.some((n) => n.tie)} onClick={() => S.command((d, ids) => E.toggleTie(d, ids))}>
         <TieIcon />
       </Btn>
-      <Btn tip="Slur over the selection (S)" disabled={none} onClick={() => S.command((d, ids) => E.toggleSpan(d, ids, 'slur'))}>
+      <Btn tip="Slur over the selection (S)" disabled={none} onClick={() => S.span('slur')}>
         <SlurIcon />
+      </Btn>
+      <Btn tip="Grace note before the note (/)" disabled={s.sel.kind !== 'ev' || !ev?.notes.length} on={!!ev?.graces?.length && s.sel.kind === 'ev'} onClick={S.grace}>
+        <GraceIcon />
       </Btn>
       <Menu tip="Articulation and dynamics" disabled={none} face={<><em className="dyn">mf</em><ChevronDown className="tiny" /></>}>
         {ARTICS.map(([a, l]) => (
@@ -117,21 +124,16 @@ export function NoteBar() {
               key={v}
               type="button"
               aria-pressed={ev?.dyn === v}
-              onClick={() =>
-                S.command((d, ids) => {
-                  const f = S.findEvent(d, ids[0])
-                  if (f) f.ev.dyn = f.ev.dyn === v ? undefined : v
-                })
-              }
+              onClick={() => S.dynamic(v)}
             >
               <em className="dyn">{v}</em>
             </button>
           ))}
         </div>
-        <button type="button" onClick={() => S.command((d, ids) => E.toggleSpan(d, ids, 'cresc'))}>
+        <button type="button" onClick={() => S.span('cresc')}>
           <HairpinIcon /> Crescendo
         </button>
-        <button type="button" onClick={() => S.command((d, ids) => E.toggleSpan(d, ids, 'dim'))}>
+        <button type="button" onClick={() => S.span('dim')}>
           <HairpinIcon dim /> Diminuendo
         </button>
       </Menu>

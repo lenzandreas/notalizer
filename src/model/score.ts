@@ -163,14 +163,22 @@ export function* iterVoice(s: Score, l: Loc, fromM = 0): Generator<{ ev: Ev; pos
     }
   }
 }
-export function findEvent(s: Score, id: string): { ev: Ev; pos: Pos; len: number } | undefined {
+export interface Found {
+  ev: Ev
+  pos: Pos
+  len: number
+}
+/** The grace note with this id */
+export const graceNote = (e: Ev, id: string | undefined) => e.graces?.flatMap((g) => g.notes).find((n) => n.id === id)
+/** The event with this id, or the one that has the note or grace note with this id */
+export function findEvent(s: Score, id: string): Found | undefined {
   for (let part = 0; part < s.parts.length; part++)
     for (let m = 0; m < s.measures.length; m++) {
       const pm = s.parts[part].measures[m]
       for (let staff = 0; staff < pm.staves.length; staff++)
         for (let voice = 0; voice < pm.staves[staff].length; voice++) {
           const v = pm.staves[staff][voice]
-          const i = v.findIndex((e) => e.id === id || e.notes.some((n) => n.id === id))
+          const i = v.findIndex((e) => e.id === id || e.notes.some((n) => n.id === id) || !!graceNote(e, id))
           if (i >= 0) {
             const len = measureLen(s, m)
             let tick = 0
@@ -180,6 +188,31 @@ export function findEvent(s: Score, id: string): { ev: Ev; pos: Pos; len: number
         }
     }
 }
+/** Many events at once, in the order of the ids; far quicker than looking for each of them. */
+export function findEvents(s: Score, ids: string[]): Found[] {
+  if (ids.length < 3) return ids.map((i) => findEvent(s, i)).filter((x) => !!x)
+  const want = new Map(ids.map((id, i) => [id, i]))
+  const out: Found[] = []
+  s.parts.forEach((p, part) =>
+    p.measures.forEach((pm, m) => {
+      const len = measureLen(s, m)
+      pm.staves.forEach((st, staff) =>
+        st.forEach((v, voice) => {
+          let tick = 0
+          v.forEach((ev, i) => {
+            const t = evTicks(ev, len)
+            const k = want.get(ev.id)
+            if (k !== undefined) out[k] = { ev, pos: { part, staff, voice, m, i, tick }, len: t }
+            tick += t
+          })
+        }),
+      )
+    }),
+  )
+  return out.filter((x) => !!x)
+}
+/** All staves from top to bottom */
+export const staffList = (s: Score) => s.parts.flatMap((p, part) => p.clefs.map((_, staff) => ({ part, staff })))
 export function findChord(s: Score, id: string) {
   for (let part = 0; part < s.parts.length; part++)
     for (let m = 0; m < s.measures.length; m++) {

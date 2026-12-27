@@ -1,12 +1,12 @@
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, Copy, Guitar, Headphones, ListMusic, Plus, SlidersHorizontal, SquarePen, Trash2, Volume2, VolumeX, X, Gauge, Eye } from 'lucide-react'
+import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, Copy, Guitar, Headphones, ListMusic, Plus, SlidersHorizontal, SquarePen, Trash2, Volume2, VolumeX, X, Gauge, Eye } from 'lucide-react'
 import { player } from '../audio/player'
 import { capoChord, chordLabel, parseChord, QUALITIES, TUNINGS, voicingFor, voicings } from '../model/chords'
 import { beatTicks, meterTicks } from '../model/duration'
 import * as E from '../model/edit'
 import { shiftWords, versesOf } from '../model/lyrics'
 import { DRUMS, keyName, pitchLabel, transposition } from '../model/pitch'
-import { barName, clefAt, findChord, INSTRUMENTS, keyAt, meterAt, tempoAt } from '../model/score'
-import type { ChordSym, ClefName, Jump, Loc, MeasureInfo, ScoreSettings, Step } from '../model/types'
+import { barName, barNumber, clefAt, findChord, INSTRUMENTS, keyAt, meterAt, tempoAt } from '../model/score'
+import type { ChordSym, ClefName, Ev, Jump, Loc, MeasureInfo, ScoreSettings, Step } from '../model/types'
 import { fretDiagram } from '../render/fretdiagram'
 import { Btn, Field, Num, Seg, Switch } from './bits'
 import * as S from './store'
@@ -142,6 +142,39 @@ function Words({ id, pos }: { id: string; pos: Loc }) {
     </div>
   )
 }
+/** The grace notes of the selected note */
+function Graces({ ev, chosen }: { ev: Ev; chosen?: string }) {
+  const list = ev.graces ?? []
+  return (
+    <div className="graces" role="group" aria-label="Grace notes">
+      <span>Grace notes</span>
+      <div className="line wrap">
+        {list.map((g) => (
+          <Btn key={g.id} className="labelled" tip="Select it, then move it with the arrow keys or drag it" on={g.notes.some((n) => n.id === chosen)} onClick={() => S.select(ev.id, g.notes[0].id)}>
+            {g.notes.map(pitchLabel).join(' ')}
+          </Btn>
+        ))}
+        <Btn className="labelled" tip="Add a grace note (/)" onClick={S.grace}>
+          <Plus /> Add
+        </Btn>
+        {list.some((g) => g.notes.some((n) => n.id === chosen)) && (
+          <>
+            <Btn tip="A step higher" onClick={() => S.move(1, 'dia')}>
+              <ArrowUp />
+            </Btn>
+            <Btn tip="A step lower" onClick={() => S.move(-1, 'dia')}>
+              <ArrowDown />
+            </Btn>
+            <Btn tip="Remove this grace note" onClick={S.remove}>
+              <Trash2 />
+            </Btn>
+          </>
+        )}
+      </div>
+      {list.length > 0 && <Switch label="As short as possible (with a stroke)" on={list.every((g) => g.slash)} set={(x) => S.edit((d) => E.strokeGraces(d, ev.id, x))} />}
+    </div>
+  )
+}
 function EditPanel() {
   const s = useStore((x) => x)
   const { score } = s
@@ -149,7 +182,9 @@ function EditPanel() {
   const [a, b] = S.selMeasures(s)
   const info = score.measures[a]
   const f = S.selEvent(s)
+  const single = s.sel.kind === 'ev'
   const ids = S.selIds(s)
+  const staves = S.allStaves(s)
   const part = f?.pos.part ?? s.caret?.part ?? 0
   const staff = f?.pos.staff ?? s.caret?.staff ?? 0
   const both = (fn: (m: MeasureInfo) => void) => S.edit((d) => fn(d.measures[a]))
@@ -161,6 +196,20 @@ function EditPanel() {
       {f && (
         <section>
           <h3>{ids.length > 1 ? `${ids.length} notes and rests` : f.ev.notes.length ? f.ev.notes.map(pitchLabel).join(' ') : 'Rest'}</h3>
+          <div className="line">
+            <Btn className="labelled" tip="Copy (Ctrl+C)" onClick={() => S.copy()}>
+              Copy
+            </Btn>
+            <Btn className="labelled" tip="Cut (Ctrl+X)" onClick={() => S.copy(true)}>
+              Cut
+            </Btn>
+            <Btn className="labelled" tip="Paste here (Ctrl+V)" onClick={S.paste}>
+              Paste
+            </Btn>
+            <Btn className="labelled" tip="Turn into rests (Delete)" onClick={S.remove}>
+              Clear
+            </Btn>
+          </div>
           <div className="line">
             <Btn className="labelled" onClick={() => S.move(1, 'octave')}>
               Octave up
@@ -180,14 +229,27 @@ function EditPanel() {
               Split beam
             </Btn>
           </div>
-          <Field label="Text above">
+          {single && ids.length === 1 && f.ev.notes.length > 0 && <Graces ev={f.ev} chosen={(s.sel as { note?: string }).note} />}
+          {single && <Field label="Text above">
             <input value={f.ev.text ?? ''} placeholder="rit., dolce, …" onChange={(e) => S.edit((d) => void (S.findEvent(d, f.ev.id)!.ev.text = e.target.value || undefined), { key: 'text' })} />
-          </Field>
-          {f.ev.notes.length > 0 && <Words id={f.ev.id} pos={f.pos} />}
+          </Field>}
+          {single && f.ev.notes.length > 0 && <Words id={f.ev.id} pos={f.pos} />}
         </section>
       )}
       <section>
         <h3>{barName(s.score, a, b)}</h3>
+        {f && (score.measures.length > 1 || staves.several) && (
+          <>
+            <Field label="Select bars" row>
+              <span className="line">
+                <Num label="From bar" min={barNumber(score, 0)} max={barNumber(score, b)} value={barNumber(score, a)} set={(v) => S.selectBars({ from: v - barNumber(score, 0) })} />
+                to
+                <Num label="To bar" min={barNumber(score, a)} max={barNumber(score, score.measures.length - 1)} value={barNumber(score, b)} set={(v) => S.selectBars({ to: v - barNumber(score, 0) })} />
+              </span>
+            </Field>
+            {staves.several && <Switch label="Select them in all staves" on={staves.on} set={(all) => S.selectBars({ all })} />}
+          </>
+        )}
         <div className="line">
           <Btn tip="Insert a bar before" onClick={() => S.edit((d) => E.insertMeasures(d, a, 1))}>
             <ArrowUpToLine className="turn" />
@@ -205,6 +267,17 @@ function EditPanel() {
             <Plus /> 4 at the end
           </Btn>
         </div>
+        <Switch
+          label={a === b ? 'Mark to look at again' : 'Mark them to look at again'}
+          on={score.measures.slice(a, b + 1).every((m) => m.check)}
+          set={(x) =>
+            S.edit((d) => {
+              for (const m of d.measures.slice(a, b + 1))
+                if (!x) delete m.check
+                else m.check ??= 'later'
+            })
+          }
+        />
         <Switch label="Repeat starts here" on={!!info.repeatStart} set={(x) => both((m) => void (m.repeatStart = x || undefined))} />
         <Field label="Repeat ends here" row>
           <select value={score.measures[b].repeatEnd ?? ''} onChange={(e) => S.edit((d) => void (d.measures[b].repeatEnd = Number(e.target.value) || undefined))}>
