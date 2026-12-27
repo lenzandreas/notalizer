@@ -4,6 +4,7 @@ import { svg2pdf } from 'svg2pdf.js'
 import type { Score } from '../model/types'
 import { engraveAsync } from '../render/client'
 import { toMusicXml } from './musicxml-write'
+import { once } from './once'
 
 /** Name of the score attached to our PDFs, which makes them editable again. */
 export const ATTACHMENT = 'notalizer-score.musicxml'
@@ -12,9 +13,8 @@ const STYLES = [
   ['Bold', 'bold', 700],
   ['Italic', 'italic', 400],
 ] as const
-let fonts: Promise<string[]> | undefined
-const loadFonts = () =>
-  (fonts ??= Promise.all(
+const loadFonts = once(() =>
+  Promise.all(
     STYLES.map(async ([n]) => {
       const r = await fetch(`${import.meta.env.BASE_URL}fonts/NotalizerText-${n}.ttf`)
       if (!r.ok) throw new Error('The score font could not be loaded.')
@@ -23,7 +23,8 @@ const loadFonts = () =>
       for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192))
       return btoa(s)
     }),
-  ))
+  ),
+)
 
 /** Self-contained SVG with the text font inlined and a physical size. */
 export async function embedFonts(svg: string, w: number, h: number): Promise<string> {

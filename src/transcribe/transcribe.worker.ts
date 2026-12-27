@@ -3,6 +3,7 @@ import * as tf from '@tensorflow/tfjs-core'
 import { loadGraphModel, type GraphModel } from '@tensorflow/tfjs-converter'
 import { setWasmPaths } from '@tensorflow/tfjs-backend-wasm'
 import '@tensorflow/tfjs-backend-webgl'
+import { once } from '../io/once'
 import { runtime } from '../nets/browser'
 import type { Runtime } from '../nets/runtime'
 import type { RawNote } from '../model/quantize'
@@ -19,9 +20,8 @@ export type Job = { audio?: Float32Array; rate: number; base: string } & ({ kind
 
 export type Result = Score | RawNote[]
 
-let last: { act: Activations; flux: ReturnType<typeof fluxes>; clues: Clues; audio: Float32Array; rate: number; heard?: boolean; stems?: { bass: Float32Array; other: Float32Array } } | undefined
-let model: Promise<GraphModel> | undefined
-async function getModel(base: string) {
+let last: { act: Activations; flux: ReturnType<typeof fluxes>; clues: Clues; audio: Float32Array; rate: number; voice?: 'heard' | 'failed'; stems?: { bass: Float32Array; other: Float32Array } } | undefined
+const getModel = once(async (base: string): Promise<GraphModel> => {
   setWasmPaths(base + 'models/')
   // its threads start from the text of a function, which bundling breaks
   tf.env().set('WASM_HAS_MULTITHREAD_SUPPORT', false)
@@ -38,7 +38,7 @@ async function getModel(base: string) {
   if (!gpu && !(await tf.setBackend('wasm'))) throw new Error('This browser cannot run the audio analysis.')
   await tf.ready()
   return loadGraphModel(base + 'models/pitch/model.json')
-}
+})
 
 type Post = (x: number, text: string) => void
 let nets: Runtime | undefined
@@ -54,7 +54,6 @@ async function attempt<T>(what: string, f: () => Promise<T>): Promise<T | undefi
 /** Takes the song apart and listens to the voice: its notes, pitch and syllables; no voice when hardly anybody sings. */
 async function listenToVoice(r: Runtime, m: GraphModel, audio: Float32Array, rate: number, post: Post): Promise<{ voice: Clues['voice']; stems: { bass: Float32Array; other: Float32Array } }> {
   post(0, 'Separating the singing voice')
-  await r.open('voice')
   const t0 = performance.now()
   const [voice, bass, other] = await separate(r, resample(audio, rate, 44100), ['voice', 'bass', 'other'], (x) => {
     const left = ((performance.now() - t0) / x - (performance.now() - t0)) / 60_000
@@ -88,23 +87,25 @@ self.onmessage = async (e: MessageEvent<Job>) => {
       post(0.02, 'Preparing audio')
       const audio = loud(resample(job.audio, job.rate, RATE))
       post(0.03, 'Loading the pitch model')
-      const m = await (model ??= getModel(job.base))
+      const m = await getModel(job.base)
       // the separation takes far longer than everything else
       const part = job.voice ? 0.2 : 0.8
       const act = await runPitchModel(m, audio, (x) => post(0.05 + part * x, 'Listening for notes'))
       post(0.05 + part, 'Finding beats and chords')
-      const flux = fluxes(audio, RATE, HOP)
-      const pulse = await attempt('The beat network', () => findPulse(r, audio))
-      last = { act, flux, clues: { pulse }, audio: job.audio, rate: job.rate }
+      last = { act, flux: fluxes(audio, RATE, HOP), clues: {}, audio: job.audio, rate: job.rate }
     }
     if (!last) throw new Error('There is no recording to analyse.')
-    if (job.voice && !last.heard) {
-      const { audio, rate } = last
-      const from = job.audio ? 0.3 : 0.02
-      const heard = await attempt('The separation of the voice', async () => listenToVoice(r, await model!, audio, rate, (x, t) => post(from + (0.98 - from) * x, t)))
+    const { audio, rate } = last
+    last.clues.pulse ??= await attempt('The beat network', () => findPulse(r, loud(resample(audio, rate, RATE))))
+    // what failed is tried again after switching the separation off and on, and at once if only the network was missing
+    if (!job.voice && last.voice === 'failed') last.voice = undefined
+    const from = job.audio ? 0.3 : 0.02
+    if (job.voice && !last.voice) post(from, 'Loading the network that separates the voice')
+    if (job.voice && !last.voice && (await attempt('The separation of the voice', () => r.open('voice')))) {
+      const heard = await attempt('The separation of the voice', async () => listenToVoice(r, await getModel(job.base), audio, rate, (x, t) => post(from + (0.98 - from) * x, t)))
       last.clues.voice = heard?.voice
       last.stems = heard?.stems
-      last.heard = true
+      last.voice = heard ? 'heard' : 'failed'
     }
     const { act, flux, clues, stems } = last
     if (job.voice && stems) {
@@ -116,12 +117,11 @@ self.onmessage = async (e: MessageEvent<Job>) => {
           const peak = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0)
           if (peak < 0.01) return
           const loud = x.map((v) => (v * 0.5) / peak)
-          return { act: await runPitchModel(await model!, loud, (q) => post((i + q) / wanted.length, `Listening to the ${extra}`)), flux: fluxes(loud, RATE, HOP).all }
+          return { act: await runPitchModel(await getModel(job.base), loud, (q) => post((i + q) / wanted.length, `Listening to the ${extra}`)), flux: fluxes(loud, RATE, HOP).all }
         })
     }
     self.postMessage({ result: transcribe(act, flux, job.options, job.voice ? clues : { ...clues, voice: undefined, bass: undefined, other: undefined }) satisfies Result })
   } catch (err) {
-    model = undefined
     self.postMessage({ error: err instanceof Error ? err.message : String(err) })
   }
 }

@@ -7,6 +7,7 @@ import { chooseLines } from './lines'
 import { articId, diagramStrings, tabId } from '../model/tab'
 import type { Artic, ChordSym, Score } from '../model/types'
 import { esc, TAB_DYN, TAB_HELD, TAB_SLASH, tabsOf, toMei, type Tabs } from '../io/mei'
+import { once } from '../io/once'
 import { fretDiagram } from './fretdiagram'
 
 export interface EngraveOptions {
@@ -28,8 +29,7 @@ export interface Engraving {
 }
 export const PAPER = { a4: { width: 210, height: 297 }, letter: { width: 216, height: 279 } }
 
-let tk: Promise<VerovioToolkit> | undefined
-export const toolkit = () => (tk ??= createVerovioModule().then((m) => new VerovioToolkit(m)))
+export const toolkit = once(async () => new VerovioToolkit(await createVerovioModule()))
 
 export async function engrave(s: Score, o: EngraveOptions = {}): Promise<Engraving> {
   const t = await toolkit()

@@ -6,7 +6,7 @@ export class Scanner {
   private worker?: Worker
   constructor(private signal: AbortSignal) {}
   read(img: ImageData, progress: (x: number) => void): Promise<PageArt | undefined> {
-    const w = (this.worker ??= new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }))
+    const w = (this.worker ??= new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' }))
     return unlessCancelled(
       this.signal,
       () =>
