@@ -1,4 +1,5 @@
 import { WorkletSynthesizer } from 'spessasynth_lib'
+import { once } from '../io/once'
 import { chordMidi, transposeChord, type ChordName } from '../model/chords'
 import { drumOf, midiOf } from '../model/pitch'
 import { buildTimeline, WHEEL, wheelValue, type Timeline } from '../model/timeline'
@@ -9,34 +10,28 @@ import { audible, channelOf, CHORD_CHANNEL } from './offline'
 import { Tape } from './tape'
 
 export const BASE = import.meta.env.BASE_URL
-let bank: Promise<ArrayBuffer> | undefined
 /** The sound library, shared by playback and audio export. */
-export function soundBank(progress?: (x: number) => void): Promise<ArrayBuffer> {
-  return (bank ??= (async () => {
-    const r = await fetch(BASE + 'sounds/notalizer.sf3')
-    if (!r.ok || !r.body) throw new Error('The sound library could not be loaded.')
-    const total = Number(r.headers.get('content-length')) || 10_200_000
-    const parts: Uint8Array[] = []
-    let n = 0
-    for (const rd = r.body.getReader(); ; ) {
-      const { done, value } = await rd.read()
-      if (done) break
-      parts.push(value)
-      n += value.length
-      progress?.(Math.min(1, n / total))
-    }
-    const out = new Uint8Array(n)
-    let p = 0
-    for (const x of parts) {
-      out.set(x, p)
-      p += x.length
-    }
-    return out.buffer
-  })().catch((e) => {
-    bank = undefined
-    throw e
-  }))
-}
+export const soundBank = once(async (progress?: (x: number) => void): Promise<ArrayBuffer> => {
+  const r = await fetch(BASE + 'sounds/notalizer.sf3')
+  if (!r.ok || !r.body) throw new Error('The sound library could not be loaded.')
+  const total = Number(r.headers.get('content-length')) || 10_200_000
+  const parts: Uint8Array[] = []
+  let n = 0
+  for (const rd = r.body.getReader(); ; ) {
+    const { done, value } = await rd.read()
+    if (done) break
+    parts.push(value)
+    n += value.length
+    progress?.(Math.min(1, n / total))
+  }
+  const out = new Uint8Array(n)
+  let p = 0
+  for (const x of parts) {
+    out.set(x, p)
+    p += x.length
+  }
+  return out.buffer
+})
 
 export interface PlayOptions {
   /** Playback rate; the pitch stays */
@@ -56,7 +51,6 @@ const AHEAD = 0.18
 export class Player {
   ctx?: AudioContext
   private synth?: WorkletSynthesizer
-  private loading?: Promise<void>
   private timer = 0
   private score?: Score
   private tl?: Timeline
@@ -84,24 +78,21 @@ export class Player {
   async ready(progress?: (x: number) => void): Promise<void> {
     this.ctx ??= new AudioContext({ latencyHint: 'interactive' })
     void this.ctx.resume()
-    return (this.loading ??= (async () => {
-      const [data] = await Promise.all([soundBank(progress), this.ctx!.audioWorklet.addModule(BASE + 'sounds/spessasynth_processor.min.js')])
-      const s = new WorkletSynthesizer(this.ctx!)
-      // the synthesiser is quiet by default; the limiter only catches rare peaks
-      const c = this.ctx!
-      const gain = new GainNode(c, { gain: 2.6 })
-      const limit = new DynamicsCompressorNode(c, { threshold: -3, ratio: 20, attack: 0.002, release: 0.1, knee: 0 })
-      s.connect(gain)
-      gain.connect(limit).connect(c.destination)
-      await s.soundBankManager.addSoundBank(data.slice(0), 'main')
-      await s.isReady
-      this.limit = limit
-      this.synth = s
-    })().catch((e) => {
-      this.loading = undefined
-      throw e
-    }))
+    return this.load(this.ctx, progress)
   }
+  private load = once(async (c: AudioContext, progress?: (x: number) => void) => {
+    const [data] = await Promise.all([soundBank(progress), c.audioWorklet.addModule(BASE + 'sounds/spessasynth_processor.min.js')])
+    const s = new WorkletSynthesizer(c)
+    // the synthesiser is quiet by default; the limiter only catches rare peaks
+    const gain = new GainNode(c, { gain: 2.6 })
+    const limit = new DynamicsCompressorNode(c, { threshold: -3, ratio: 20, attack: 0.002, release: 0.1, knee: 0 })
+    s.connect(gain)
+    gain.connect(limit).connect(c.destination)
+    await s.soundBankManager.addSoundBank(data.slice(0), 'main')
+    await s.isReady
+    this.limit = limit
+    this.synth = s
+  })
   setScore(s: Score) {
     if (this.score === s) return
     const pos = this.position()

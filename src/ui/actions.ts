@@ -83,6 +83,7 @@ export async function print() {
       URL.revokeObjectURL(url)
     }, 300_000)
   } catch (e) {
+    console.error(e)
     S.toast(message(e, 'Printing is not possible here. Export a PDF instead.'), true)
   } finally {
     S.set({ busy: undefined })
