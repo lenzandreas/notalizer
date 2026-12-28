@@ -26,6 +26,7 @@ export const HELP: [string, [string, string][]][] = [
     ['T', 'Tie'],
     ['S', 'Slur'],
     ['J', 'Other spelling (F♯ / G♭)'],
+    ['Y', 'Spoken notes, with an x, or sung again'],
     ['/', 'Grace note; then name it with A – G'],
     ['< >', 'Crescendo, diminuendo'],
     ['Delete', 'Clear'],
@@ -179,6 +180,8 @@ export function onKey(e: KeyboardEvent) {
       return
     case 'j':
       return S.command((d, ids, n) => E.respell(d, ids, n))
+    case 'y':
+      return S.speak()
     case 'k':
       return done(), S.startChord()
     case 'l':

@@ -73,7 +73,7 @@ export const DEFAULT_SETTINGS: ScoreSettings = {
 
 export const fullRest = (): Ev => ({ id: uid(), dur: { base: 1, dots: 0 }, notes: [], full: true })
 export const rest = (dur: Dur): Ev => ({ id: uid(), dur, notes: [] })
-export const note = (p: Pitch): Note => ({ id: uid('n'), step: p.step, alter: p.alter, octave: p.octave })
+export const note = (p: Pitch & Pick<Note, 'spoken'>): Note => ({ id: uid('n'), step: p.step, alter: p.alter, octave: p.octave, ...(p.spoken && { spoken: true }) })
 export const emptyMeasure = (staves: number): PartMeasure => ({ staves: Array.from({ length: staves }, () => [[fullRest()]]), chords: [] })
 
 export function newPart(inst: Instrument, measures: number): Part {

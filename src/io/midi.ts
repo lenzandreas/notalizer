@@ -42,7 +42,8 @@ export function toMidi(s: Score): Uint8Array {
     ]
     for (const n of notes) {
       const a = secToTick(n.t)
-      ev.push({ t: a, o: 3, d: [0x90 | ch, n.midi & 127, Math.max(1, Math.round(n.vel * 110))] }, { t: Math.max(a + 1, secToTick(n.t + n.dur)), o: 2, d: [0x80 | ch, n.midi & 127, 0] })
+      const c = n.spoken ? 9 : ch
+      ev.push({ t: a, o: 3, d: [0x90 | c, n.midi & 127, Math.max(1, Math.round(n.vel * 110))] }, { t: Math.max(a + 1, secToTick(n.t + n.dur)), o: 2, d: [0x80 | c, n.midi & 127, 0] })
     }
     if (wheel.length) for (const [c, v] of [[101, 0], [100, 0], [6, WHEEL], [38, 0]]) ev.push({ t: 0, o: 0, d: [0xb0 | ch, c, v] })
     for (const w of wheel) ev.push({ t: secToTick(w.t), o: 2.5, d: [0xe0 | ch, wheelValue(w.by) & 127, wheelValue(w.by) >> 7] })

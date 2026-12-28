@@ -131,6 +131,7 @@ export function landings(s: Score, part: number, all = false): Map<string, Note>
     row.forEach((notes, i) => {
       const taken = new Set<string>()
       for (const n of notes) {
+        if (n.spoken) continue
         if (!all && n.play !== 'hammer' && n.play !== 'slide') continue
         let k = i
         for (let last: Note | undefined = n; last?.tie; ) {
@@ -138,7 +139,7 @@ export function landings(s: Score, part: number, all = false): Map<string, Note>
           if (last) k++
         }
         const far = (x: Note) => Math.abs(midiOf(x) - midiOf(n))
-        const to = (row[k + 1] ?? []).filter((x) => far(x) > 0 && far(x) <= 12 && !taken.has(x.id)).sort((a, b) => far(a) - far(b))[0]
+        const to = (row[k + 1] ?? []).filter((x) => !x.spoken && far(x) > 0 && far(x) <= 12 && !taken.has(x.id)).sort((a, b) => far(a) - far(b))[0]
         if (!to) continue
         taken.add(to.id)
         out.set(n.id, to)
@@ -198,6 +199,8 @@ function collect(s: Score, part: number) {
   const p = s.parts[part]
   const chrom = p.transpose.chrom
   const add = (at: number, n: Note) => {
+    // spoken notes are not played
+    if (n.spoken) return
     const h = hits.get(at) ?? { at, notes: [] }
     hits.set(at, h)
     // two voices on the same note need one number

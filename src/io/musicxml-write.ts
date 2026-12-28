@@ -185,11 +185,11 @@ function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: numbe
   const pitch = (n: Note) =>
     p.percussion ? `<unpitched><display-step>${n.step}</display-step><display-octave>${n.octave}</display-octave></unpitched>` : pitchXml(n)
   const inst = (n: Note) => (p.percussion ? `<instrument id="P${pi + 1}-I${drumOf(n).midi}"/>` : '')
-  const head = (n: Note) => (p.measures[m].slash?.[staff] === 'rhythm' ? '<notehead>slash</notehead>' : p.percussion && drumOf(n).x ? '<notehead>x</notehead>' : '')
+  const head = (n: Note) => (p.measures[m].slash?.[staff] === 'rhythm' ? '<notehead>slash</notehead>' : (p.percussion ? drumOf(n).x : n.spoken) ? '<notehead>x</notehead>' : '')
   const beam = e.beam ? `<?notalizer beam-${e.beam}?>` : ''
   const acc = (n: Note) => (accs.has(n.id) ? `<accidental>${ACC[n.alter]}</accidental>` : '')
   const graces = (e.graces ?? [])
-    .map((g) => g.notes.map((n, k) => `${chosen(n)}<note><grace${g.slash ? ' slash="yes"' : ''}/>${k ? '<chord/>' : ''}${pitch(n)}${inst(n)}${v}<type>${TYPE[g.base]}</type>${acc(n)}${stf}</note>`).join(''))
+    .map((g) => g.notes.map((n, k) => `${chosen(n)}<note><grace${g.slash ? ' slash="yes"' : ''}/>${k ? '<chord/>' : ''}${pitch(n)}${inst(n)}${v}<type>${TYPE[g.base]}</type>${acc(n)}${head(n)}${stf}</note>`).join(''))
     .join('')
   const notes = e.notes
     .map((n, k) => {
@@ -202,8 +202,8 @@ function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: numbe
   return pre + beam + graces + notes + post
 }
 const pitchXml = (n: Note, octaves = 0) => `<pitch><step>${n.step}</step>${n.alter ? `<alter>${n.alter}</alter>` : ''}<octave>${n.octave + octaves}</octave></pitch>`
-/** A string chosen by hand, which the tablature staff does not tell from the others, and how the note is played */
-const chosen = (n: Note) => (n.string || n.play ? `<?notalizer ${[n.string && `string-${n.string}`, n.play && `play-${n.play}`].filter(Boolean).join(' ')}?>` : '')
+/** A string chosen by hand, which the tablature staff does not tell from the others, how the note is played, and what slashes hide */
+const chosen = (n: Note) => (n.string || n.play || n.spoken ? `<?notalizer ${[n.spoken && 'spoken', n.string && `string-${n.string}`, n.play && `play-${n.play}`].filter(Boolean).join(' ')}?>` : '')
 /** An event of the tablature staff, for other programs */
 function tabEvent(tab: Tab, e: Ev, ticks: number, voice: number, before: Ev | undefined, prev: Ev | undefined, next: Ev | undefined): string {
   const tail = `<voice>${voice + 5}</voice>`

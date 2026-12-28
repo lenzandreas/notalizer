@@ -262,7 +262,7 @@ export function addNote(s: Score, evId: string, p: Pitch): string | undefined {
   if (!f) return
   const same = f.ev.notes.find((n) => diaOf(n) === diaOf(p))
   if (same) return same.id
-  const n = note(p)
+  const n = note({ ...p, spoken: f.ev.notes.some((x) => x.spoken) || undefined })
   if (f.ev.full) {
     writeAt(s, f.pos, f.pos.m, 0, exactDur(f.len) ?? { base: 4, dots: 0 }, { notes: [n] }, undefined, f.ev.id)
   } else f.ev.notes = [...f.ev.notes, n].sort((a, b) => midiOf(a) - midiOf(b))
@@ -315,7 +315,8 @@ export function movePitch(s: Score, ids: string[], noteId: string | undefined, d
   const step = (n: Note, m: number, part: number): Pitch => {
     if (how === 'octave') return { ...n, octave: n.octave + dir }
     const f = partKey(s, part, m)
-    if (how === 'semi') {
+    // spoken notes only have a place in the staff
+    if (how === 'semi' && !n.spoken) {
       const midi = midiOf(n) + dir
       const q = spellMidi(midi, f)
       // chromatic steps read best as sharps going up and flats going down
@@ -332,9 +333,10 @@ export function movePitch(s: Score, ids: string[], noteId: string | undefined, d
   mapNotes(s, ids, noteId, step, ids.length > 1 || how === 'octave')
 }
 export const setAlter = (s: Score, ids: string[], noteId: string | undefined, alter: number) =>
-  mapNotes(s, ids, noteId, (n) => ({ ...n, alter }))
+  mapNotes(s, ids, noteId, (n) => (n.spoken ? n : { ...n, alter }))
 export function respell(s: Score, ids: string[], noteId?: string) {
   mapNotes(s, ids, noteId, (n) => {
+    if (n.spoken) return n
     const midi = midiOf(n)
     for (const d of n.alter > 0 ? [1, -1] : [-1, 1]) {
       const q = pitchFromDia(diaOf(n) + d)
@@ -375,6 +377,25 @@ export function toggleArtic(s: Score, ids: string[], a: Artic) {
   }
 }
 
+/** Makes notes spoken, with everything tied to them, or sung again. */
+export function toggleSpoken(s: Score, ids: string[]) {
+  const evs = new Map<string, Ev>()
+  for (const f of findEvents(s, ids)) {
+    if (!f.ev.notes.length || s.parts[f.pos.part].percussion) continue
+    evs.set(f.ev.id, f.ev)
+    for (const dir of [1, -1] as const)
+      for (let ev = f.ev, x = neighbour(s, f.pos, dir); x && (dir > 0 ? holds(ev, x.ev) : holds(x.ev, ev)); x = neighbour(s, x.pos, dir)) {
+        ev = x.ev
+        evs.set(ev.id, ev)
+      }
+  }
+  const list = [...evs.values()].flatMap((e) => [...e.notes, ...(e.graces ?? []).flatMap((g) => g.notes)])
+  const on = list.some((n) => !n.spoken)
+  for (const n of list)
+    if (on) n.spoken = true
+    else delete n.spoken
+}
+
 // ---------- grace notes ----------
 /** Puts a short note before a note, a step above it, and returns its id. */
 export function addGrace(s: Score, evId: string): string | undefined {
@@ -383,7 +404,7 @@ export function addGrace(s: Score, evId: string): string | undefined {
   if (!f || !main) return
   const up = pitchFromDia(diaOf(main) + 1)
   // on drums the short stroke is played on the same drum
-  const n = note(s.parts[f.pos.part].percussion ? main : { ...up, alter: keyAlter(partKey(s, f.pos.part, f.pos.m), up.step) })
+  const n = note(s.parts[f.pos.part].percussion ? main : { ...up, alter: keyAlter(partKey(s, f.pos.part, f.pos.m), up.step), spoken: main.spoken })
   const list: Grace[] = [...(f.ev.graces ?? []), { id: uid('g'), notes: [n], base: 8, slash: true }]
   // a single one is written with a stroke through its flag, a run in sixteenths without
   f.ev.graces = list.length === 2 ? list.map((g) => ({ ...g, base: 16, slash: false })) : list.length > 2 ? list.map((g, i) => (i < list.length - 1 ? g : { ...g, base: list[0].base, slash: false })) : list
@@ -425,7 +446,8 @@ export function repitch(s: Score, id: string, pitches: Pitch[]): { id: string; m
   if (!pitches.length) clearEvents(s, chain.map((x) => x.ev.id))
   else {
     const sorted = [...pitches].sort((a, b) => midiOf(a) - midiOf(b))
-    chain.forEach((x) => (x.ev.notes = sorted.map((p) => ({ ...note(p), ...(x !== last && { tie: true }) }))))
+    const spoken = f.ev.notes.some((n) => n.spoken) || undefined
+    chain.forEach((x) => (x.ev.notes = sorted.map((p) => ({ ...note({ ...p, spoken }), ...(x !== last && { tie: true }) }))))
     // the note before may have been tied to the old pitch
     cleanTies(s, f.pos, chain[0].pos.m)
   }
@@ -942,7 +964,8 @@ export function transposeScore(s: Score, semis: number, range?: { from: number; 
     p.measures.forEach((pm, m) => {
       if (range && (m < range.from || m > range.to)) return
       const f = whole ? keyAt(s, m).fifths : 0
-      const tidy = <T extends Pitch>(n: T): T => {
+      const tidy = (n: Note): Note => {
+        if (n.spoken) return n
         const q = transposePitch(n, t.dia, t.chrom)
         return Math.abs(q.alter) > 1 ? { ...q, ...spellMidi(midiOf(q), f) } : q
       }
@@ -984,11 +1007,12 @@ export function changeInstrument(s: Score, i: number, inst: Instrument) {
   // keep the sounding pitch except for plain octave conventions
   const dia = old.dia - t.dia
   const chrom = old.chrom - t.chrom
+  const move = (n: Note): Note => (n.spoken ? n : transposePitch(n, dia, chrom))
   if (chrom && !p.percussion && !inst.percussion)
     p.measures.forEach((pm) => {
       pm.staves.forEach((st) => st.forEach((v) => v.forEach((e) => {
-        e.notes = e.notes.map((n) => transposePitch(n, dia, chrom))
-        e.graces?.forEach((g) => (g.notes = g.notes.map((n) => transposePitch(n, dia, chrom))))
+        e.notes = e.notes.map(move)
+        e.graces?.forEach((g) => (g.notes = g.notes.map(move)))
       })))
       if (chrom % 12) pm.chords.forEach((c) => {
         c.root = transposeName(c.root, dia, chrom)
@@ -1031,7 +1055,7 @@ export function rewritten(v: Ev[], from: Reads, to: Reads): Ev[] {
   const restrung = !!from.tab && !!to.tab && from.tab !== to.tab
   const moved = !!chrom && !from.percussion && !to.percussion
   if (!moved && !restrung) return v
-  const f = ({ string, ...n }: Note): Note => ({ ...(moved ? transposePitch(n, dia, chrom) : n), ...(string && !restrung && { string }) })
+  const f = ({ string, ...n }: Note): Note => ({ ...(moved && !n.spoken ? transposePitch(n, dia, chrom) : n), ...(string && !restrung && { string }) })
   return v.map((e) => ({ ...e, notes: e.notes.map(f), ...(e.graces && { graces: e.graces.map((g) => ({ ...g, notes: g.notes.map(f) })) }) }))
 }
 export function rewrittenChord(c: ChordSym, from: Reads, to: Reads): ChordSym {

@@ -79,6 +79,7 @@ export function EditPanel() {
   const meter = info.meter ? `${info.meter.beats}/${info.meter.unit}` : undefined
   const nowMeter = meterAt(score, a)
   const slash = S.slashStyle(s)
+  const spoken = !!f?.ev.notes.some((n) => n.spoken)
   const range = f && (score.measures.length > 1 || staves.several)
   const times = score.measures[b].repeatEnd
   const barline = score.measures[b].barline
@@ -91,7 +92,7 @@ export function EditPanel() {
       {f && (
         <section className="edit">
           <div className="line head">
-            <h3>{slash === 'beats' ? 'Slashes' : ids.length > 1 ? `${ids.length} selected` : slash && f.ev.notes.length ? 'Slash' : f.ev.notes.length ? f.ev.notes.map(pitchLabel).join(' ') : 'Rest'}</h3>
+            <h3>{slash === 'beats' ? 'Slashes' : ids.length > 1 ? `${ids.length} selected` : slash && f.ev.notes.length ? 'Slash' : spoken ? 'Spoken note' : f.ev.notes.length ? f.ev.notes.map(pitchLabel).join(' ') : 'Rest'}</h3>
             <Btn tip="Copy (Ctrl+C)" onClick={() => S.copy()}>
               <Copy />
             </Btn>
@@ -115,11 +116,11 @@ export function EditPanel() {
                   <ArrowDown />
                 </Btn>
               </Row>
-              <Row label="Spelling">
+              {(!spoken || ids.length > 1) && <Row label="Spelling">
                 <Btn className="labelled" tip="Same sound, other note name (J)" aria-label="Same sound, other note name" onClick={() => S.command((d, i, n) => E.respell(d, i, n))}>
                   F♯ ⇄ G♭
                 </Btn>
-              </Row>
+              </Row>}
             </>
           )}
           {slash !== 'beats' && (
@@ -133,8 +134,8 @@ export function EditPanel() {
             </Row>
           )}
           {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && <Graces ev={f.ev} chosen={(s.sel as { note?: string }).note} />}
-          {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && <Strings notes={S.sounding(f.ev, (s.sel as { note?: string }).note)} part={part} />}
-          {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && <Playing notes={S.sounding(f.ev, (s.sel as { note?: string }).note)} part={part} />}
+          {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && !spoken && <Strings notes={S.sounding(f.ev, (s.sel as { note?: string }).note)} part={part} />}
+          {single && !slash && ids.length === 1 && f.ev.notes.length > 0 && !spoken && <Playing notes={S.sounding(f.ev, (s.sel as { note?: string }).note)} part={part} />}
           {single && <Field label="Text" row>
             <input value={f.ev.text ?? ''} placeholder="rit., dolce, …" onChange={(e) => S.edit((d) => void (S.findEvent(d, f.ev.id)!.ev.text = e.target.value || undefined), { key: 'text' })} />
           </Field>}

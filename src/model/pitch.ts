@@ -105,4 +105,6 @@ export const DRUMS: { step: Step; octave: number; midi: number; x?: boolean; nam
   { step: 'A', octave: 5, midi: 49, x: true, name: 'Crash' },
   { step: 'G', octave: 4, midi: 37, x: true, name: 'Side stick' },
 ]
+/** The drum that marks the rhythm of spoken notes: a side stick */
+export const SPOKEN = 37
 export const drumOf = (p: { step: Step; octave: number }) => DRUMS.find((d) => d.step === p.step && d.octave === p.octave) ?? DRUMS[5]

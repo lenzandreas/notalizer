@@ -266,7 +266,7 @@ function event(s: Score, p: Part, pi: number, si: number, vi: number, at: Place,
       const shift = 7 * p.transpose.chrom - 12 * p.transpose.dia
       // both staves would be heard, so the tablature is silent
       const f = tab?.frets.get(n.id)
-      return `<pitch>${midiOf(n) + p.transpose.chrom}</pitch><tpc>${tpc(n) + shift}</tpc>${p.transpose.chrom ? `<tpc2>${tpc(n)}</tpc2>` : ''}${f ? `<fret>${f.fret}</fret><string>${f.string - 1}</string>${tab!.only ? '' : '<play>0</play>'}` : ''}`
+      return `<pitch>${midiOf(n) + p.transpose.chrom}</pitch><tpc>${tpc(n) + shift}</tpc>${p.transpose.chrom ? `<tpc2>${tpc(n)}</tpc2>` : ''}${n.spoken ? '<head>cross</head>' : ''}${f ? `<fret>${f.fret}</fret><string>${f.string - 1}</string>${tab!.only ? '' : '<play>0</play>'}` : ''}`
     }
     for (const g of e.graces ?? []) o += `<Chord><durationType>${TYPE[g.base]}</durationType><${g.slash ? 'acciaccatura' : 'appoggiatura'}/>${g.notes.map((n) => `<Note>${spell(n)}</Note>`).join('')}</Chord>`
     const lyrics = (e.lyrics ?? []).map((l, i) => (l ? `<Lyrics>${i ? `<no>${i}</no>` : ''}${l.syl === 'single' ? '' : `<syllabic>${l.syl}</syllabic>`}<text>${esc(l.text)}</text></Lyrics>` : '')).join('')

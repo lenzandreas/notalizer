@@ -71,6 +71,12 @@ export function measureGeometry(root: HTMLElement, zoom: number): Geometry {
   })
   return { staves, items }
 }
+/** The one of these whose box is around a point: heads are hollow, and an x has more gaps than lines */
+export const itemAt = (g: Geometry, ids: string[], x: number, y: number) =>
+  ids.find((id) => {
+    const b = g.items.get(id)
+    return b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h
+  })
 /** Staff nearest to a point, preferring the measure that contains it. */
 export function staffAt(g: Geometry, x: number, y: number): StaffBox | undefined {
   let best: StaffBox | undefined
