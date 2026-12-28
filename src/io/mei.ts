@@ -265,7 +265,7 @@ function tabLayer(v: Ev[], tab: Tab): string {
     .join('')
 }
 const noteAttrs = (n: Note, accs: Set<string>, look: Look) =>
-  `xml:id="${n.id}" pname="${n.step.toLowerCase()}" oct="${n.octave}"${look === 'drums' ? (drumOf(n).x ? ' head.shape="x"' : '') : look ? ' head.shape="slash"' : accs.has(n.id) ? ` accid="${ACC[n.alter]}"` : n.alter ? ` accid.ges="${ACC[n.alter]}"` : ''}`
+  `xml:id="${n.id}" pname="${n.step.toLowerCase()}" oct="${n.octave}"${look === 'drums' ? (drumOf(n).x ? ' head.shape="x"' : '') : look ? ' head.shape="slash"' : n.spoken ? ' head.shape="x"' : accs.has(n.id) ? ` accid="${ACC[n.alter]}"` : n.alter ? ` accid.ges="${ACC[n.alter]}"` : ''}`
 
 /** Signs above and below an event */
 function signs(e: Ev, ctl: string[], staff: number, tab = false) {

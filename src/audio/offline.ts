@@ -11,6 +11,8 @@ export function channelOf(s: Score, part: number): number {
   const k = s.parts.slice(0, part).filter((p) => !p.percussion).length % 14
   return k >= 9 ? k + 1 : k
 }
+/** The channel on which a note is played */
+export const channelFor = (s: Score, n: { part: number; spoken?: true }) => (n.spoken ? 9 : channelOf(s, n.part))
 export const audible = (s: Score, part: number) => {
   if (part < 0) return true
   const solo = s.parts.some((p) => p.solo)
@@ -34,7 +36,7 @@ export async function renderAudio(s: Score, bank: ArrayBuffer, rate = 44100, pro
   const ev: E[] = []
   for (const n of tl.notes) {
     if (!audible(s, n.part)) continue
-    const ch = channelOf(s, n.part)
+    const ch = channelFor(s, n)
     ev.push({ t: n.t, on: true, ch, midi: n.midi, vel: Math.max(1, Math.round(n.vel * 110)) }, { t: n.t + n.dur, on: false, ch, midi: n.midi, vel: 0 })
   }
   for (const w of tl.wheel) ev.push({ t: w.t, on: false, ch: channelOf(s, w.part), midi: 0, vel: 0, wheel: wheelValue(w.by) })

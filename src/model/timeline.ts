@@ -2,7 +2,7 @@
 import { chordMidi, transposeChord } from './chords'
 import { beatTicks, evTicks, isCompound, tempoUnit } from './duration'
 import { heardAt, isHeard } from './heard'
-import { drumOf, midiOf } from './pitch'
+import { drumOf, midiOf, SPOKEN } from './pitch'
 import { measureLen, measureOffset, meterAt } from './score'
 import { landings, tabKind } from './tab'
 import { PPQ, type Ev, type Note, type Part, type Score } from './types'
@@ -15,6 +15,8 @@ export interface PlayNote {
   /** Part index; -1 = chord accompaniment */
   part: number
   id?: string
+  /** A click on the drum channel that stands for a spoken note */
+  spoken?: true
 }
 export interface Slot {
   /** Measure index */
@@ -221,6 +223,12 @@ function writtenRhythm(s: Score, slots: Slot[], first: number) {
   return out
 }
 
+/** What is played for a note. Clicks are on the channel of the drums, which does not know how loud the part is. */
+export function soundOf(p: Part, n: Note, vel: number): Pick<PlayNote, 'midi' | 'vel' | 'spoken'> {
+  if (p.percussion) return { midi: drumOf(n).midi, vel }
+  return n.spoken ? { midi: SPOKEN, vel: vel * p.volume, spoken: true } : { midi: midiOf(n) + p.transpose.chrom, vel }
+}
+
 /** `live`: bars last as long as in the recording they come from. */
 export function buildTimeline(s: Score, live = false): Timeline {
   const order = playOrder(s)
@@ -271,6 +279,7 @@ export function buildTimeline(s: Score, live = false): Timeline {
         }
       }
     const loud = loudness(p, voices)
+    const sound = (n: Note, vel: number) => soundOf(p, n, vel)
     for (const { staff, voice, events } of voices) {
       const ringing = new Map<number, PlayNote>()
       events.forEach(({ ev, silent, t, end, m }, i) => {
@@ -282,23 +291,25 @@ export function buildTimeline(s: Score, live = false): Timeline {
         if (ev.artics?.includes('marc')) vel = Math.min(1, vel + 0.22)
         const hold = ev.artics?.includes('fermata') ? dur * 0.6 : 0
         const played = ev.artics?.includes('stacc') ? dur * 0.5 : ev.artics?.includes('ten') ? dur : dur * 0.96
-        ev.graces?.forEach((g, gi, all) => g.notes.forEach((n) => out.notes.push({ t: Math.max(0, t - 0.08 * (all.length - gi)), dur: 0.08, midi: midiOf(n) + p.transpose.chrom, vel: vel * 0.85, part, id: ev.id })))
+        ev.graces?.forEach((g, gi, all) => g.notes.forEach((n) => out.notes.push({ t: Math.max(0, t - 0.08 * (all.length - gi)), dur: 0.08, ...sound(n, vel * 0.85), part, id: ev.id })))
         const seen = new Set<number>()
         for (const n of ev.notes) {
-          const midi = p.percussion ? drumOf(n).midi : midiOf(n) + p.transpose.chrom
-          if (seen.has(midi)) continue
-          seen.add(midi)
+          const { midi, ...rest } = sound(n, soft.has(n.id) ? vel * 0.75 : vel)
+          // a click is no pitch
+          const key = rest.spoken ? -1 : midi
+          if (seen.has(key)) continue
+          seen.add(key)
           const tiedOn = n.tie && next && next.ev.notes.some((x) => midiOf(x) === midiOf(n))
-          const prev = ringing.get(midi)
+          const prev = ringing.get(key)
           const cont = prev && Math.abs(prev.t + prev.dur - t) < 1e-6
           if (cont) prev.dur = tiedOn ? end - prev.t : t + played + hold - prev.t
-          const pn = cont ? prev : { t, dur: tiedOn ? dur : played + hold, midi, vel: soft.has(n.id) ? vel * 0.75 : vel, part, id: ev.id }
+          const pn = cont ? prev : { t, dur: tiedOn ? dur : played + hold, midi, ...rest, part, id: ev.id }
           if (!cont) out.notes.push(pn)
           // the whole part changes its pitch, so only single notes can
           const by = typeof n.play === 'number' ? n.play : n.play === 'slide' && lands.has(n.id) ? midiOf(lands.get(n.id)!) - midiOf(n) : 0
-          if (!cont && by && tabKind(p) && ev.notes.length === 1 && !p.measures[m].staves[staff].some((v, i) => i !== voice && v.some((e) => e.notes.length))) glides.push({ n: pn, by, slide: n.play === 'slide' })
-          if (tiedOn) ringing.set(midi, pn)
-          else ringing.delete(midi)
+          if (!cont && by && !n.spoken && tabKind(p) && ev.notes.length === 1 && !p.measures[m].staves[staff].some((v, i) => i !== voice && v.some((e) => e.notes.length))) glides.push({ n: pn, by, slide: n.play === 'slide' })
+          if (tiedOn) ringing.set(key, pn)
+          else ringing.delete(key)
         }
         for (const k of [...ringing.keys()]) if (!seen.has(k)) ringing.delete(k)
       })

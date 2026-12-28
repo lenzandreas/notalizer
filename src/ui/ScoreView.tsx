@@ -9,7 +9,7 @@ import { slashAt } from '../model/slash'
 import { articId, tabId } from '../model/tab'
 import type { Engraving } from '../render/engrave'
 import { engraveAsync } from '../render/client'
-import { measureGeometry, onTab, slashesOf, staffAt, xOfTick, type Geometry, type StaffBox } from './geometry'
+import { itemAt, measureGeometry, onTab, slashesOf, staffAt, xOfTick, type Geometry, type StaffBox } from './geometry'
 import * as S from './store'
 import { useStore } from './store'
 import { EntryField } from './EntryField'
@@ -190,7 +190,13 @@ export function ScoreView() {
       S.writeNotes(at, st.rest ? [] : [slot.p])
       return
     }
-    const g = (t.closest('g.verse')?.closest('g.tabGrp') ?? t.closest('g.note, g.rest, g.mRest, g.chord, g.tabGrp, g.harm, g.fret, g.dir'))
+    let g = t.closest('g.verse')?.closest('g.tabGrp') ?? t.closest('g.note, g.rest, g.mRest, g.chord, g.tabGrp, g.harm, g.fret, g.dir')
+    if (!g) {
+      const at = staffAt(geo, x, y)
+      const heads = at && st.score.parts[at.part].measures[at.m].staves[at.staff].flat().flatMap((q) => [...(q.graces ?? []).flatMap((k) => k.notes), ...q.notes].map((n) => n.id))
+      const hit = heads && itemAt(geo, heads, x, y)
+      if (hit) g = document.getElementById(hit)
+    }
     if (g?.classList.contains('harm') || g?.classList.contains('fret')) {
       const id = (g as SVGGElement).dataset.chord ?? g.id.replace(/^fd-/, '')
       S.set({ sel: { kind: 'chord', id }, panel: st.panel ? 'edit' : null })

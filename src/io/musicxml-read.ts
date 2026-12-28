@@ -105,7 +105,7 @@ export function fromMusicXml(src: string): Score {
     const slashing: (Slash | undefined)[] = []
     // staves with tablature, and their open strings as far as they are given
     const tabs = new Map<number, number[]>()
-    const strings = { own: 0, play: undefined as Play | undefined, capo: 0, hidden: new Set<number>() }
+    const strings = { own: 0, play: undefined as Play | undefined, spoken: false, capo: 0, hidden: new Set<number>() }
 
     kids(xp, 'measure').forEach((xm, m) => {
       const info = s.measures[m]
@@ -123,6 +123,7 @@ export function fromMusicXml(src: string): Score {
         if (node.nodeType === 7 && node.nodeName === 'notalizer') {
           const b = /beam-(break|join)/.exec(node.nodeValue ?? '')
           if (b) pend.beam = b[1] as 'break'
+          strings.spoken = /spoken/.test(node.nodeValue ?? '')
           strings.own = Number(/string-(\d)/.exec(node.nodeValue ?? '')?.[1] ?? 0)
           const how = /play-(hammer|slide|[123])/.exec(node.nodeValue ?? '')?.[1]
           strings.play = how && /\d/.test(how) ? (Number(how) as Play) : (how as Play | undefined)
@@ -258,6 +259,8 @@ export function fromMusicXml(src: string): Score {
             strings.play = undefined
             if (n && string) n.string = string
             if (n && play) n.play = play
+            if (n && !part.percussion && (strings.spoken || /^(x|cross|circle-x)$/.test(text(e, 'notehead') ?? ''))) n.spoken = true
+            strings.spoken = false
             const isChord = !!kid(e, 'chord')
             const g = kid(e, 'grace')
             const type = text(e, 'type')
@@ -412,15 +415,20 @@ function tablature(part: Part, bars: Bar[], tabs: Map<number, number[]>, hidden:
   if (!keep.length) {
     keep.push(0)
     part.clefs[0] = kind === 'bass' ? 'F' : kind === 'ukulele' || part.transpose.chrom ? 'G' : 'G8vb'
+    // an x on a string is a muted note
+    for (const list of all) for (const v of list) for (const n of v.notes) delete n.spoken
   } else
     for (const list of all) {
       // the strings stand in the tablature; the same note names come in the same order
-      const queue = new Map<number, Note[]>()
-      for (const v of list) if (tabs.has(v.staff)) for (const n of v.notes) queue.set(midiOf(n) % 12, [...(queue.get(midiOf(n) % 12) ?? []), n])
+      const queue = new Map<string, Note[]>()
+      const key = (n: Note) => (midiOf(n) % 12) + (n.spoken ? 'x' : '')
+      for (const v of list) if (tabs.has(v.staff)) for (const n of v.notes) queue.set(key(n), [...(queue.get(key(n)) ?? []), n])
       for (const v of list)
         if (!tabs.has(v.staff))
           for (const n of v.notes) {
-            const twin = queue.get(midiOf(n) % 12)?.shift()
+            const twin = queue.get(key(n))?.shift()
+            // an x on a string is a muted note, not a spoken one
+            if (twin) delete n.spoken
             n.string ??= twin?.string
             n.play ??= twin?.play
           }

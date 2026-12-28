@@ -13,6 +13,7 @@ export interface XNote {
   /** String to play it on, 1 is the highest */
   string?: number
   play?: Play
+  spoken?: boolean
 }
 export interface XEvent {
   notes: XNote[]
@@ -75,7 +76,7 @@ export function emit(meta: { title?: string; composer?: string; lyricist?: strin
           if (!e.notes.length) o += `<note${e.hidden ? ' print-object="no"' : ''}><rest${e.full ? ' measure="yes"' : ''}/><duration>${d}</duration>${tail}${nt ? `<notations>${nt}</notations>` : ''}</note>`
           e.notes.forEach((n, i) => {
             const pitch = p.percussion ? `<unpitched><display-step>${n.step}</display-step><display-octave>${n.octave}</display-octave></unpitched>` : `<pitch><step>${n.step}</step><alter>${n.alter}</alter><octave>${n.octave}</octave></pitch>`
-            o += `<note>${e.grace ? `<grace${e.slash === false ? '' : ' slash="yes"'}/>` : ''}${i ? '<chord/>' : ''}${pitch}${e.grace ? '' : `<duration>${d}</duration>`}${n.tie ? '<tie type="start"/>' : ''}${tail}${e.heads ? `${e.heads === 'beats' ? '<stem>none</stem>' : ''}<notehead>slash</notehead>` : ''}${(i === 0 && nt) || n.string || n.play ? `<notations>${i ? '' : nt}${n.play === 'slide' ? '<slide type="start"/>' : ''}${n.string || n.play ? `<technical>${n.string ? `<string>${n.string}</string>` : ''}${n.play === 'hammer' ? '<hammer-on type="start">H</hammer-on>' : typeof n.play === 'number' ? `<bend><bend-alter>${n.play}</bend-alter></bend>` : ''}</technical>` : ''}</notations>` : ''}${i === 0 ? ly : ''}</note>`
+            o += `<note>${e.grace ? `<grace${e.slash === false ? '' : ' slash="yes"'}/>` : ''}${i ? '<chord/>' : ''}${pitch}${e.grace ? '' : `<duration>${d}</duration>`}${n.tie ? '<tie type="start"/>' : ''}${tail}${e.heads ? `${e.heads === 'beats' ? '<stem>none</stem>' : ''}<notehead>slash</notehead>` : n.spoken ? '<notehead>x</notehead>' : ''}${(i === 0 && nt) || n.string || n.play ? `<notations>${i ? '' : nt}${n.play === 'slide' ? '<slide type="start"/>' : ''}${n.string || n.play ? `<technical>${n.string ? `<string>${n.string}</string>` : ''}${n.play === 'hammer' ? '<hammer-on type="start">H</hammer-on>' : typeof n.play === 'number' ? `<bend><bend-alter>${n.play}</bend-alter></bend>` : ''}</technical>` : ''}</notations>` : ''}${i === 0 ? ly : ''}</note>`
           })
           o += e.after ?? ''
         }
@@ -178,7 +179,7 @@ export function fromMei(src: string): Score {
                 if (w != null) acc.set(k, MEI_ACC[w] ?? 0)
                 const alter = w != null ? (MEI_ACC[w] ?? 0) : g != null ? (MEI_ACC[g] ?? 0) : (acc.get(k) ?? keyAlter(key, step))
                 const id = x.getAttribute('xml:id') ?? x.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'id')
-                ev.notes.push({ step, octave, alter, tie: /[im]/.test(x.getAttribute('tie') ?? c.getAttribute('tie') ?? '') || (!!id && tieFrom.has(id)) })
+                ev.notes.push({ step, octave, alter, tie: /[im]/.test(x.getAttribute('tie') ?? c.getAttribute('tie') ?? '') || (!!id && tieFrom.has(id)), spoken: x.getAttribute('head.shape') === 'x' })
               }
               for (const v of kids(c, 'verse')) {
                 const sy = kid(v, 'syl')

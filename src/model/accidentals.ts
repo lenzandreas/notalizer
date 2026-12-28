@@ -16,8 +16,8 @@ export function accidentals(s: Score, part: number, staff: number, m: number): S
   p.measures[m].staves[staff].forEach((v, vi) => {
     let t = 0
     v.forEach((e, i) => {
-      e.graces?.forEach((g) => g.notes.forEach((n) => list.push({ t: t - 1, v: vi, n, first: false })))
-      e.notes.forEach((n) => list.push({ t, v: vi, n, first: i === 0 }))
+      e.graces?.forEach((g) => g.notes.forEach((n) => !n.spoken && list.push({ t: t - 1, v: vi, n, first: false })))
+      e.notes.forEach((n) => !n.spoken && list.push({ t, v: vi, n, first: i === 0 }))
       t += evTicks(e, len)
     })
   })

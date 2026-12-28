@@ -37,7 +37,7 @@ export function alike(a: Score, b: Score): number {
           st.forEach((v) => {
             let tick = 0
             for (const e of v) {
-              for (const n of e.notes) out.set(tick, (out.get(tick) ?? new Set()).add((midiOf(n) + p.transpose.chrom + 1200) % 12))
+              for (const n of e.notes) if (!n.spoken) out.set(tick, (out.get(tick) ?? new Set()).add((midiOf(n) + p.transpose.chrom + 1200) % 12))
               tick += evTicks(e, measureLen(s, m))
             }
           }),

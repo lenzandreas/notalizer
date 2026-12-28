@@ -3,7 +3,7 @@ import * as E from '../model/edit'
 import { DYNAMICS, type Artic, type Base } from '../model/types'
 import { openLyrics } from './actions'
 import { Btn, Menu } from './bits'
-import { AccidentalIcon, DotIcon, GraceIcon, HairpinIcon, InsertIcon, NoteIcon, RepitchIcon, RestIcon, SlurIcon, TieIcon, TripletIcon } from './icons'
+import { AccidentalIcon, DotIcon, GraceIcon, HairpinIcon, InsertIcon, NoteIcon, RepitchIcon, RestIcon, SlurIcon, SpokenIcon, TieIcon, TripletIcon } from './icons'
 import * as S from './store'
 import { useStore } from './store'
 
@@ -74,7 +74,7 @@ export function NoteBar() {
   const s = useStore((x) => x)
   const ev = S.selEvent(s)?.ev
   const one = ev && s.sel.kind === 'ev' ? S.sounding(ev, s.sel.note) : []
-  const alt = s.write ? s.alter : one.length === 1 ? one[0].alter : undefined
+  const alt = s.write ? s.alter : one.length === 1 && !one[0].spoken ? one[0].alter : undefined
   const none = !S.hasSel(s)
   return (
     <div className="notebar" role="toolbar" aria-label="Notes">
@@ -124,6 +124,9 @@ export function NoteBar() {
       </Btn>
       <Btn tip="Grace note before the note (/)" disabled={s.sel.kind !== 'ev' || !ev?.notes.length} on={!!ev?.graces?.length && s.sel.kind === 'ev'} onClick={S.grace}>
         <GraceIcon />
+      </Btn>
+      <Btn tip="Spoken, not sung (Y)" disabled={none} on={!!ev?.notes.some((n) => n.spoken)} onClick={S.speak}>
+        <SpokenIcon />
       </Btn>
       <Menu tip="Articulation and dynamics" disabled={none} face={<><em className="dyn">mf</em><ChevronDown className="tiny" /></>}>
         {ARTICS.map(([a, l]) => (

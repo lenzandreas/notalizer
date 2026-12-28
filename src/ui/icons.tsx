@@ -41,6 +41,13 @@ export const GraceIcon = () => (
     <path d="M19.4 17V4.5" strokeWidth="1.6" />
   </Svg>
 )
+/** A spoken note: an x on a stem */
+export const SpokenIcon = () => (
+  <Svg>
+    <path d="M7 14.500l7 6.500M14 14.500l-7 6.500" strokeWidth="1.9" />
+    <path d="M14 14.500V3.6" strokeWidth="1.6" />
+  </Svg>
+)
 export const DotIcon = ({ n }: { n: number }) => (
   <Svg>
     <ellipse cx="8" cy="14" rx="3.7" ry="2.7" transform="rotate(-20 8 14)" fill="currentColor" strokeWidth=".6" />

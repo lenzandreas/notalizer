@@ -2,13 +2,12 @@ import { WorkletSynthesizer } from 'spessasynth_lib'
 import { once } from '../io/once'
 import { chordMidi, transposeChord, type ChordName } from '../model/chords'
 import { beatTicks, meterTicks } from '../model/duration'
-import { drumOf, midiOf } from '../model/pitch'
 import { meterAt } from '../model/score'
-import { buildTimeline, WHEEL, wheelValue, type Timeline } from '../model/timeline'
+import { buildTimeline, soundOf, WHEEL, wheelValue, type Timeline } from '../model/timeline'
 import { tabKind } from '../model/tab'
 import type { Note, Score } from '../model/types'
 import type { Recording } from '../transcribe/client'
-import { audible, channelOf, CHORD_CHANNEL } from './offline'
+import { audible, channelFor, channelOf, CHORD_CHANNEL } from './offline'
 import { Tape } from './tape'
 
 export const BASE = import.meta.env.BASE_URL
@@ -211,7 +210,7 @@ export class Player {
       const at = ctxOf(n.t)
       if (at > horizon || n.t >= end - 1e-4) break
       if (!audible(score, n.part) || (sound === 'recording' && tl.runs.some((r) => n.t > r.t - 1e-3 && n.t < r.end - 1e-3))) continue
-      const ch = channelOf(score, n.part)
+      const ch = channelFor(score, n)
       synth.noteOn(ch, n.midi, Math.max(1, Math.round(n.vel * 110)), { time: at })
       synth.noteOff(ch, n.midi, { time: ctxOf(Math.min(n.t + n.dur, end)) })
     }
@@ -267,11 +266,11 @@ export class Player {
     this.setScore(s)
     this.mix()
     const p = s.parts[part]
-    const ch = channelOf(s, part)
     const t = this.now()
     for (const n of notes) {
-      const midi = p.percussion ? drumOf(n).midi : midiOf(n) + p.transpose.chrom
-      this.synth.noteOn(ch, midi, 85, { time: t })
+      const { midi, vel, spoken } = soundOf(p, n, 85)
+      const ch = channelFor(s, { part, spoken })
+      this.synth.noteOn(ch, midi, Math.max(1, Math.round(vel)), { time: t })
       this.synth.noteOff(ch, midi, { time: t + 0.35 })
     }
   }

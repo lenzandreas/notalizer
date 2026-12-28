@@ -111,7 +111,7 @@ export function fromMuseScore(src: string): Score {
       }
       tabBars.forEach((me, m) => {
         for (const ne of me.getElementsByTagName('Note')) {
-          const key = `${m}:${(num(ne, 'pitch') ?? 0) % 12}`
+          const key = `${m}:${(num(ne, 'pitch') ?? 0) % 12}${isX(ne, version) ? 'x' : ''}`
           const at = num(ne, 'string')
           picked.set(key, [...(picked.get(key) ?? []), { ...(at !== undefined && { string: at + 1 }), play: playOf(ne, legato) }])
         }
@@ -265,7 +265,7 @@ export function fromMuseScore(src: string): Score {
                 t.last = ev
               }
               notesOf(e, ev, chrom, drums, version)
-              kids(e, 'Note').forEach((ne, i) => !drums && ev.notes[i] && Object.assign(ev.notes[i], picked.get(`${m}:${(num(ne, 'pitch') ?? 0) % 12}`)?.shift()))
+              kids(e, 'Note').forEach((ne, i) => !drums && ev.notes[i] && Object.assign(ev.notes[i], picked.get(`${m}:${(num(ne, 'pitch') ?? 0) % 12}${ev.notes[i].spoken ? 'x' : ''}`)?.shift()))
               for (const l of kids(e, 'Lyrics')) (ev.lyrics ??= []).push({ verse: num(l, 'no') ?? 0, text: words(kid(l, 'text')), syl: text(l, 'syllabic') ?? 'single' })
               let nt = ''
               for (const a of kids(e, 'Articulation')) {
@@ -379,6 +379,8 @@ function playOf(ne: Element, legato: Set<Element>): Play | undefined {
   const by = Math.max(0, ...kids(kid(ne, 'Bend'), 'point').map((p) => Number(p.getAttribute('pitch')) || 0)) / 50
   return by > 0 ? (Math.max(1, Math.min(3, Math.round(by))) as Play) : undefined
 }
+/** Version 2 has numbers for the shapes of note heads */
+const isX = (ne: Element, version: number) => (version < 3 ? text(ne, 'head') === '1' : /^(cross|xcircle|withx)$/.test(text(ne, 'head') ?? ''))
 function notesOf(e: Element, ev: XEvent, chrom: number, drums: boolean, version: number) {
   for (const ne of kids(e, 'Note')) {
     const midi = num(ne, 'pitch') ?? 60
@@ -391,7 +393,7 @@ function notesOf(e: Element, ev: XEvent, chrom: number, drums: boolean, version:
     }
     // the file stores sounding pitch; tpc2 is the written spelling of transposing instruments
     const p = fromTpc((chrom && num(ne, 'tpc2')) || (num(ne, 'tpc') ?? 14))
-    ev.notes.push({ ...p, octave: Math.round((midi - chrom - midiOf({ ...p, octave: 0 })) / 12), tie })
+    ev.notes.push({ ...p, octave: Math.round((midi - chrom - midiOf({ ...p, octave: 0 })) / 12), tie, spoken: isX(ne, version) })
   }
 }
 function harmony(e: Element, box?: Element, offset = 0): string {

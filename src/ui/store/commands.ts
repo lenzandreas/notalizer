@@ -48,6 +48,15 @@ export function move(dir: number, how: E.Move) {
   edit((d) => E.movePitch(d, ids, noteId(), dir, how), { key: `move-${ids[0]}` })
   if (ids.length === 1) preview()
 }
+/** Selected notes are spoken, or sung again */
+export function speak() {
+  const ids = reach(true).flat()
+  const list = ids.map((i) => findEvent(state.score, i)!).filter((f) => f.ev.notes.length)
+  if (!list.length) return hasSel() ? undefined : toast('Select the notes first.')
+  if (list.every((f) => state.score.parts[f.pos.part].percussion)) return toast('Drums are not sung.')
+  edit((d) => E.toggleSpoken(d, ids))
+  preview()
+}
 export function alter(a: number) {
   if (state.write) {
     const last = selEvent()

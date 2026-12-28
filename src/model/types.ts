@@ -22,6 +22,8 @@ export interface Note extends Pitch {
   string?: number
   /** How it is played on a string */
   play?: Play
+  /** Spoken, not sung: an x at its place in the staff, without a pitch to be heard. Drums have their own signs. */
+  spoken?: true
 }
 /** A hammer-on or pull-off or a slide to the next note, or a bend by so many semitones */
 export type Play = 'hammer' | 'slide' | 1 | 2 | 3

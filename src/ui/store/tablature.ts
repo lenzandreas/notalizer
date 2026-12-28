@@ -47,6 +47,7 @@ function tabNote() {
   const { part } = f.pos
   if (!tabKind(state.score.parts[part])) return toast('Press I to show tablature first.')
   const list = sounding(f.ev, noteId())
+  if (list[0].spoken) return toast('Spoken notes are not played on a string.')
   if (list.length > 1) return toast('Click one note of the chord first.')
   return { part, note: list[0] }
 }
