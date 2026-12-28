@@ -3,6 +3,7 @@ import { setLyric } from './edit'
 import { countWords, fitWords, kindOf, singable, sung, versesOf, wordsAt, type Kind, type Slot, type Sung } from './lyrics'
 import { lineNotes, notesOf, passes, type Pass } from './passes'
 import { iterVoice } from './score'
+import { heard, relay, spansOf, tokens, type Heard } from './relay'
 import { languageOf, type Lang } from './syllables'
 import type { Loc, Score, Syllable } from './types'
 
@@ -12,18 +13,23 @@ export interface Chunk {
   /** The same as `words`, to be read */
   text: string[]
   words: Sung[]
+  /** The lines as they were typed */
+  raw: string[]
   to: Goal
+  /** Where these words are now */
+  from?: Goal
 }
 /** A line under the notes from a bar on, the text after the music, or nowhere because these words are there already or not wanted */
 export type Goal = { start: number; line: number } | 'text' | 'same' | 'none'
 interface Line {
   text: string
+  raw?: string
   words: Sung[]
   stanza: number
   /** The first line of its stanza */
   first: boolean
 }
-const letters = (text: string[]) => text.join('').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+export const letters = (text: string[]) => text.join('').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 /** Words with their syllables put together again */
 export const joined = (list: Syllable[]): string => list.map((x) => x.text + (x.syl === 'begin' || x.syl === 'middle' ? '' : ' ')).join('').trim()
 
@@ -69,9 +75,11 @@ function match(lines: Line[], list: Pass[], kinds: (p: Pass) => Kind | undefined
       }
     }
   }
-  const later = (i: number) => new Set(lines.slice(i).map((l) => l.stanza)).size * LEFT
-  let end = 0
-  for (let i = 0; i <= N; i++) if (cost[P][i] + later(i) < cost[P][end] + later(end)) end = i
+  // the rest of a stanza should not stay behind
+  const later = (i: number) => new Set(lines.slice(i).map((l) => l.stanza)).size * LEFT + cut(i)
+  // at first something goes under the notes, even if it suits them badly
+  let end = skip === SKIP.first ? 1 : 0
+  for (let i = end; i <= N; i++) if (cost[P][i] + later(i) < cost[P][end] + later(end)) end = i
   const out: number[] = []
   for (let p = P; p > 0; p--) {
     out.unshift(end)
@@ -83,7 +91,7 @@ function match(lines: Line[], list: Pass[], kinds: (p: Pass) => Kind | undefined
  * Deals the stanzas out in playing order. What is left begins again from the start on the next line, as further verses do.
  * At most `under` lines go under the notes; the others are text.
  */
-export function deal(s: Score, list: Pass[], stanzas: { text: string; words: Sung[] }[][], o: { heads?: (Kind | undefined)[]; numbered?: boolean; under: number }): Chunk[] {
+export function deal(s: Score, list: Pass[], stanzas: { text: string; raw?: string; words: Sung[] }[][], o: { heads?: (Kind | undefined)[]; numbered?: boolean; under: number }): Chunk[] {
   let lines = stanzas.flatMap((x, stanza) => x.map((l, i): Line => ({ ...l, stanza, first: !i })))
   // what comes twice is a chorus
   const all = stanzas.map((x) => letters(x.map((l) => l.text)))
@@ -97,7 +105,7 @@ export function deal(s: Score, list: Pass[], stanzas: { text: string; words: Sun
       let j = i + 1
       while (j < part.length && !part[j].first) j++
       const text = part.slice(i, j).map((l) => l.text)
-      out.push({ stanza: part[i].stanza, text, words: part.slice(i, j).flatMap((l) => l.words), to: to(letters(text)) })
+      out.push({ stanza: part[i].stanza, text, words: part.slice(i, j).flatMap((l) => l.words), raw: part.slice(i, j).map((l) => l.raw ?? l.text), to: to(letters(text)) })
       i = j
     }
   }
@@ -128,35 +136,57 @@ export function deal(s: Score, list: Pass[], stanzas: { text: string; words: Sun
   add(lines, () => 'text')
   return out.sort((a, b) => a.stanza - b.stanza)
 }
-/** Puts the words where they were dealt to; returns how many syllables had no room. */
-export function layWords(s: Score, list: Pass[], chunks: Chunk[], o: { lang?: Lang; count?: boolean; append?: boolean } = {}): number {
+export const keyOf = (g: Goal): string => (typeof g === 'string' ? g : `${g.start}.${g.line}`)
+/**
+ * Puts the words where they were dealt to; returns how many syllables had no room. With the text as it was before, words
+ * that are still the same stay on their notes, and what is no longer in the text goes.
+ */
+export function layWords(s: Score, list: Pass[], chunks: Chunk[], o: { lang?: Lang; count?: boolean; append?: boolean; was?: { raw: string[]; to: Goal }[] } = {}): number {
   let left = 0
-  const goals = new Map<string, { start: number; line: number; words: Sung[] }>()
+  const goals = new Map<string, { start: number; line: number; chunks: Chunk[] }>()
   for (const c of chunks) {
     if (typeof c.to === 'string') continue
-    const key = `${c.to.start}.${c.to.line}`
-    goals.set(key, { ...c.to, words: [...(goals.get(key)?.words ?? []), ...c.words] })
+    const key = keyOf(c.to)
+    goals.set(key, { ...c.to, chunks: [...(goals.get(key)?.chunks ?? []), c] })
+  }
+  const old = new Map<string, Heard & { before: string[] }>()
+  for (const { raw, to } of o.was ?? []) {
+    if (typeof to === 'string') continue
+    const x = old.get(keyOf(to)) ?? { ...heard(s, list, to.start, to.line), before: [] }
+    x.before.push(...raw.flatMap(tokens))
+    old.set(keyOf(to), x)
+  }
+  const fit = (notes: Slot[], words: Sung[]) => (o.count ? countWords(notes, words) : fitWords(notes, words, o.lang))
+  const put = (n: Slot, line: number, x: Syllable | null) => {
+    if (JSON.stringify(n.ev.lyrics?.[line] ?? null) !== JSON.stringify(x)) setLyric(s, n.ev.id, line, x)
   }
   const laid: { start: number; got: Map<string, Syllable | undefined> }[] = []
-  for (const { start, line, words } of [...goals.values()].sort((a, b) => a.line - b.line)) {
+  const rows = [...goals.values()].sort((a, b) => a.line - b.line).map(({ start, line, chunks: own }) => {
     const notes = notesOf(list, start, line)
-    const r = wordsAt(words, o.count ? countWords(notes, words) : fitWords(notes, words, o.lang))
+    const words = own.flatMap((c) => c.words)
+    const from = new Set(own.map((c) => c.from && keyOf(c.from)))
+    const before = from.size === 1 ? old.get([...from][0] ?? '') : undefined
+    const kept = before && relay(before, before.before, notes, own.flatMap((c) => c.raw.flatMap(tokens)), words, fit)
+    if (kept) left += kept.left
+    if (kept) return { start, line, notes, got: kept.got }
+    const r = wordsAt(words, fit(notes, words))
     left += r.left
-    const got = new Map(notes.map((n, i) => [n.ev.id, r.by.get(i)]))
+    return { start, line, notes, got: notes.map((_, i) => r.by.get(i)) }
+  })
+  for (const { to } of o.was ?? []) if (typeof to === 'object' && !goals.has(keyOf(to))) for (const n of old.get(keyOf(to))!.notes) put(n, to.line, null)
+  for (const { start, line, notes, got: row } of rows) {
+    const got = new Map(notes.map((n, i) => [n.ev.id, row[i]]))
     // the same words as in another line are written once: the stretch itself and its endings each by themselves
-    const spans = new Map<string, string[]>()
-    for (const n of notes) {
-      const key = s.measures[n.pos.m].volta?.join() ?? ''
-      spans.set(key, [...(spans.get(key) ?? []), n.ev.id])
-    }
     const lean = new Map(got)
-    for (const ids of spans.values())
+    for (const span of spansOf(s, notes)) {
+      const ids = span.map((i) => notes[i].ev.id)
       if (laid.some((x) => x.start === start && ids.every((id) => x.got.has(id) && x.got.get(id)?.text === got.get(id)?.text))) ids.forEach((id) => lean.set(id, undefined))
+    }
     laid.push({ start, got })
-    for (const n of notes) setLyric(s, n.ev.id, line, lean.get(n.ev.id) ?? null)
+    for (const n of notes) put(n, line, lean.get(n.ev.id) ?? null)
   }
   const text = chunks.filter((c) => c.to === 'text').map((c) => c.text.join('\n'))
-  if (text.length) s.verses = o.append ? [...(s.verses ?? []), ...text] : text
+  if (o.was || text.length) s.verses = o.append ? [...(s.verses ?? []), ...text] : text.length ? text : undefined
   return left
 }
 
@@ -169,19 +199,20 @@ export function voiceWithWords(s: Score): Loc | undefined {
         for (const { ev } of iterVoice(s, l)) if (ev.lyrics?.some(Boolean)) return l
       }
 }
-/** A verse under the notes as lines of text */
-export function verseText(s: Score, l: Loc, line: number): string {
+/** Divides words into lines: after a sentence, and at rests */
+export function inLines(row: { x?: Syllable | null; rest: number }[]): Syllable[][] {
   const lines: Syllable[][] = [[]]
-  for (const n of lineNotes(s, l, line)) {
-    const x = n.ev.lyrics?.[line]
+  for (const { x, rest } of row) {
     let now = lines[lines.length - 1]
     const last = now[now.length - 1]
     const whole = !last || last.syl === 'single' || last.syl === 'end'
-    if (last && whole && ((n.rest && now.length > 3) || (/[.!?;:…]\W*$/.test(last.text) && now.length > 2) || (/[,–—]\W*$/.test(last.text) && now.length > 4))) lines.push((now = []))
+    if (last && whole && ((rest && now.length > 3) || (/[.!?;:…]\W*$/.test(last.text) && now.length > 2) || (/[,–—]\W*$/.test(last.text) && now.length > 4))) lines.push((now = []))
     if (x?.text) now.push(x)
   }
-  return lines.map(joined).filter(Boolean).join('\n')
+  return lines.filter((l) => l.length)
 }
+/** A verse under the notes as lines of text */
+export const verseText = (s: Score, l: Loc, line: number): string => inLines(lineNotes(s, l, line).map((n) => ({ x: n.ev.lyrics?.[line], rest: n.rest }))).map(joined).filter(Boolean).join('\n')
 /** Takes the last verse from under the notes and puts it before the ones after the music. */
 export function verseToText(s: Score): void {
   const l = voiceWithWords(s)
@@ -201,7 +232,7 @@ export function verseToNotes(s: Score): number {
   // where the verse before it stands
   const start = (list.find((p) => p.notes.some((n) => n.ev.lyrics?.[line - 1]?.text)) ?? list[0]).start
   const lang = languageOf(text) ?? languageOf(line ? verseText(s, l, 0) : '') ?? 'en'
-  const left = layWords(s, list, [{ stanza: 0, text: [], words: sung(text.split('\n'), lang), to: { start, line } }], { lang })
+  const left = layWords(s, list, [{ stanza: 0, text: [], words: sung(text.split('\n'), lang), raw: [], to: { start, line } }], { lang })
   s.verses = rest.length ? rest : undefined
   return left
 }

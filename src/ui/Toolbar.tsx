@@ -1,6 +1,7 @@
 import { AudioLines, ChevronDown, CircleHelp, Disc3, Download, FileImage, Menu as MenuIcon, Mic, Moon, PanelRight, Pencil, PianoIcon, Redo2, Sun, TypeOutline, Undo2 } from 'lucide-react'
 import * as E from '../model/edit'
 import { DYNAMICS, type Artic, type Base } from '../model/types'
+import { openLyrics } from './actions'
 import { Btn, Menu } from './bits'
 import { AccidentalIcon, DotIcon, GraceIcon, HairpinIcon, InsertIcon, NoteIcon, RepitchIcon, RestIcon, SlurIcon, TieIcon, TripletIcon } from './icons'
 import * as S from './store'
@@ -168,8 +169,8 @@ export function NoteBar() {
           </>
         }
       >
-        <button type="button" onClick={() => S.set({ dialog: 'lyrics' })}>
-          Paste or type a text… <kbd>Shift L</kbd>
+        <button type="button" onClick={() => openLyrics()}>
+          All the words as a text <kbd>Shift L</kbd>
         </button>
         <button type="button" onClick={() => S.startLyrics()}>
           Type note by note <kbd>L</kbd>

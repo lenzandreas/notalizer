@@ -1,8 +1,9 @@
-import { Guitar, Headphones, ListMusic, SlidersHorizontal, SquarePen, X } from 'lucide-react'
+import { Guitar, Headphones, ListMusic, SlidersHorizontal, SquarePen, TypeOutline, X } from 'lucide-react'
 import { Btn } from './bits'
 import * as S from './store'
 import { useStore, type Panel as PanelId } from './store'
 import { EditPanel } from './panels/EditPanel'
+import { LyricsPanel } from './panels/LyricsPanel'
 import { ScorePanel } from './panels/ScorePanel'
 import { PartsPanel } from './panels/PartsPanel'
 import { ChordsPanel } from './panels/ChordsPanel'
@@ -10,6 +11,7 @@ import { PracticePanel } from './panels/PracticePanel'
 
 const TABS: [PanelId, string, typeof SquarePen][] = [
   ['edit', 'Edit', SquarePen],
+  ['lyrics', 'Lyrics', TypeOutline],
   ['score', 'Score', SlidersHorizontal],
   ['parts', 'Parts', ListMusic],
   ['chords', 'Chords', Guitar],
@@ -33,6 +35,7 @@ export function Panel() {
       </nav>
       <div className="content" role="tabpanel">
         {panel === 'edit' && <EditPanel />}
+        {panel === 'lyrics' && <LyricsPanel />}
         {panel === 'score' && <ScorePanel />}
         {panel === 'parts' && <PartsPanel />}
         {panel === 'chords' && <ChordsPanel />}

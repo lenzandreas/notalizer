@@ -166,6 +166,8 @@ export interface Score {
   copyright: string
   /** Further verses as text, printed after the music and counted on from those under the notes */
   verses?: string[]
+  /** All the words as they were typed, as they are sung. The notes have the last say, see model/song-text.ts. */
+  words?: string
   settings: ScoreSettings
   measures: MeasureInfo[]
   parts: Part[]

@@ -1,6 +1,6 @@
 import * as E from '../model/edit'
 import type { Base, Step } from '../model/types'
-import { print } from './actions'
+import { openLyrics, print } from './actions'
 import * as S from './store'
 
 /** Shown in the help dialog. */
@@ -52,7 +52,7 @@ export const HELP: [string, [string, string][]][] = [
     ['W', 'Tablature: hammer-on or pull-off, slide, bends, none'],
     ['L', 'Lyrics from the selected note'],
     ['Insert', 'While typing lyrics: push later words back'],
-    ['Shift + L', 'Lyrics from a text'],
+    ['Shift + L', 'All the lyrics as a text'],
     ['Space', 'Play or pause'],
     ['Shift + Space', 'Play from the start'],
     ['P', 'Loop the selected bars'],
@@ -182,7 +182,7 @@ export function onKey(e: KeyboardEvent) {
     case 'k':
       return done(), S.startChord()
     case 'l':
-      return done(), e.shiftKey ? S.set({ dialog: 'lyrics' }) : S.startLyrics()
+      return done(), e.shiftKey ? openLyrics() : S.startLyrics()
     case 'm':
       return S.practice({ metronome: !s.metronome })
     case 'p':

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { clearVerse, countWords, fitWords, hyphenated, languageOf, placeWords, readWords, singable, sung } from '../src/model/lyrics'
+import { setLyric } from '../src/model/edit'
+import { countWords, fitWords, languageOf, readWords, singable, sung, wordsAt, type Slot, type Sung } from '../src/model/lyrics'
 import { shiftWords } from '../src/model/verses'
 import { validate } from '../src/model/score'
 import { syllables, type Lang } from '../src/model/syllables'
@@ -8,10 +9,15 @@ import type { Score } from '../src/model/types'
 
 const loc = { part: 0, staff: 0, voice: 0 }
 const under = (s: Score, verse = 0) => singable(s, loc).map(({ ev }) => ev.lyrics?.[verse]?.text ?? '_').join(' ')
+const placeWords = (s: Score, notes: Slot[], words: Sung[], at: number[]) => {
+  const { by, left } = wordsAt(words, at)
+  notes.forEach((n, i) => setLyric(s, n.ev.id, 0, by.get(i) ?? null))
+  return left
+}
 const paste = (s: Score, text: string, lang: Lang, from?: string) => {
   const notes = singable(s, loc, from)
   const words = readWords(text).stanzas.flatMap((x) => sung(x, lang))
-  return placeWords(s, notes, words, fitWords(notes, words, lang), 0)
+  return placeWords(s, notes, words, fitWords(notes, words, lang))
 }
 
 describe('syllables', () => {
@@ -41,24 +47,18 @@ describe('pasted text', () => {
   })
   it('finds numbered verses', () => {
     const r = readWords('1. Stille Nacht\nheilige Nacht\n2. Hirten erst')
-    expect(r).toEqual({ stanzas: [['Stille Nacht', 'heilige Nacht'], ['Hirten erst']], numbered: true })
+    expect(r).toEqual({ stanzas: [['Stille Nacht', 'heilige Nacht'], ['Hirten erst']], numbered: true, titles: ['1.', '2.'] })
   })
   it('reads other ways to write syllables', () => {
     const show = (t: string) => sung([t]).map((x) => x.text + ':' + x.syl).join(' ')
     expect(show('A- ma- zing grace')).toBe('A:begin ma:middle zing:end grace:single')
     expect(show('A-ma-_ zing')).toBe('A:begin ma:middle zing:end')
     expect(sung(['love — my « dear »']).map((x) => x.text)).toEqual(['love —', 'my', '«dear»'])
-    expect(hyphenated([['A-ma-_ zing grace_ is']], 'en')).toBe('A-ma-_ zing grace_ is')
   })
   it('knows the language', () => {
     expect(languageOf('Stille Nacht, heilige Nacht, alles schläft')).toBe('de')
     expect(languageOf('Amazing grace, how sweet the sound')).toBe('en')
     expect(languageOf('Une belle histoire dans la nuit')).toBe('fr')
-  })
-  it('shows hyphens that read back the same', () => {
-    const text = hyphenated([['Amazing grace! How sweet the sound']], 'en')
-    expect(text).toBe('A-ma-zing grace! How sweet the sound')
-    expect(sung([text]).map((x) => x.syl)).toEqual(sung(['Amazing grace! How sweet the sound'], 'en').map((x) => x.syl))
   })
 })
 describe('placing', () => {
@@ -76,7 +76,7 @@ describe('placing', () => {
     const s = tune()
     const notes = singable(s, loc)
     const words = sung(['A-_ men _ so be it'])
-    placeWords(s, notes, words, countWords(notes, words), 0)
+    placeWords(s, notes, words, countWords(notes, words))
     expect(under(s)).toBe('A _ men _ so be it _')
   })
   it('reports what has no room', () => {
@@ -88,13 +88,11 @@ describe('placing', () => {
     const s = tune()
     const notes = singable(s, loc)
     const words = sung(['a b c d _ e f g'])
-    placeWords(s, notes, words, countWords(notes, words), 0)
+    placeWords(s, notes, words, countWords(notes, words))
     expect(shiftWords(s, loc, notes[1].ev.id, 0, 1)).toEqual({})
     expect(under(s)).toBe('a _ b c d e f g')
     expect(shiftWords(s, loc, notes[1].ev.id, 0, 1)).toBeUndefined()
     expect(shiftWords(s, loc, notes[2].ev.id, 0, -1)).toEqual({})
     expect(under(s)).toBe('a b c d _ e f g')
-    clearVerse(s, loc, 0)
-    expect(under(s)).toBe('_ _ _ _ _ _ _ _')
   })
 })

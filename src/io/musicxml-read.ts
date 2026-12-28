@@ -50,6 +50,7 @@ export function fromMusicXml(src: string): Score {
     lyricist: creator('lyricist', 'poet', 'words'),
     copyright: text(ident, 'rights') ?? '',
     ...(own.get('notalizer-verses') && { verses: own.get('notalizer-verses')!.split(/\n{2,}/) }),
+    ...(own.get('notalizer-words') && { words: own.get('notalizer-words')! }),
     settings: { ...DEFAULT_SETTINGS },
     measures: [],
     parts: [],
