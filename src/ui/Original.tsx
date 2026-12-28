@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { player } from '../audio/player'
 import type { Pictures } from '../omr/pdfjs'
 import type { Place } from '../omr/page'
-import { Btn, Menu, size, useZoomWheel } from './bits'
+import { Btn, Menu, size, useMedia, useZoomWheel } from './bits'
 import type { Original as Stored } from './library'
 import { barAt, runs } from './places'
 import * as S from './store'
@@ -12,6 +12,8 @@ import { useStore } from './store'
 
 /** Narrower than this, a page is hard to read */
 const LEAST = 640
+/** Whether the window has room for two halves side by side */
+export const useRoom = () => useMedia('(min-width: 700px)')
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 
 interface Leaves {
@@ -60,7 +62,8 @@ export function Original() {
   const file = useStore((s) => s.original)!
   const places = file.places!
   const score = useStore((s) => s.score)
-  const beside = useStore((s) => s.beside)
+  const roomy = useRoom()
+  const beside = useStore((s) => s.beside) && roomy
   const sel = useStore((s) => s.sel)
   const caret = useStore((s) => s.caret)
   const leaves = useLeaves(file)
@@ -142,9 +145,11 @@ export function Original() {
           <Btn tip="Larger original" disabled={zoom >= 4} onClick={() => scale(zoom * 1.2)}>
             <ZoomIn />
           </Btn>
-          <Btn tip={beside ? 'Original above the score' : 'Original beside the score'} onClick={() => S.setBeside(!beside)}>
-            {beside ? <Rows2 /> : <Columns2 />}
-          </Btn>
+          {roomy && (
+            <Btn tip={beside ? 'Original above the score' : 'Original beside the score'} onClick={() => S.setBeside(!beside)}>
+              {beside ? <Rows2 /> : <Columns2 />}
+            </Btn>
+          )}
           <Menu tip="More" face={<Ellipsis />}>
             <button type="button" onClick={() => void S.dropOriginal()}>
               <Trash2 size={17} /> Remove the original from this browser ({size(file.data.byteLength)})

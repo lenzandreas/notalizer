@@ -63,7 +63,7 @@ export function measureGeometry(root: HTMLElement, zoom: number): Geometry {
       // its lines are 1.75 times as far apart as those of a staff
       staves.push({ m, part, staff: 0, x, w: Math.max(...paths.map((b) => b.x + b.w)) - x, top: tab.top, bottom, gap: tab.gap / 1.75, tab: { ...tab, only: true }, page })
     })
-    pg.querySelectorAll('g.chord, g.tabGrp, g.rest, g.mRest, g.note, g.harm, g.fret').forEach((g) => {
+    pg.querySelectorAll('g.chord, g.tabGrp, g.rest, g.mRest, g.note, g.harm, g.fret, g.verse').forEach((g) => {
       if (!g.id) return
       const head = g.classList.contains('note') ? (g.querySelector('.notehead') ?? g) : g
       items.set(g.id, box(head))

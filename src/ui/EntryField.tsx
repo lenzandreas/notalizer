@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { chordLabel } from '../model/chords'
 import { evTicks } from '../model/duration'
 import { findEvent, measureLen } from '../model/score'
+import { verseId } from '../io/mei'
 import { xOfTick, type Geometry } from './geometry'
 import * as S from './store'
 import { useStore } from './store'
@@ -38,8 +39,13 @@ export function EntryField({ geo }: { geo: Geometry }) {
     const sb = f && geo.staves.find((s) => s.m === f.pos.m && s.part === f.pos.part && s.staff === f.pos.staff)
     if (!b || !sb) return null
     gap = sb.gap
-    x = b.x - 4
-    y = (sb.tab?.only ? sb.bottom + gap * 1.6 : Math.max(sb.top + gap * 7, 0)) + entry.verse * gap * (sb.tab?.only ? 4.2 : 2.4)
+    // in line with the words that are there already
+    const row = geo.staves.filter((s) => s.part === sb.part && s.staff === sb.staff && Math.abs(s.top - sb.top) < gap)
+    const word = (ev: string) => geo.items.get(verseId(ev, entry.verse))
+    const own = word(entry.ev)
+    const words = own ?? row.flatMap((s) => score.parts[s.part].measures[s.m].staves[s.staff].flat()).map((e) => word(e.id)).find(Boolean)
+    x = (own ?? b).x - 4
+    y = words ? words.y - 2 : (sb.tab?.only ? sb.bottom + gap * 1.6 : sb.top + gap * 7) + entry.verse * gap * (sb.tab?.only ? 4.2 : 2.4)
   } else {
     const sb = geo.staves.find((s) => s.m === entry.m && s.part === entry.part && s.staff === 0)
     if (!sb) return null
@@ -115,7 +121,7 @@ export function EntryField({ geo }: { geo: Geometry }) {
           }
         }}
       />
-      <small>{bad ? 'Not a chord name I know' : entry.kind === 'lyric' ? 'Space: next note · - : next syllable · ↓ verse' : 'Space: next beat · Tab: next bar'}</small>
+      <small className={bad ? '' : 'keys'} style={x > Math.max(...geo.staves.map((s) => s.x + s.w)) / 2 ? { right: 0 } : { left: 0 }}>{bad ? 'Not a chord name I know' : entry.kind === 'lyric' ? 'Space: next note · - : next syllable · ↓ verse' : 'Space: next beat · Tab: next bar'}</small>
     </div>
   )
 }

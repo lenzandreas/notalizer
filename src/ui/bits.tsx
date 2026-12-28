@@ -1,13 +1,24 @@
-import { Component, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type RefObject } from 'react'
+import { Component, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type RefObject } from 'react'
 import { X } from 'lucide-react'
 
-/** Size of a file */
 /** Seconds as minutes and seconds */
 export const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+/** Size of a file */
 export const size = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} kB` : `${(n / 1e6).toFixed(1)} MB`)
 
 export function Btn({ on, tip, className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean; tip?: string }) {
   return <button type="button" className={`btn ${className}`} aria-pressed={on} title={tip} aria-label={tip && typeof p.children !== 'string' ? tip.replace(/ \(.*\)$/, '') : undefined} {...p} />
+}
+/** Whether the window is like this now, as in the style sheet */
+export function useMedia(query: string): boolean {
+  const list = useMemo(() => matchMedia(query), [query])
+  return useSyncExternalStore(
+    (changed) => {
+      list.addEventListener('change', changed)
+      return () => list.removeEventListener('change', changed)
+    },
+    () => list.matches,
+  )
 }
 /** Zooming with Ctrl and the wheel, or by pinching a touchpad; React's own handler could not keep the browser from zooming too. */
 export function useZoomWheel(ref: RefObject<HTMLElement | null>, zoom: (by: number) => void) {

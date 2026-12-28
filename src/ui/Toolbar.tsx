@@ -157,7 +157,7 @@ export function NoteBar() {
           <>
             <TypeOutline />
             <span>Lyrics</span>
-            <ChevronDown className="small" />
+            <ChevronDown className="tiny" />
           </>
         }
       >

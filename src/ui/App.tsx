@@ -5,7 +5,7 @@ import { ExportDialog, HelpDialog, NewDialog, StartDialog, TransposeDialog } fro
 import { HumDialog } from './dialogs/Hum'
 import { LyricsDialog } from './dialogs/Lyrics'
 import { SongDialog } from './dialogs/Song'
-import { Original } from './Original'
+import { Original, useRoom } from './Original'
 import { Panel } from './Panel'
 import { ScoreView } from './ScoreView'
 import { onKey } from './shortcuts'
@@ -24,7 +24,8 @@ export function App() {
   const piano = useStore((s) => s.piano)
   const title = useStore((s) => s.score.title)
   const compare = useStore((s) => !!s.original?.places && s.compare)
-  const beside = useStore((s) => s.beside)
+  const roomy = useRoom()
+  const beside = useStore((s) => s.beside) && roomy
   const [over, setOver] = useState(false)
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'

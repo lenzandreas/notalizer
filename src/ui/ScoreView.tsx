@@ -4,7 +4,7 @@ import { player } from '../audio/player'
 import { durTicks, evTicks } from '../model/duration'
 import * as E from '../model/edit'
 import { CLEF_MID, keyAlter, pitchFromDia, pitchLabel } from '../model/pitch'
-import { barNumber, clefAt, eventAt, findEvent, iterVoice, measureLen, staffList } from '../model/score'
+import { barNumber, clefAt, eventAt, findEvent, isEmpty, iterVoice, measureLen, staffList } from '../model/score'
 import { slashAt } from '../model/slash'
 import { articId, tabId } from '../model/tab'
 import type { Engraving } from '../render/engrave'
@@ -38,8 +38,12 @@ export function ScoreView() {
   const busy = useRef(false)
   const want = useRef<{ score: typeof score; part: number | null; flow: number }>(undefined)
   const [room, setRoom] = useState(0)
+  const [height, setHeight] = useState(0)
   useEffect(() => {
-    const ob = new ResizeObserver(([e]) => setRoom(Math.round(e.contentRect.width / 20) * 20))
+    const ob = new ResizeObserver(([e]) => {
+      setRoom(Math.round(e.contentRect.width / 20) * 20)
+      setHeight(Math.round(e.contentRect.height))
+    })
     ob.observe(scroller.current!)
     return () => ob.disconnect()
   }, [])
@@ -113,7 +117,7 @@ export function ScoreView() {
     const st = corner && geo.staves.find((q) => q.m === corner.m && q.part === corner.part && q.staff === corner.staff)
     const b = st ? { y: st.top, h: st.gap * 4 } : id ? geo.items.get(id) : undefined
     if (b) reveal(scroller.current, b.y * zoom, b.h * zoom)
-  }, [sel, geo, zoom, playing])
+  }, [sel, geo, zoom, playing, height])
 
   const place = useCallback((e: { clientX: number; clientY: number }) => {
     const r = pages.current!.getBoundingClientRect()
@@ -247,18 +251,18 @@ export function ScoreView() {
     if (!s || onTab(s.sb, y)) return setGhost(undefined)
     setGhost({ x: xOfTick(geo, S.get().score, s.sb, s.tick, s.len, (q) => evTicks(q, s.len)), y: s.y, gap: s.sb.gap, label: S.get().rest ? 'Rest' : pitchLabel(s.p) })
   }
+  const up = () => {
+    drag.current = undefined
+    sweep.current = ''
+  }
   const dbl = (e: React.MouseEvent) => {
     const t = e.target as Element
     if (t.closest('g.harm, g.fret')) return S.startChord()
     const v = t.closest('g.verse')
     if (v) {
-      const id = v.closest('g.chord, g.tabGrp')?.id
-      const no = v.parentElement ? [...v.parentElement.querySelectorAll(':scope > g.verse')].indexOf(v) : 0
-      if (id) {
-        S.select(id)
-        S.startLyrics(Math.max(0, no))
-      }
-      return
+      const [, no, id] = /^ly-(\d+)-(.+)$/.exec(v.id)!
+      S.select(id)
+      return S.startLyrics(Number(no))
     }
     if (t.closest('g.pgHead')) S.set({ panel: 'score' })
   }
@@ -281,25 +285,18 @@ export function ScoreView() {
     return systemRuns({ ...geo, staves: geo.staves.filter((s) => rows.has(`${s.part}.${s.staff}`)) }, b.from, b.to)
   }, [geo, sel, score])
   const marks = useMemo(() => S.marked(score).flatMap((m) => systemRuns(geo, m, m)), [geo, score])
-  const empty = !score.parts.some((p) => p.measures.some((m) => m.staves.some((st) => st.some((v) => v.some((q) => q.notes.length)))))
 
   return (
     <div className="score">
     <Review />
     <div className="scroller" ref={scroller}>
-      <div className={`desk${write ? ' writing' : ''}${flow ? ' flow' : ''}`} onPointerDown={down} onPointerMove={moveP} onPointerUp={() => ((drag.current = undefined), (sweep.current = ''))} onPointerCancel={() => ((drag.current = undefined), (sweep.current = ''))} onPointerLeave={() => setGhost(undefined)} onDoubleClick={dbl}>
+      <div className={`desk${write ? ' writing' : ''}${flow ? ' flow' : ''}`} onPointerDown={down} onPointerMove={moveP} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => setGhost(undefined)} onDoubleClick={dbl}>
         <div className="stage">
         <div ref={pages} className="pages" />
         <div className="overlay" style={{ transform: `scale(${zoom})` }}>
-          {marks.map((b, i) => (
-            <div key={i} className="mark" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
-          ))}
-          {barBoxes.map((b, i) => (
-            <div key={i} className="bars" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
-          ))}
-          {loopBoxes.map((b, i) => (
-            <div key={i} className="loop" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
-          ))}
+          {Object.entries({ mark: marks, bars: barBoxes, loop: loopBoxes }).flatMap(([kind, list]) =>
+            list.map((b, i) => <div key={kind + i} className={kind} style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />),
+          )}
           {caretBox && <div className="caret" style={{ left: caretBox.x - 3, top: caretBox.sb.top - caretBox.sb.gap * 1.5, height: (caretBox.sb.tab?.only ? caretBox.sb.bottom - caretBox.sb.top : caretBox.sb.gap * 4) + caretBox.sb.gap * 3 }} />}
           {write && ghost && (
             <div className="ghost" style={{ left: ghost.x, top: ghost.y - ghost.gap / 2, width: ghost.gap * 1.3, height: ghost.gap }}>
@@ -314,7 +311,7 @@ export function ScoreView() {
         {error && <p className="wait bad">The score could not be displayed: {error}</p>}
       </div>
     </div>
-      {empty && art && !write && !entry && (
+      {art && isEmpty(score) && !write && !entry && (
         <div className="hint">
           <span className="keys">
             Press <kbd>N</kbd> and type note names <kbd>A</kbd>–<kbd>G</kbd>, or click the pencil and then the staff.
@@ -328,7 +325,7 @@ export function ScoreView() {
 
 function reveal(el: HTMLElement, y: number, h: number) {
   const top = el.scrollTop
-  const pad = 90
+  const pad = Math.min(90, el.clientHeight / 4)
   if (y - pad < top) el.scrollTo({ top: Math.max(0, y - pad), behavior: 'smooth' })
   else if (y + h + pad > top + el.clientHeight) el.scrollTo({ top: y + h + pad - el.clientHeight, behavior: 'smooth' })
 }
@@ -343,7 +340,7 @@ function Review() {
     <div className="review" role="region" aria-label="Marked bars">
       <p>
         {at < 0 ? (
-          list.length === 1 ? 'One bar is marked to look at again' : `${list.length} bars are marked to look at again`
+          list.length === 1 ? 'One bar to check' : `${list.length} bars to check`
         ) : (
           <>
             <b>Bar {barNumber(s.score, m)}</b>
@@ -391,7 +388,7 @@ function systemRuns(g: Geometry, a: number, b: number) {
     if (e) e.r = Math.max(e.r, st[0].x + st[0].w)
     else rows.set(key, { x: st[0].x, y, r: st[0].x + st[0].w, bottom })
   }
-  return [...rows.values()].map((r) => ({ x: r.x, y: r.y - 12, w: r.r - r.x, h: r.bottom - r.y + 24 }))
+  return [...rows.values()].map((r) => ({ x: r.x, y: r.y - 6, w: r.r - r.x, h: r.bottom - r.y + 12 }))
 }
 
 /** Moving line and highlighted notes during playback. */

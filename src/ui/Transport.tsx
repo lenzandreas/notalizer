@@ -51,6 +51,7 @@ function Progress() {
   const loading = useStore((s) => s.loading)
   const bar = useRef<HTMLInputElement>(null)
   const text = useRef<HTMLSpanElement>(null)
+  const total = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     player.setScore(score)
     let raf = 0
@@ -59,12 +60,13 @@ function Progress() {
       raf = requestAnimationFrame(tick)
       const tl = player.timeline
       const p = player.position()
-      if (!tl || !bar.current || !text.current || Math.abs(p - last) < 0.03) return
+      if (!tl || !bar.current || !text.current || !total.current || Math.abs(p - last) < 0.03) return
       last = p
       bar.current.max = String(tl.duration)
       bar.current.value = String(p)
       const sl = tl.slots.find((q) => p < q.t + q.dur - 1e-6) ?? tl.slots.at(-1)
-      text.current.textContent = `${barName(S.get().score, sl?.m ?? 0)} · ${clock(p)} / ${clock(tl.duration)}`
+      text.current.textContent = `${barName(S.get().score, sl?.m ?? 0)} · ${clock(p)}`
+      total.current.textContent = ` / ${clock(tl.duration)}`
     }
     tick()
     return () => cancelAnimationFrame(raf)
@@ -72,8 +74,15 @@ function Progress() {
   return (
     <div className="progress">
       <input ref={bar} type="range" min={0} step={0.01} defaultValue={0} aria-label="Position" onChange={(e) => player.seek(Number(e.target.value))} />
-      <span ref={text} hidden={loading !== undefined} />
-      {loading !== undefined && <span>Loading instruments {Math.round(loading * 100)}%</span>}
+      <p hidden={loading !== undefined}>
+        <span ref={text} />
+        <span ref={total} className="roomy" />
+      </p>
+      {loading !== undefined && (
+        <p>
+          Loading<span className="roomy"> instruments</span> {Math.round(loading * 100)}%
+        </p>
+      )}
     </div>
   )
 }

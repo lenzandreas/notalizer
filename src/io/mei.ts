@@ -263,12 +263,14 @@ function signs(e: Ev, ctl: string[], staff: number, tab = false) {
   if (e.dyn) ctl.push(`<dynam${tab ? ` xml:id="${TAB_DYN}${e.id}"` : ''} staff="${staff}" startid="#${e.id}" place="below">${e.dyn}</dynam>`)
   if (e.text) ctl.push(`<dir staff="${staff}" startid="#${e.id}" place="above">${small(esc(e.text), tab)}</dir>`)
 }
+/** Verses are counted from 0 */
+export const verseId = (ev: string, verse: number) => `ly-${verse}-${ev}`
 const verses = (e: Ev, tab = false) =>
   (e.lyrics ?? [])
     .map((l, i) => {
       if (!l) return ''
       const wp = l.syl === 'begin' ? ' wordpos="i" con="d"' : l.syl === 'middle' ? ' wordpos="m" con="d"' : l.syl === 'end' ? ' wordpos="t"' : ''
-      return `<verse n="${i + 1}"><syl${wp}>${small(esc(l.text), tab)}</syl></verse>`
+      return `<verse xml:id="${verseId(e.id, i)}" n="${i + 1}"><syl${wp}>${small(esc(l.text), tab)}</syl></verse>`
     })
     .join('')
 function event(e: Ev, accs: Set<string>, look: Look, stem: string, ctl: string[], staff: number): string {
