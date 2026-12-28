@@ -144,6 +144,12 @@ export function deal(s: Score, list: Pass[], stanzas: { text: string; size: numb
     round = [...new Set(list.map((p) => p.start))].map((start) => list.findLast((p) => p.start === start)!)
   }
   add(lines, () => 'text')
+  // words that are written once stand on the first line, also if a later time through suits them better
+  for (const start of new Set(out.flatMap((c) => (typeof c.goal === 'object' ? [c.goal.start] : [])))) {
+    const own = out.flatMap((c) => (typeof c.goal === 'object' && c.goal.start === start ? [c.goal] : []))
+    const lines = [...new Set(own.map((g) => g.line))].sort((a, b) => a - b)
+    for (const g of own) g.line = lines.indexOf(g.line)
+  }
   return out.sort((a, b) => a.stanza - b.stanza || a.from - b.from)
 }
 /** The voice that has the words */
@@ -168,6 +174,13 @@ export function nextSung(s: Score, l: Loc, ev: string, line: number, dir: 1 | -1
   do i += dir
   while (way[i] && skip(way[i].ev))
   return way[i]
+}
+/** The line of words that a note is sung with: the given one if there is such a time through, otherwise that of its ending */
+export function sungLine(s: Score, l: Loc, ev: string, line: number): number {
+  const list = passes(s, l)
+  const has = (p: Pass) => p.notes.some((n) => n.ev.id === ev)
+  const own = list.filter(has)
+  return !own.length || own.some((p) => notesOf(list, p.start, line).some((n) => n.ev.id === ev)) ? line : own[0].line
 }
 /** The line of words that belongs to a note: that of its ending, otherwise the first */
 export const lineAt = (s: Score, m: number): number => (s.measures[m].volta?.[0] ?? 1) - 1

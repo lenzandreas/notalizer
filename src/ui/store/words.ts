@@ -6,10 +6,10 @@ import { beatTicks, isCompound } from '../../model/duration'
 import { alreadySplit, readWords, toSyllables } from '../../model/lyrics'
 import { findChord, findEvent, measureLen, measureOffset, meterAt } from '../../model/score'
 import { hiddenIds } from '../../model/slash'
-import { dropAt, openText, putAt, shiftWords } from '../../model/song-text'
+import { dropAt, openText, putAt, shiftWords, wordAt } from '../../model/song-text'
 import { languageOf } from '../../model/syllables'
 import { PPQ, type Loc, type Score } from '../../model/types'
-import { lineAt, nextSung } from '../../model/verses'
+import { lineAt, nextSung, sungLine } from '../../model/verses'
 import { edit } from './history'
 import { selEvent } from './selection'
 import { set, state, toast } from './state'
@@ -28,7 +28,7 @@ export function startLyrics(verse?: number) {
   const start = f?.ev.notes.length && !hidden.has(f.ev.id) ? f.ev : state.score.parts[f?.pos.part ?? 0].measures.slice(f && hidden.has(f.ev.id) ? f.pos.m : 0).flatMap((m) => m.staves[0][0]).find((e) => e.notes.length && !hidden.has(e.id))
   if (!start) return toast('Lyrics need notes to attach to.')
   const at = findEvent(state.score, start.id)!
-  set({ entry: { kind: 'lyric', ev: start.id, verse: verse ?? (start.lyrics?.[0] ? 0 : lineAt(state.score, at.pos.m)) }, write: false, ...(!state.entry && { insert: false }), sel: { kind: 'ev', a: start.id, b: start.id } })
+  set({ entry: { kind: 'lyric', ev: start.id, verse: sungLine(state.score, at.pos, start.id, verse ?? (start.lyrics?.[0] ? 0 : lineAt(state.score, at.pos.m))) }, write: false, ...(!state.entry && { insert: false }), sel: { kind: 'ev', a: start.id, b: start.id } })
 }
 export function startChord() {
   const s = state
@@ -60,7 +60,7 @@ export function commitEntry(text: string): boolean {
   }
   const at = findEvent(state.score, e.ev)
   if (!at) return true
-  const cur = at.ev.lyrics?.[e.verse]
+  const cur = wordAt(state.score, at.pos, e.ev, e.verse)
   const t = text.trim()
   const m = /^(.*?)([-_]?)$/.exec(t)!
   if ((cur?.text ?? '') === m[1] && !m[2]) return true
@@ -97,7 +97,7 @@ export function moveWords(id: string, verse: number, dir: 1 | -1) {
   const f = findEvent(state.score, id)
   if (!f) return
   let ok = false
-  editWords(f.pos, (d) => void (ok = shiftWords(d, f.pos, id, verse, dir)))
+  editWords(f.pos, (d) => void (ok = shiftWords(d, f.pos, id, sungLine(d, f.pos, id, verse), dir)))
   if (!ok) toast(dir > 0 ? 'This note has no word of its own.' : 'The note before already has a word.')
 }
 /** Moves the lyric field to the next/previous note, in the order they are sung: after a repeat it goes on with the next verse. */

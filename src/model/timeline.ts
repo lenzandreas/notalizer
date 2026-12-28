@@ -77,7 +77,8 @@ export function playOrder(s: Score): number[] {
       }
     }
     if (jumped === 'fine' && info.jump === 'fine') break
-    if (info.repeatEnd && !jumped && pass < info.repeatEnd) {
+    // a third ending is played although the repeat before it does not say how often
+    if (info.repeatEnd && !jumped && (pass < info.repeatEnd || (info.volta && endings(s, i).includes(pass + 1)))) {
       pass++
       i = start
       continue
@@ -104,13 +105,15 @@ export function playOrder(s: Score): number[] {
   }
   return out
 }
-const voltaMax = (s: Score, i: number) => {
+/** The numbers of all endings that stand together */
+const endings = (s: Score, i: number): number[] => {
   let k = i
   while (k > 0 && s.measures[k - 1].volta) k--
-  let max = 1
-  while (s.measures[k]?.volta) max = Math.max(max, ...s.measures[k++].volta!)
-  return max
+  const out: number[] = []
+  while (s.measures[k]?.volta) out.push(...s.measures[k++].volta!)
+  return out
 }
+const voltaMax = (s: Score, i: number) => Math.max(1, ...endings(s, i))
 
 const DYN = { ppp: 0.25, pp: 0.35, p: 0.47, mp: 0.58, mf: 0.7, f: 0.82, ff: 0.92, fff: 1 }
 

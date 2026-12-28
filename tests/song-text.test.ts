@@ -3,8 +3,9 @@ import { fromMusicXml } from '../src/io/musicxml-read'
 import { toMusicXml } from '../src/io/musicxml-write'
 import { setLyric } from '../src/model/edit'
 import { singable, versesOf } from '../src/model/lyrics'
+import { passes } from '../src/model/passes'
 import { validate } from '../src/model/score'
-import { dropAt, openText, putAt, refit, shiftWords, writeText } from '../src/model/song-text'
+import { dropAt, openText, putAt, refit, setLines, shiftWords, wordAt, writeText } from '../src/model/song-text'
 import { tinyScore } from '../src/model/tiny'
 import type { Loc, Score } from '../src/model/types'
 import { keyOf } from '../src/model/verses'
@@ -219,6 +220,90 @@ describe('the beginning', () => {
     expect(goals(put(s, '[Chorus]\na b'))).toEqual(['6.0'])
   })
 })
+describe('songs with several repeats', () => {
+  type Info = Partial<Score['measures'][number]>
+  const song = (bars: number, info: Record<number, Info>, pickup = false) => {
+    const s = tinyScore({ title: 'T', ...(pickup && { pickup: 10080 }), voices: [[...(pickup ? ['G3:4'] : []), ...Array(bars).fill(four)].join(' | ')] })
+    for (const [m, x] of Object.entries(info)) Object.assign(s.measures[+m], x)
+    return s
+  }
+  const two = (at: number): Record<number, Info> => ({ [at]: { volta: [1], repeatEnd: 2 }, [at + 1]: { volta: [2] } })
+  const forms: Record<string, Score> = {
+    'verse and chorus with two endings each': song(8, { 0: { repeatStart: true, section: 'Verse' }, ...two(2), 4: { repeatStart: true, section: 'Chorus' }, ...two(6) }),
+    'verse and chorus in one repeat': song(7, { 0: { repeatStart: true, section: 'Verse' }, 2: { section: 'Chorus' }, ...two(4) }),
+    'three endings': song(6, { 0: { repeatStart: true }, 2: { volta: [1], repeatEnd: 2 }, 3: { volta: [2], repeatEnd: 2 }, 4: { volta: [3] } }),
+    'three repeats': song(6, { 0: { repeatStart: true }, 1: { repeatEnd: 2 }, 2: { repeatStart: true }, 3: { repeatEnd: 2 }, 4: { repeatStart: true }, 5: { repeatEnd: 2 } }),
+    'dal segno al coda': song(8, { 0: { section: 'Verse', jump: 'segno' }, 2: { section: 'Chorus' }, 3: { jump: 'toCoda' }, 4: { section: 'Bridge' }, 5: { jump: 'dsCoda' }, 6: { section: 'Coda', jump: 'coda' } }),
+    'upbeat and da capo': song(4, { 1: { section: 'A' }, 2: { jump: 'fine' }, 3: { section: 'B' }, 4: { jump: 'dcFine' } }, true),
+  }
+  const SOUNDS = 'ba be bi bo bu da de di do du fa fe fi fo fu ga ge gi go gu la le li lo lu ma me mi mo mu'.split(' ')
+  const words = (s: Score, heads: boolean) =>
+    passes(s, l)
+      .map((p, k) => `${heads && s.measures[p.start].section ? `[${s.measures[p.start].section}]\n` : ''}${p.notes.map((_, i) => SOUNDS[(i + k * 7) % 30] + (k % 2 ? 'n' : '')).join(' ')}`)
+      .join('\n\n')
+  const rows = (s: Score) => [0, 1, 2, 3].map((v) => row(s, v))
+  it.each(Object.entries(forms))('go through %s in the order they are played', (_, s) => {
+    for (const heads of [false, true]) {
+      const t = words(s, heads)
+      const d = put(s, t, true)
+      expect(goals(d)).toEqual(passes(s, l).map((p) => `${p.start}.${p.line}`))
+      expect(text(d)).toBe(t)
+      expect(rows(typed(s, t))).toEqual(rows(d))
+      // fewer lines and all of them again
+      const lines = versesOf(d, l)
+      const e = structuredClone(d)
+      setLines(e, l, 1, way)
+      expect(versesOf(e, l)).toBe(1)
+      setLines(e, l, lines, way)
+      expect(rows(e)).toEqual(rows(d))
+    }
+  })
+  it('write a chorus that is given once on the first line', () => {
+    const s = put(forms['verse and chorus with two endings each'], '[Verse]\na b c d e f g h i j k l\n\n[Verse]\nm n o p q r s t u v w x\n\n[Chorus]\nba be bi bo bu da de di do du fa', true)
+    expect(goals(s)).toEqual(['0.0', '0.1', '4.0'])
+  })
+  it('let a chorus with an own ending be typed after its heading', () => {
+    let s = put(forms['verse and chorus in one repeat'], '[Verse]\na b c d e f g h\n\n[Chorus]\nba be bi bo bu da de di do du fa fe\n\n[Verse]\ni j k l m n o p', true)
+    s = put(s, `${text(s)}\n\n[Chorus]\n`)
+    expect(text(s).match(/Chorus/g)).toHaveLength(2)
+    s = put(s, `${text(s)}ba be bi bo bu da de di la le li lo`)
+    expect([goals(s), row(s, 1, 2, 5)]).toEqual([['0.0', '2.0', '0.1', '2.1'], '_ _ _ _ _ _ _ _ _ _ _ _ la le li lo'])
+    // in a whole text, the heading alone says that it comes again
+    const whole = put(forms['verse and chorus in one repeat'], '[Verse]\na b c d e f g h\n\n[Chorus]\nba be bi bo bu da de di do du fa fe\n\n[Verse]\ni j k l m n o p\n\n[Chorus]', true)
+    expect([goals(whole), row(whole, 1, 5, 5)]).toEqual([['0.0', '2.0', '0.1', '2.1'], 'do du fa fe'])
+    expect(text(whole).match(/Chorus/g)).toHaveLength(2)
+  })
+  const LINES = 'a b c d e f\ng h i j k l\nm n o p q r s t'
+  it('keep their lines when a repeat, a section or endings are put in', () => {
+    const s = put(song(5, {}), LINES, true)
+    s.measures[2].section = 'Chorus'
+    expect(text(s)).toBe('a b c d e f\ng h\n\n[Chorus]\ni j k l\nm n o p q r s t')
+    delete s.measures[2].section
+    expect(text(s)).toBe(LINES)
+    // the words under the second ending are sung the second time
+    Object.assign(s.measures[2], { volta: [1], repeatEnd: 2 })
+    Object.assign(s.measures[3], { volta: [2] })
+    expect(text(s)).toBe('a b c d e f\ng h i j k l\n\na b c d e f\ng h\nm n o p\n\nq r s t')
+    expect(wordAt(s, l, id(s, 12), 1)?.text).toBe('m')
+    putAt(s, l, id(s, 12), 1, [{ text: 'mm', syl: 'single' }], false)
+    expect([row(s, 0, 2, 3), row(s, 1, 0, 3)]).toEqual(['i j k l _ _ _ _', '_ _ _ _ _ _ _ _ _ _ _ _ mm n o p'])
+  })
+  it('leave an upbeat before a repeat to the part it leads into', () => {
+    const s = tinyScore({ title: 'T', voices: ['C4:4 D4:4 E4:4 F4:4 | G4:2. G4:4 | C4:4 D4:4 E4:4 F4:4'] })
+    writeText(s, l, 'a b c d e\noh f g h i', { ...way, pasted: true })
+    s.measures[1].repeatEnd = 2
+    const before = row(s)
+    expect(row(put(s, `${text(s)} `))).toBe(before)
+  })
+  it('do not hide words of a verse that does not come to an ending', () => {
+    const s = put(song(4, {}), 'a b c d e f g h i j k l m n o p\n\nba be bi bo bu da de di do du fa fe fi fo fu ga', true)
+    Object.assign(s.measures[2], { volta: [1], repeatEnd: 2 })
+    Object.assign(s.measures[3], { volta: [2] })
+    const o = openText(s, l)
+    expect(o.lost).toBe('m n o p do du fa fe')
+    for (const w of 'a h l m p ba di do fe fi ga'.split(' ')) expect(o.text.split(/\s+/)).toContain(w)
+  })
+})
 describe('text and notes', () => {
   const forms: (() => Score)[] = [
     grace,
@@ -237,6 +322,16 @@ describe('text and notes', () => {
       return s
     },
   ]
+  forms.push(() => {
+    const s = tune(9)
+    Object.assign(s.measures[0], { repeatStart: true, section: 'Verse' })
+    Object.assign(s.measures[2], { volta: [1], repeatEnd: 2 })
+    Object.assign(s.measures[3], { volta: [2] })
+    Object.assign(s.measures[4], { repeatStart: true, section: 'Chorus' })
+    Object.assign(s.measures[6], { volta: [1], repeatEnd: 2 })
+    Object.assign(s.measures[7], { volta: [2] })
+    return s
+  })
   const WORDS = 'a the love me you river wonderful morning sing, never oh! heart believe again sweet home tomorrow night day light.'.split(' ')
   const said = (t: string) => (t.replace(/^\[.*\]$/gm, '').toLowerCase().replace(/[-_]/g, '').match(/\p{L}+/gu) ?? []).sort().join(' ')
   it.each(forms.map((f, i) => [i, f] as const))('are always the same, however they are changed (%i)', (no, form) => {

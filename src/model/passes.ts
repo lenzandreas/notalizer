@@ -46,12 +46,29 @@ export function passes(s: Score, l: Loc, from?: string): Pass[] {
     now.notes.push(...(byBar.get(m) ?? []))
     last = m
   }
-  // an upbeat at the beginning belongs to the bars after it
-  if (all[1]?.start === 1 && all[0].bars.length === 1 && s.measures[0].length) {
-    all[1].bars.unshift(0)
-    all[1].notes.unshift(...all[0].notes)
-    all.shift()
+  // bars that are left out, as an ending without a repeat, keep their words too
+  const played = new Set(all.flatMap((p) => p.bars))
+  let gap: Pass | undefined
+  for (let m = 0; m < s.measures.length; m++) {
+    if (played.has(m) || !byBar.has(m)) {
+      if (played.has(m)) gap = undefined
+      continue
+    }
+    if (gap) gap.bars.push(m)
+    else {
+      gap = { start: m, bars: [m], line: 0, notes: [] }
+      all.splice(all.findIndex((p) => p.bars.some((x) => x < m && x >= m - 1)) + 1 || all.length, 0, gap)
+    }
+    gap.notes.push(...byBar.get(m)!)
   }
+  // an upbeat at the beginning belongs to the bars after it, also when the song begins again
+  if (s.measures[0].length)
+    for (let i = all.length - 2; i >= 0; i--) {
+      if (all[i].start !== 0 || all[i].bars.length !== 1 || all[i + 1].start !== 1) continue
+      all[i + 1].bars.unshift(0)
+      all[i + 1].notes.unshift(...all[i].notes)
+      all.splice(i, 1)
+    }
   const leading = new Set<number>()
   all.forEach((p, i) => {
     const next = all[i + 1]

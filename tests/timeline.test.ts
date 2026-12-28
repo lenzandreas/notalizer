@@ -17,6 +17,8 @@ it('unrolls repeats, endings and jumps', () => {
   expect(order(6, { 1: { volta: [1, 2] }, 2: { volta: [1, 2], repeatEnd: 3 }, 3: { volta: [3] } })).toBe('0 1 2 0 1 2 0 3 4 5')
   expect(order(4, { 1: { jump: 'fine' }, 3: { jump: 'dcFine' } })).toBe('0 1 2 3 0 1')
   expect(order(6, { 1: { jump: 'segno' }, 2: { jump: 'toCoda' }, 3: { jump: 'dsCoda' }, 4: { jump: 'coda' } })).toBe('0 1 2 3 1 2 4 5')
+  // each ending says only that there is another one
+  expect(order(5, { 1: { volta: [1], repeatEnd: 2 }, 2: { volta: [2], repeatEnd: 2 }, 3: { volta: [3] } })).toBe('0 1 0 2 0 3 4')
   expect(order(4, { 1: { volta: [1], repeatEnd: 2 }, 2: { volta: [2], jump: 'dc' } })).toBe('0 1 0 2 0 2 3')
 })
 it('times notes, ties and triplets', () => {
