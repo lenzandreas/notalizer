@@ -32,12 +32,16 @@ const misfit = (words: number, notes: number) => (words > notes ? 3 * (words / n
 /** Notes without words: seldom wanted at first, usual for a chorus when further verses are dealt out */
 const SKIP = { first: 1.5, later: 0.5 }
 const LEFT = 0.3
+/** The words begin where the song does, even if they would suit a later stretch better */
+const LATE = 4
+/** Stretches that are played and not sung */
+const PLAYED = /^(intro|prelud|vorspiel|einleitung|instrumental|solo|interlud|zwischenspiel|riff|break)/
 const CUT = 2
 /**
  * Finds the lines for each stretch of the song. Words and notes come in the same order; stanzas stay whole if they can, and
  * the headings of the text agree with the names in the score. Returns where the lines of each stretch end.
  */
-function match(lines: Line[], list: Pass[], suits: (p: Pass, stanza: number) => number, apart: boolean, skip: number): number[] {
+function match(lines: Line[], list: Pass[], suits: (p: Pass, stanza: number) => number, apart: boolean, skip: (p: Pass, i: number) => number, some: boolean): number[] {
   const [N, P] = [lines.length, list.length]
   const sums = [0]
   for (const l of lines) sums.push(sums[sums.length - 1] + l.size)
@@ -54,7 +58,7 @@ function match(lines: Line[], list: Pass[], suits: (p: Pass, stanza: number) => 
         if (cost[p][i] + c < cost[p + 1][j]) [cost[p + 1][j], from[p + 1][j]] = [cost[p][i] + c, i]
       }
       // the first time through has words before the second
-      put(i, skip + (P - p) * 0.01)
+      put(i, skip(list[p], i) + (P - p) * 0.01)
       let c = 0
       for (let j = i + 1; j <= N; j++) {
         const { stanza, first } = lines[j - 1]
@@ -69,7 +73,7 @@ function match(lines: Line[], list: Pass[], suits: (p: Pass, stanza: number) => 
   // the rest of a stanza should not stay behind
   const later = (i: number) => new Set(lines.slice(i).map((l) => l.stanza)).size * LEFT + cut(i)
   // at first something goes under the notes, even if it suits them badly
-  let end = skip === SKIP.first ? 1 : 0
+  let end = some ? 1 : 0
   for (let i = end; i <= N; i++) if (cost[P][i] + later(i) < cost[P][end] + later(end)) end = i
   const out: number[] = []
   for (let p = P; p > 0; p--) {
@@ -91,9 +95,18 @@ export function deal(s: Score, list: Pass[], stanzas: { text: string; size: numb
   const names = new Set(list.map(section).filter((x) => x !== undefined).map(nameOf))
   const suits = (p: Pass, i: number) => {
     const [name, title] = [section(p), o.titles?.[i]]
+    if (name && PLAYED.test(nameOf(name)) && !(title && nameOf(title) === nameOf(name))) return 2.5
     if (title && names.has(nameOf(title))) return name && nameOf(name) === nameOf(title) ? -1 : 2.5
     const kind = kindOf(name)
     return kind && heads[i] ? (kind === heads[i] ? -0.6 : 2.5) : 0
+  }
+  const skip = (p: Pass, i: number) => {
+    const name = section(p)
+    if (name && PLAYED.test(nameOf(name))) return 0.2
+    if (i || suits(p, 0) > 0) return SKIP.first
+    // a few notes that lead in
+    const size = stanzas[0].reduce((n, l) => n + l.size, 0)
+    return !name && room(p.notes) <= 12 && room(p.notes) * 3 < size ? SKIP.first : LATE
   }
   const out: Chunk[] = []
   const next = new Map<number, number>()
@@ -108,7 +121,7 @@ export function deal(s: Score, list: Pass[], stanzas: { text: string; size: numb
   }
   let round = list
   while (lines.length && round.length) {
-    const ends = match(lines, round, suits, !!o.numbered, round === list ? SKIP.first : SKIP.later)
+    const ends = match(lines, round, suits, !!o.numbered, round === list ? skip : () => SKIP.later, round === list)
     round.forEach((p, k) => {
       const part = lines.slice(ends[k - 1] ?? 0, ends[k])
       if (!part.length) return

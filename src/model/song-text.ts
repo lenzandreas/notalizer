@@ -52,6 +52,8 @@ export function render(lines: Cell[][]): string[] {
       open = goesOn(x) && !!next && !(next.syl === 'begin' || next.syl === 'single')
       if (goesOn(x) && !next) out += '-'
     }
+    // a word that goes on in the next line
+    if (open && !out.endsWith('-')) out += '-'
     return out
   })
 }
@@ -80,11 +82,31 @@ function tailOf(text: string, names: string[]): string {
   const rows = text.split('\n')
   let n = rows.length
   while (n > 0 && !readWords(rows[n - 1], names).stanzas.length) n--
-  return n ? rows.slice(n).map((x) => `\n${x}`).join('') + (/\s*$/.exec(rows[n - 1])![0] && n === rows.length ? / *$/.exec(rows[n - 1])![0] : '') : ''
+  // a heading that waits for its words
+  if (!n) return text.trim() ? text : ''
+  return rows.slice(n).map((x) => `\n${x}`).join('') + (/\s*$/.exec(rows[n - 1])![0] && n === rows.length ? / *$/.exec(rows[n - 1])![0] : '')
 }
 
 /* ---- words ---- */
 
+/** A word goes on or ends as the syllables before say */
+function joinUp(row: Cell[]): void {
+  let open = false
+  row.forEach((x, i) => {
+    if (!said(x)) return
+    const goes = goesOn(x)
+    row[i] = { ...x, syl: goes ? (open ? 'middle' : 'begin') : open ? 'end' : 'single' }
+    open = goes
+  })
+}
+/** The same for lines: a word can go on in the next one */
+function joinLines(lines: Cell[][]): Cell[][] {
+  const row = lines.flat()
+  joinUp(row)
+  let n = 0
+  for (const x of lines) for (let i = 0; i < x.length; i++) x[i] = row[n++]
+  return lines
+}
 /** A word as places in a row of cells; signs within it belong to it */
 interface Word {
   text: string
@@ -250,7 +272,7 @@ export function readBlocks(s: Score, l: Loc): Block[] {
   const groups = groupsOf(mine ? s : { ...s, verses: undefined }, l, list)
   const read = readWords(mine ? (s.words ?? '') : '', namesOf(s))
   const blocks = read.stanzas.map((raw, i): Block => {
-    const lines = raw.map((x) => toSyllables(x.replace(LOST, '')))
+    const lines = joinLines(raw.map((x) => toSyllables(x.replace(LOST, ''))))
     const row = raw.findIndex((x) => x.includes(LOST))
     // counted from the end; a word that was parted there is put together again
     const lost = row < 0 ? 0 : lines.slice(row).flat().length - toSyllables(raw[row].slice(0, raw[row].indexOf(LOST))).length
@@ -318,7 +340,7 @@ export function openText(s: Score, l: Loc): SongText {
     const { cells } = cellsOf(s, passes(s, l), (b.to as { start: number }).start, (b.to as { line: number }).line)
     return !cells[cells.length - 1]
   }
-  return { text: written(blocks) + (blocks.length ? tail : ''), blocks, lost: without.flatMap((b) => render([b.lines.flat().slice(-b.lost).filter(said)])).join(' ').replace(/-/g, '').replace(/[.,;:]+$/, ''), room: without.some(room) }
+  return { text: written(blocks) + tail, blocks, lost: without.flatMap((b) => render([b.lines.flat().slice(-b.lost).filter(said)])).join(' ').replace(/-/g, '').replace(/[.,;:]+$/, ''), room: without.some(room) }
 }
 
 /* ---- to the notes ---- */
@@ -421,6 +443,8 @@ export interface Way {
   under: number
   /** The text was pasted: words that come without signs are new */
   pasted?: boolean
+  /** The stanzas whose words are split as they should be */
+  split?: (stanza: number) => boolean
 }
 export const langOf = (text: string, way: Way): Lang => way.lang ?? languageOf(text.replace(/[-‐‑_]/g, '')) ?? way.other
 
@@ -481,7 +505,7 @@ export function writeText(s: Score, l: Loc, text: string, way: Way, once = false
     const merged = flatNow.filter((x, j) => same[j] < 0 && !/[-‐‑]/.test(x) && kept(j)).length
     const clean = !signs && !alreadySplit(raw.join('\n')) && (!flatOld.length || (!!way.pasted && (merged > 1 || flatOld.filter((x) => x.includes('_')).length > 1)))
     if (clean) fresh.add(i)
-    const byHand = !flatOld.length && (signs || alreadySplit(raw.join('\n')))
+    const byHand = !flatOld.length && (way.split ? way.split(i) : signs || alreadySplit(raw.join('\n')))
     let n = 0
     return raw.map((line, row) => {
       const at = n
@@ -489,7 +513,9 @@ export function writeText(s: Score, l: Loc, text: string, way: Way, once = false
       return toSyllables(line, (k) => (byHand || (!clean && (same[at + k] >= 0 || /[-‐‑_]/.test(flatNow[at + k]) || kept(at + k))) ? undefined : lang))
     })
   })
-  const goals = placed(s, l, before, partner, stanzas, read, way)
+  // a text that is new altogether is dealt out from the start
+  stanzas.forEach(joinLines)
+  const goals = placed(s, l, way.pasted && fresh.size === stanzas.length ? [] : before, partner, stanzas, read, way)
 
   const list = passes(s, l)
   const blocks = goals.map((c): Block => {
@@ -578,19 +604,14 @@ function placed(s: Score, l: Loc, before: Block[], partner: number[], stanzas: C
   }
   return out.sort((a, b) => a.stanza - b.stanza || a.from - b.from)
 }
-/** Lets all words under the notes find their places by the melody again. */
+/** Lets all words find their places again, as if the text were new; how they are split stays. */
 export function refit(s: Score, l: Loc, way: Way): void {
   const { text } = openText(s, l)
-  const before = readBlocks(s, l)
+  const before = readBlocks(s, l).filter((b) => b.plain || b.lines.some((x) => x.some(said)))
   const list = passes(s, l)
-  for (const key of new Set(before.filter((b) => isNote(b.to)).map((b) => keyOf(b.to)))) {
-    const own = before.flatMap((b, i) => (keyOf(b.to) === key ? [i] : []))
-    const to = before[own[0]].to as { start: number; line: number }
-    const notes = notesOf(list, to.start, to.line)
-    const items = byMelody(own.flatMap((i) => flat([before[i]], i)), notes, langOf(text, way))
-    spread(before, own, items, Math.max(0, items.length - notes.length))
-  }
-  writeAll(s, l, before, before, tailOf(text, namesOf(s)))
+  for (const b of before) if (isNote(b.to)) for (const n of notesOf(list, b.to.start, b.to.line)) if (n.ev.lyrics?.[b.to.line]) setLyric(s, n.ev.id, b.to.line, null)
+  s.verses = s.words = undefined
+  writeText(s, l, text.replace(/(?<=[-‐‑])_+[-‐‑]|_/g, ''), { ...way, pasted: true, split: (i) => !before[i]?.plain })
 }
 /** Sets how many lines of words stand under the notes; the other verses are text after the music. */
 export function setLines(s: Score, l: Loc, lines: number, way: Way): void {
@@ -657,16 +678,6 @@ export function changeAt(s: Score, l: Loc, ev: string, line: number, change: (ro
   spread(now, own, out.slice(0, end), Math.max(0, end - notes.length))
   writeAll(s, l, now.filter((b) => b.plain || b.lines.some((x) => x.length)), before, tailOf((s.words ?? '').replaceAll(LOST, ''), namesOf(s)))
   return true
-}
-/** A word goes on or ends as the syllables before say */
-function joinUp(row: Cell[]): void {
-  let open = false
-  row.forEach((x, i) => {
-    if (!said(x)) return
-    const goes = goesOn(x)
-    row[i] = { ...x, syl: goes ? (open ? 'middle' : 'begin') : open ? 'end' : 'single' }
-    open = goes
-  })
 }
 /** Moves the words from a note on by one note. Earlier is possible only where a note before them is free. */
 export const shiftWords = (s: Score, l: Loc, ev: string, line: number, dir: 1 | -1): boolean =>
