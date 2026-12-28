@@ -4,6 +4,7 @@ import { evTicks } from '../model/duration'
 import { keyAt, measureLen, tempoAt, meterAt } from '../model/score'
 import { MAJOR_KEYS, MINOR_KEYS } from '../model/pitch'
 import type { Score } from '../model/types'
+import { furtherVerses } from '../model/verses'
 
 const ascii = (x: string) => x.replaceAll('♭', 'b').replaceAll('♯', '#')
 export function toChordPro(s: Score): string {
@@ -63,5 +64,6 @@ export function toChordPro(s: Score): string {
     if (line.trim()) out.push(line.trim())
     if (open) out.push('{end_of_verse}')
   }
+  for (const v of furtherVerses(s)) out.push('', `{start_of_verse: ${v.no}}`, ...v.lines, '{end_of_verse}')
   return out.join('\n') + '\n'
 }

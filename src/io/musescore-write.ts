@@ -3,6 +3,7 @@ import { strToU8, zipSync } from 'fflate'
 import { voicingFor } from '../model/chords'
 import { evTicks, isCompound } from '../model/duration'
 import { gcd } from '../model/numbers'
+import { furtherVerses } from '../model/verses'
 import { drumOf, lofOf, midiOf, writtenFifths } from '../model/pitch'
 import { measureLen, meterAt } from '../model/score'
 import { drawn } from '../model/slash'
@@ -55,14 +56,14 @@ export function toMuseScore(score: Score): string {
   const music = s.parts.map((p, pi) => {
     const staves = (tabs[pi]?.only ? [] : p.clefs).map((_, si) => {
       const box = no++ ? '' : heading(s)
-      return `<Staff id="${no}">${box}${s.measures.map((_, m) => measure(s, p, pi, si, m)).join('\n')}</Staff>`
+      return `<Staff id="${no}">${box}${s.measures.map((_, m) => measure(s, p, pi, si, m)).join('\n')}${no === 1 ? stanzas(s) : ''}</Staff>`
     })
     const tab = tabs[pi]
     if (tab) {
       const q = numbers(tab.only ? p : score.parts[pi], tab)
       const only = { ...score, parts: score.parts.map((x, i) => (i === pi ? q : x)) }
       const box = no++ ? '' : heading(s)
-      staves.push(`<Staff id="${no}">${box}${s.measures.map((_, m) => measure(only, q, pi, 0, m, tab)).join('\n')}</Staff>`)
+      staves.push(`<Staff id="${no}">${box}${s.measures.map((_, m) => measure(only, q, pi, 0, m, tab)).join('\n')}${no === 1 ? stanzas(s) : ''}</Staff>`)
     }
     return staves.join('\n')
   })
@@ -116,6 +117,11 @@ function numbers(p: Part, tab: Tab): Part {
 export function toMscz(s: Score): Uint8Array {
   const name = 'score.mscx'
   return zipSync({ 'META-INF/container.xml': strToU8(`<?xml version="1.0" encoding="UTF-8"?><container><rootfiles><rootfile full-path="${name}"/></rootfiles></container>`), [name]: strToU8(toMuseScore(s)) })
+}
+/** The verses after the music */
+function stanzas(s: Score): string {
+  const list = furtherVerses(s)
+  return list.length ? `<TBox><Text><style>Frame</style><text>${esc(list.map((v) => `${v.no}. ${v.lines.join('\n')}`).join('\n\n'))}</text></Text></TBox>` : ''
 }
 function heading(s: Score): string {
   const t = (style: string, v: string) => (v ? `<Text><style>${style}</style><text>${esc(v)}</text></Text>` : '')

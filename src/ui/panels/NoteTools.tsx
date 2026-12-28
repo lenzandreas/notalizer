@@ -2,7 +2,7 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { useMemo } from 'react'
 import * as E from '../../model/edit'
-import { shiftWords, versesOf } from '../../model/lyrics'
+import { versesOf } from '../../model/lyrics'
 import { DRUMS, midiOf, pitchLabel } from '../../model/pitch'
 import { landings, placesOf, stringNames, tabOf } from '../../model/tab'
 import type { Ev, Loc, Note, Play } from '../../model/types'
@@ -16,11 +16,6 @@ export function Words({ id, pos }: { id: string; pos: Loc }) {
   const ev = S.findEvent(score, id)?.ev
   const verses = versesOf(score, pos)
   if (!ev || !verses) return null
-  const move = (verse: number, dir: 1 | -1) => {
-    let ok = false
-    S.edit((d) => void (ok = shiftWords(d, pos, id, verse, dir)))
-    if (!ok) S.toast(dir > 0 ? (ev.lyrics?.[verse] ? 'There is no free note after these words.' : 'This note has no word of its own.') : 'The note before already has a word.')
-  }
   return (
     <Row label="Words">
       {Array.from({ length: verses }, (_, v) => (
@@ -28,10 +23,10 @@ export function Words({ id, pos }: { id: string; pos: Loc }) {
           <button type="button" className="word" onClick={() => S.startLyrics(v)} title="Change this syllable">
             {verses > 1 && <small>{v + 1}.</small>} {ev.lyrics?.[v]?.text || '–'}
           </button>
-          <Btn tip="These and the following words one note earlier" onClick={() => move(v, -1)}>
+          <Btn tip="These and the following words one note earlier" onClick={() => S.moveWords(id, v, -1)}>
             <ArrowLeft />
           </Btn>
-          <Btn tip="These and the following words one note later" onClick={() => move(v, 1)}>
+          <Btn tip="Make room here: these and the following words one note later" onClick={() => S.moveWords(id, v, 1)}>
             <ArrowRight />
           </Btn>
         </div>

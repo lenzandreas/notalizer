@@ -1,6 +1,7 @@
 /** Writing notes with the keyboard, the mouse or the piano. */
 import { player } from '../../audio/player'
 import * as E from '../../model/edit'
+import { durTicks } from '../../model/duration'
 import { diaOf } from '../../model/pitch'
 import { eventAt, findEvent, graceNote, iterVoice, note, voiceOf } from '../../model/score'
 import type { Pitch, Step } from '../../model/types'
@@ -13,13 +14,15 @@ export function setWrite(on: boolean) {
   if (on) {
     const f = selEvent()
     const c = f?.pos ?? state.caret ?? { part: 0, staff: 0, voice: 0, m: 0, tick: 0 }
-    set({ write: true, entry: undefined, caret: { part: c.part, staff: c.staff, voice: state.voice, m: c.m, tick: c.tick }, alter: undefined, rest: false })
-  } else set({ write: false, repitch: false, alter: undefined, rest: false })
+    set({ write: true, insert: false, entry: undefined, caret: { part: c.part, staff: c.staff, voice: state.voice, m: c.m, tick: c.tick }, alter: undefined, rest: false })
+  } else set({ write: false, repitch: false, insert: false, alter: undefined, rest: false })
 }
+/** Whether new notes and words push the later ones back */
+export const setInsert = (insert: boolean) => set({ insert, ...(insert && { repitch: false }) })
 /** Writing that keeps the rhythm and only changes pitches */
 export function setRepitch(on: boolean) {
   if (on && !state.write) setWrite(true)
-  set({ repitch: on, rest: false })
+  set({ repitch: on, rest: false, ...(on && { insert: false }) })
   if (!on || !state.caret) return
   const c = state.caret
   const n = E.noteFrom(state.score, c, c.m, c.tick)
@@ -42,13 +45,20 @@ export function writeNotes(at: NonNullable<State['caret']>, pitches: Pitch[]) {
   if (state.repitch) return repitchFrom(at, pitches)
   const { dur, dots } = state
   let res = { id: '', m: at.m, tick: at.tick }
+  let stuck = false
   edit((d) => {
+    const here = state.insert && eventAt(d, at, at.m, at.tick)?.ev
+    // the rests of a new triplet are there to be filled
+    const inserting = state.insert && !(here && here.tuplet && !here.notes.length)
+    const push = inserting && E.shiftVoice(d, at, at.m, at.tick, durTicks({ base: dur, dots }))
+    stuck = inserting && !push
     const cur = eventAt(d, at, at.m, at.tick)
-    const tup = cur?.ev.tuplet
-    const keep = cur && cur.pos.tick === at.tick && cur.ev.notes.length ? cur.ev : undefined
+    const tup = push ? undefined : cur?.ev.tuplet
+    const keep = !push && cur && cur.pos.tick === at.tick && cur.ev.notes.length ? cur.ev : undefined
     res = E.writeAt(d, at, at.m, at.tick, { base: dur, dots }, { notes: pitches.map((p) => note(p)), ...(keep?.lyrics && pitches.length && { lyrics: keep.lyrics }) }, tup)
     if (res.m >= d.measures.length) E.appendMeasures(d, 1)
   })
+  if (stuck) toast('Nothing can be inserted inside a triplet, so this replaced what was there.')
   const f = findEvent(state.score, res.id)
   set({ caret: { ...at, m: res.m, tick: res.tick }, alter: undefined, sel: f ? { kind: 'ev', a: f.ev.id, b: f.ev.id } : { kind: 'none' } })
   if (f) player.preview(state.score, at.part, f.ev.notes)
@@ -138,6 +148,9 @@ export function backspace() {
     return l && findEvent(s.score, l.id)
   })()
   if (!prev) return
-  edit((d) => E.clearEvents(d, [prev.ev.id]))
+  // while inserting, the gap closes again
+  edit((d) => {
+    if (!s.insert || prev.ev.full || !E.shiftVoice(d, prev.pos, prev.pos.m, prev.pos.tick, -prev.len)) E.clearEvents(d, [prev.ev.id])
+  })
   setCaret({ ...c, m: prev.pos.m, tick: prev.ev.full ? 0 : prev.pos.tick })
 }

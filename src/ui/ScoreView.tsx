@@ -264,7 +264,7 @@ export function ScoreView() {
       S.select(id)
       return S.startLyrics(Number(no))
     }
-    if (t.closest('g.pgHead')) S.set({ panel: 'score' })
+    if (t.closest('g.pgHead, g.stanzas')) S.set({ panel: 'score' })
   }
 
   useZoomWheel(scroller, (by) => S.setZoom(zoom * by))
@@ -289,6 +289,7 @@ export function ScoreView() {
   return (
     <div className="score">
     <Review />
+    {write && <Guide />}
     <div className="scroller" ref={scroller}>
       <div className={`desk${write ? ' writing' : ''}${flow ? ' flow' : ''}`} onPointerDown={down} onPointerMove={moveP} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => setGhost(undefined)} onDoubleClick={dbl}>
         <div className="stage">
@@ -314,9 +315,9 @@ export function ScoreView() {
       {art && isEmpty(score) && !write && !entry && (
         <div className="hint">
           <span className="keys">
-            Press <kbd>N</kbd> and type note names <kbd>A</kbd>–<kbd>G</kbd>, or click the pencil and then the staff.
+            Click <b>Write notes</b> above and then the staff, or press <kbd>N</kbd> and type note names <kbd>A</kbd>–<kbd>G</kbd>.
           </span>
-          <span className="touch">Tap the pencil, then tap the staff to write notes.</span>
+          <span className="touch">Tap <b>Write notes</b>, then tap the staff.</span>
         </div>
       )}
     </div>
@@ -328,6 +329,33 @@ function reveal(el: HTMLElement, y: number, h: number) {
   const pad = Math.min(90, el.clientHeight / 4)
   if (y - pad < top) el.scrollTo({ top: Math.max(0, y - pad), behavior: 'smooth' })
   else if (y + h + pad > top + el.clientHeight) el.scrollTo({ top: y + h + pad - el.clientHeight, behavior: 'smooth' })
+}
+/** Says what a click or a key does while notes are written. */
+function Guide() {
+  const s = useStore((x) => x)
+  return (
+    <div className="guide" role="status">
+      <p>
+        {s.repitch ? (
+          <>
+            <b>New pitches, same rhythm.</b> <span className="keys">Click the notes, or type <kbd>A</kbd>–<kbd>G</kbd>.</span>
+            <span className="touch">Tap the new pitch over each note.</span>
+          </>
+        ) : (
+          <>
+            <b>{s.insert ? 'Inserting notes.' : 'Writing notes.'}</b>{' '}
+            <span className="keys">
+              Choose a length above, then click the staff or type <kbd>A</kbd>–<kbd>G</kbd>, <kbd>R</kbd> for a rest.
+            </span>
+            <span className="touch">Choose a length above, then tap the staff.</span> {s.insert ? 'Later notes move back.' : 'What is there is replaced.'}
+          </>
+        )}
+      </p>
+      <Btn className="labelled" tip="Stop writing (Esc)" onClick={() => S.setWrite(false)}>
+        Done
+      </Btn>
+    </div>
+  )
 }
 /** Leads from one marked bar to the next. */
 function Review() {

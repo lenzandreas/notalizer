@@ -2,7 +2,7 @@ import { AudioLines, ChevronDown, CircleHelp, Disc3, Download, FileImage, Menu a
 import * as E from '../model/edit'
 import { DYNAMICS, type Artic, type Base } from '../model/types'
 import { Btn, Menu } from './bits'
-import { AccidentalIcon, DotIcon, GraceIcon, HairpinIcon, NoteIcon, RepitchIcon, RestIcon, SlurIcon, TieIcon, TripletIcon } from './icons'
+import { AccidentalIcon, DotIcon, GraceIcon, HairpinIcon, InsertIcon, NoteIcon, RepitchIcon, RestIcon, SlurIcon, TieIcon, TripletIcon } from './icons'
 import * as S from './store'
 import { useStore } from './store'
 
@@ -77,12 +77,19 @@ export function NoteBar() {
   const none = !S.hasSel(s)
   return (
     <div className="notebar" role="toolbar" aria-label="Notes">
-      <Btn tip="Write notes (N)" className="pen" on={s.write && !s.repitch} onClick={() => (s.repitch ? S.setRepitch(false) : S.setWrite(!s.write))}>
+      <Btn tip="Write notes (N)" className="pen labelled" on={s.write && !s.repitch} onClick={() => (s.repitch ? S.setRepitch(false) : S.setWrite(!s.write))}>
         <Pencil />
+        <span>Write notes</span>
       </Btn>
       <Btn tip="New pitches, same rhythm (Q)" className="pen" on={s.repitch} onClick={() => (s.repitch ? S.setWrite(false) : S.setRepitch(true))}>
         <RepitchIcon />
       </Btn>
+      {s.write && (
+        <Btn tip="Insert: new notes push the later ones back instead of replacing them (U)" className="labelled" on={s.insert} onClick={() => S.setInsert(!s.insert)}>
+          <InsertIcon />
+          <span>Insert</span>
+        </Btn>
+      )}
       <Btn tip="Piano keys on screen" on={s.piano} onClick={() => S.set({ piano: !s.piano })}>
         <PianoIcon />
       </Btn>

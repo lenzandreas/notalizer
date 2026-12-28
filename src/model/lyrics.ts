@@ -7,7 +7,8 @@ import { iterVoice, meterAt, type Pos } from './score'
 import { languageOf, syllables, type Lang } from './syllables'
 import { PPQ, type Ev, type Loc, type Score, type SylType, type Syllable } from './types'
 
-export const MAX_VERSES = 8
+/** Lines of words under the notes; any number of verses can follow as text */
+export const MAX_VERSES = 20
 
 const HEADING = /^\W*(\d+\s*(st|nd|rd|th|\.)?\s*)?(intro|verse|verso|vers|strophe|estrofa|strofa|couplet|chorus|pre-?chorus|post-?chorus|refrain|refr|kehrvers|ref|estribillo|coro|ritornello|bridge|brücke|pont|puente|interlude|zwischenspiel|solo|instrumental|outro|coda|hook|tag|ending)\b\.?\s*([\divx]+|[a-d])?\s*(\(?x\s*\d+\)?|\(?\d+\s*x\)?)?\s*[:.)\]]*\s*$/i
 const isChord = (w: string) => /^[A-H]/.test(w) && !!parseChord(w.replace(/[()|,*]/g, ''))
@@ -25,12 +26,36 @@ export interface Words {
   stanzas: string[][]
   /** Stanzas had numbers */
   numbered: boolean
+  /** What the headings call the stanzas, if there are any */
+  heads?: (Kind | undefined)[]
+}
+export type Kind = 'verse' | 'chorus' | 'pre' | 'post' | 'bridge' | 'end'
+const KINDS: [Kind, RegExp][] = [
+  ['pre', /^pre/],
+  ['post', /^post/],
+  ['verse', /^(vers|stro|estro|coupl)/],
+  ['chorus', /^(chor|refr|ref$|kehr|estri|coro|rit|hook)/],
+  ['bridge', /^(bridge|brück|pont|puente)/],
+  ['end', /^(outro|coda|tag|ending)/],
+]
+/** What a heading stands for, like “Verse 2” or “[Chorus]” */
+export function kindOf(heading = ''): Kind | undefined {
+  const word = /\p{L}+/u.exec(heading.replace(/\d+\s*(st|nd|rd|th)\b/i, ''))?.[0].toLowerCase()
+  return word ? KINDS.find(([, re]) => re.test(word))?.[0] : undefined
 }
 /** Removes what is not sung from a text as web pages show it. */
 export function readWords(text: string): Words {
   const stanzas: string[][] = [[]]
+  const heads: (Kind | undefined)[] = []
   let numbered = 0
   const next = () => stanzas[stanzas.length - 1].length && stanzas.push([])
+  /** A heading without words under it stands for the words it had before. */
+  const again = () => {
+    const kind = heads[stanzas.length - 1]
+    const old = kind && kind !== 'verse' && !stanzas[stanzas.length - 1].length ? stanzas.findLast((x, i) => x.length && heads[i] === kind) : undefined
+    if (old) stanzas[stanzas.length - 1] = [...old]
+    next()
+  }
   for (const raw of text.normalize('NFC').replace(/[\u200b\u200e\u200f\ufeff\u00ad]/g, '').split(/\r\n|[\r\n\u2028\u2029]/)) {
     let line = raw.replace(/[\s\u00a0]+/g, ' ').trim()
     if (!line) {
@@ -42,7 +67,9 @@ export function readWords(text: string): Words {
     if (!bare) continue
     line = bare
     if (silent(line)) {
-      if (!isChord(line.split(/[\s|]+/).filter(Boolean)[0] ?? '')) next()
+      if (isChord(line.split(/[\s|]+/).filter(Boolean)[0] ?? '')) continue
+      again()
+      if (HEADING.test(line.replace(/^[[{(<]|[\]})>]:?$/g, ''))) heads[stanzas.length - 1] = kindOf(line)
       continue
     }
     const no = /^\(?(\d{1,2})\s*[.):]\s*(?=\S)/.exec(line)
@@ -54,8 +81,9 @@ export function readWords(text: string): Words {
     line = line.replace(/\s*[([]?\b(x\s?\d{1,2}|\d{1,2}\s?x)\b[)\]]?\s*$/i, '').trim()
     if (line) stanzas[stanzas.length - 1].push(line)
   }
+  again()
   if (!stanzas[stanzas.length - 1].length) stanzas.pop()
-  return { stanzas, numbered: numbered > 1 }
+  return { stanzas, numbered: numbered > 1, ...(heads.some(Boolean) && { heads: stanzas.map((_, i) => heads[i]) }) }
 }
 
 /** True when most longer words already come with hyphens. */
@@ -314,8 +342,8 @@ export function countWords(notes: Slot[], words: Sung[]): number[] {
     return at
   })
 }
-/** Writes the words under the notes; returns how many syllables had no room. */
-export function placeWords(s: Score, notes: Slot[], words: Sung[], at: number[], verse: number): number {
+/** What each note gets, and how many syllables have no room */
+export function wordsAt(words: Sung[], at: number[]): { by: Map<number, Syllable>; left: number } {
   let left = 0
   const by = new Map<number, Syllable>()
   words.forEach((x, i) => {
@@ -328,37 +356,14 @@ export function placeWords(s: Score, notes: Slot[], words: Sung[], at: number[],
       by.set(at[i], { text: old.text + (words[i - 1].pause === Pause.none ? '' : ' ') + x.text, syl: start ? (end ? 'single' : 'begin') : end ? 'end' : 'middle' })
     }
   })
+  return { by, left }
+}
+/** Writes the words under the notes; returns how many syllables had no room. */
+export function placeWords(s: Score, notes: Slot[], words: Sung[], at: number[], verse: number): number {
+  const { by, left } = wordsAt(words, at)
   const last = Math.max(-1, ...by.keys())
   for (let j = 0; j <= last; j++) setLyric(s, notes[j].ev.id, verse, by.get(j) ?? null)
   return left
-}
-/**
- * Moves words by one note from a note on: later makes room for a held syllable, earlier closes such a gap.
- * The next held note or the end of the phrase takes up the difference, so words further on stay where they are.
- */
-export function shiftWords(s: Score, l: Loc, from: string, verse: number, dir: 1 | -1): boolean {
-  const notes = singable(s, l)
-  let k = notes.findIndex((n) => n.ev.id === from)
-  if (k < 0) return false
-  const words = notes.map(({ ev }) => ev.lyrics?.[verse] ?? null)
-  if (dir > 0) {
-    if (!words[k]) return false
-    const gap = words.indexOf(null, k)
-    if (gap < 0) return false
-    words.splice(gap, 1)
-    words.splice(k, 0, null)
-  } else {
-    if (words[k]) k--
-    if (k < 0 || words[k] || !words[k + 1]) return false
-    let end = k + 1
-    while (words[end + 1] && !notes[end + 1].rest) end++
-    words.splice(k, 1)
-    words.splice(end, 0, null)
-  }
-  notes.forEach(({ ev }, i) => {
-    if (JSON.stringify(ev.lyrics?.[verse] ?? null) !== JSON.stringify(words[i])) setLyric(s, ev.id, verse, words[i])
-  })
-  return true
 }
 /** Number of verses under a voice */
 export const versesOf = (s: Score, l: Loc): number => Math.max(0, ...[...iterVoice(s, l)].map(({ ev }) => ev.lyrics?.length ?? 0))

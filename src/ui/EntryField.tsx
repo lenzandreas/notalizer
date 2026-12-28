@@ -3,14 +3,18 @@ import { chordLabel } from '../model/chords'
 import { evTicks } from '../model/duration'
 import { findEvent, measureLen } from '../model/score'
 import { verseId } from '../io/mei'
+import { MAX_VERSES } from '../model/lyrics'
 import { xOfTick, type Geometry } from './geometry'
 import * as S from './store'
 import { useStore } from './store'
+import { Btn } from './bits'
+import { InsertIcon } from './icons'
 
 /** Text field on the score for chord names and lyrics. */
 export function EntryField({ geo }: { geo: Geometry }) {
   const entry = useStore((s) => s.entry)!
   const score = useStore((s) => s.score)
+  const insert = useStore((s) => s.insert)
   const key = entry.kind === 'lyric' ? `l${entry.ev}.${entry.verse}` : `c${entry.part}.${entry.m}.${entry.tick}`
   const initial =
     entry.kind === 'lyric'
@@ -81,6 +85,13 @@ export function EntryField({ geo }: { geo: Geometry }) {
           setText(e.target.value)
           setBad(false)
         }}
+        onPaste={(e) => {
+          const words = e.clipboardData.getData('text/plain')
+          if (entry.kind !== 'lyric' || !/\S\s+\S/.test(words)) return
+          e.preventDefault()
+          live.current.done = true
+          S.pasteWords(words)
+        }}
         onBlur={() => {
           if (!live.current.done && S.get().entry === entry) {
             S.commitEntry(text)
@@ -97,6 +108,10 @@ export function EntryField({ geo }: { geo: Geometry }) {
             if (commit()) S.set({ entry: undefined })
             return
           }
+          if (e.key === 'Insert' && entry.kind === 'lyric') {
+            e.preventDefault()
+            return S.setInsert(!insert)
+          }
           const at0 = ref.current?.selectionStart === 0 && ref.current.selectionEnd === 0
           const atEnd = ref.current?.selectionStart === text.length
           if (entry.kind === 'lyric') {
@@ -109,7 +124,7 @@ export function EntryField({ geo }: { geo: Geometry }) {
             } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
               commit()
-              S.set({ entry: { ...entry, verse: Math.max(0, entry.verse + (e.key === 'ArrowDown' ? 1 : -1)) } })
+              S.set({ entry: { ...entry, verse: Math.min(MAX_VERSES - 1, Math.max(0, entry.verse + (e.key === 'ArrowDown' ? 1 : -1))) } })
             } else if ((e.key === 'ArrowLeft' && at0) || (e.key === 'ArrowRight' && atEnd)) {
               e.preventDefault()
               commit()
@@ -121,7 +136,21 @@ export function EntryField({ geo }: { geo: Geometry }) {
           }
         }}
       />
-      <small className={bad ? '' : 'keys'} style={x > Math.max(...geo.staves.map((s) => s.x + s.w)) / 2 ? { right: 0 } : { left: 0 }}>{bad ? 'Not a chord name I know' : entry.kind === 'lyric' ? 'Space: next note · - : next syllable · ↓ verse' : 'Space: next beat · Tab: next bar'}</small>
+      <div className="aid" style={x > Math.max(...geo.staves.map((s) => s.x + s.w)) / 2 ? { right: 0 } : { left: 0 }} onPointerDown={(e) => e.preventDefault()}>
+        {bad ? (
+          <small>Not a chord name I know</small>
+        ) : entry.kind === 'lyric' ? (
+          <>
+            <Btn className="labelled" on={insert} tip="New words push the later ones back instead of replacing them (Insert)" onClick={() => S.setInsert(!insert)}>
+              <InsertIcon /> Insert
+            </Btn>
+            <small>Verse {entry.verse + 1}</small>
+            <small className="keys">Space: next note · - : next syllable · ↑↓: verse</small>
+          </>
+        ) : (
+          <small className="keys">Space: next beat · Tab: next bar</small>
+        )}
+      </div>
     </div>
   )
 }

@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as E from '../src/model/edit'
 import { instrument, newScore } from '../src/model/score'
+import { tinyScore } from '../src/model/tiny'
 import * as library from '../src/ui/library'
 import * as S from '../src/ui/store'
 
 vi.mock('../src/ui/library')
-vi.mock('../src/audio/player', () => ({ player: { setScore() {}, setOptions() {}, setSound() {}, pause() {}, seek() {} } }))
+vi.mock('../src/audio/player', () => ({ player: { setScore() {}, setOptions() {}, setSound() {}, pause() {}, seek() {}, preview() {} } }))
 
 beforeEach(async () => {
   vi.useFakeTimers()
@@ -54,4 +55,41 @@ it('steps through the beats of the metre with chord names', () => {
   // an upbeat of three eighths
   expect(steps({ beats: 4, unit: 4 }, 3 * 5040)).toEqual([['0:1', '1:0', '1:2', '1:4'], ['1:2', '1:0', '0:1', '0:0']])
   expect(steps({ beats: 2, unit: 2 })[0]).toEqual(['0:2', '0:4', '0:6', '1:0'])
+})
+it('inserts notes and closes the gap again', async () => {
+  await S.openScore(tinyScore({ title: '', voices: ['C4:4 D4:4 E4:4 F4:4 | R'] }))
+  const notes = () => S.get().score.parts[0].measures.flatMap((m) => m.staves[0][0].map((e) => e.notes[0]?.step ?? '-')).join('')
+  S.setCaret({ part: 0, staff: 0, voice: 0, m: 0, tick: 10080 })
+  S.setWrite(true)
+  S.setInsert(true)
+  S.typeLetter('B', false)
+  S.typeLetter('A', false)
+  expect(notes().slice(0, 6)).toBe('CBADEF')
+  S.backspace()
+  expect(notes().slice(0, 5)).toBe('CBDEF')
+  S.setWrite(false)
+  S.setWrite(true)
+  S.typeLetter('G', false)
+  expect(notes().slice(0, 5)).toBe('CBGEF')
+  S.setWrite(false)
+})
+it('pushes words back while typing and pastes several at once', async () => {
+  await S.openScore(tinyScore({ title: '', voices: ['C4:4 D4:4 E4:4 F4:4 | C4:4 D4:4 E4:4 F4:4'], lyrics: ['how sweet the sound'] }))
+  const evs = () => S.get().score.parts[0].measures.flatMap((m) => m.staves[0][0])
+  const words = () => evs().map((e) => e.lyrics?.[0]?.text ?? '_').join(' ')
+  S.select(evs()[1].id)
+  S.startLyrics()
+  S.setInsert(true)
+  // looking at a word does not push it
+  S.commitEntry('sweet')
+  expect(words()).toBe('how sweet the sound _ _ _ _')
+  S.commitEntry('ve-')
+  S.lyricStep(1, true)
+  S.commitEntry('ry')
+  expect(words()).toBe('how ve ry sweet the sound _ _')
+  expect(evs().slice(1, 4).map((e) => e.lyrics![0]!.syl)).toEqual(['begin', 'end', 'single'])
+  S.lyricStep(1, false)
+  S.pasteWords('oh so')
+  expect(words()).toBe('how ve ry oh so sweet the sound')
+  expect(S.get().entry).toMatchObject({ ev: evs()[5].id, verse: 0 })
 })

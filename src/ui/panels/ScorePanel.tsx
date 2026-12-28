@@ -1,13 +1,60 @@
 import { FileImage } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { beatTicks, meterTicks } from '../../model/duration'
 import * as E from '../../model/edit'
+import { MAX_VERSES, versesOf } from '../../model/lyrics'
 import { meterAt } from '../../model/score'
 import { PPQ, type ScoreSettings } from '../../model/types'
+import { verseToNotes, verseToText, voiceWithWords } from '../../model/verses'
 import { attach } from '../actions'
-import { Btn, Field, pickFile, Seg, Switch } from '../bits'
+import { Btn, Field, Num, pickFile, Seg, Switch } from '../bits'
 import * as S from '../store'
 import { useStore } from '../store'
 
+/** How the verses are shown: under the notes, or as text after the music */
+function Lyrics() {
+  const score = useStore((s) => s.score)
+  const loc = useMemo(() => voiceWithWords(score), [score])
+  const lines = loc ? versesOf(score, loc) : 0
+  const more = score.verses?.length ?? 0
+  // the text as it is typed, with empty lines at the end
+  const [typed, setTyped] = useState<string>()
+  const move = (n: number) => {
+    let left = 0
+    S.edit((d) => {
+      for (let i = lines; i > n; i--) verseToText(d)
+      for (let i = lines; i < n && d.verses?.length; i++) left += verseToNotes(d)
+    })
+    if (left) S.toast(`${left} syllables did not fit on the notes.`)
+  }
+  return (
+    <section>
+      <h3>Lyrics</h3>
+      <Btn className="labelled fill" onClick={() => S.set({ dialog: 'lyrics' })}>
+        Lyrics from a text…
+      </Btn>
+      {lines + more > 1 && (
+        <Field label="Verses under the notes" row>
+          <Num label="Verses under the notes" min={0} max={Math.min(MAX_VERSES, lines + more)} value={lines} set={move} />
+        </Field>
+      )}
+      <Field label={lines ? `Further verses, printed after the music from ${lines + 1}. on` : 'Verses printed after the music'}>
+        <textarea
+          rows={more ? 8 : 3}
+          value={typed ?? score.verses?.join('\n\n') ?? ''}
+          placeholder="An empty line begins the next verse"
+          onChange={(e) => {
+            const text = e.target.value
+            setTyped(text)
+            const list = text.split(/\n\s*\n/).map((v) => v.trim()).filter(Boolean)
+            S.edit((d) => void (d.verses = list.length ? list : undefined), { key: 'verses' })
+          }}
+          onBlur={() => setTyped(undefined)}
+        />
+      </Field>
+    </section>
+  )
+}
 export function ScorePanel() {
   const original = useStore((s) => s.original)
   const score = useStore((s) => s.score)
@@ -76,10 +123,8 @@ export function ScorePanel() {
         <Btn className="labelled fill" onClick={() => S.set({ dialog: 'transpose' })}>
           Transpose, shift, change note values…
         </Btn>
-        <Btn className="labelled fill" onClick={() => S.set({ dialog: 'lyrics' })}>
-          Lyrics from a text…
-        </Btn>
       </section>
+      <Lyrics />
     </>
   )
 }

@@ -16,6 +16,7 @@ export const HELP: [string, [string, string][]][] = [
     ['Alt + 3', 'Triplet (2–7 for others)'],
     ['Backspace', 'Take back the last note'],
     ['Shift + click', 'Add a note to the chord on the staff'],
+    ['U or Insert', 'Push later notes back instead of replacing them'],
     ['Q', 'New pitches, same rhythm'],
   ]],
   ['Changing notes', [
@@ -50,6 +51,7 @@ export const HELP: [string, [string, string][]][] = [
     ['X', 'Tablature: play the note on another string'],
     ['W', 'Tablature: hammer-on or pull-off, slide, bends, none'],
     ['L', 'Lyrics from the selected note'],
+    ['Insert', 'While typing lyrics: push later words back'],
     ['Shift + L', 'Lyrics from a text'],
     ['Space', 'Play or pause'],
     ['Shift + Space', 'Play from the start'],
@@ -121,6 +123,9 @@ export function onKey(e: KeyboardEvent) {
       return S.set({ sel: { kind: 'none' }, entry: undefined })
     case 'Backspace':
       return done(), S.backspace()
+    case 'Insert':
+      if (s.write) S.setInsert(!s.insert)
+      return
     case 'Delete':
       return done(), S.remove()
     case '.':
@@ -169,6 +174,9 @@ export function onKey(e: KeyboardEvent) {
       return S.nextPlay()
     case 'x':
       return S.nextString(e.shiftKey ? -1 : 1)
+    case 'u':
+      if (s.write) S.setInsert(!s.insert)
+      return
     case 'j':
       return S.command((d, ids, n) => E.respell(d, ids, n))
     case 'k':
