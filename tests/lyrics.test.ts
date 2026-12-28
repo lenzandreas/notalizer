@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { setLyric } from '../src/model/edit'
-import { countWords, fitWords, languageOf, readWords, singable, sung, wordsAt, type Slot, type Sung } from '../src/model/lyrics'
-import { shiftWords } from '../src/model/verses'
+import { fitWords, languageOf, readWords, singable, sung, toSyllables, wordsAt, type Slot, type Sung } from '../src/model/lyrics'
+import { shiftWords } from '../src/model/song-text'
 import { validate } from '../src/model/score'
 import { syllables, type Lang } from '../src/model/syllables'
 import { tinyScore } from '../src/model/tiny'
@@ -35,6 +35,9 @@ describe('syllables', () => {
       expect(got.join('')).toBe(w.replaceAll('-', ''))
       expect(got.length, `${w}: ${got.join('-')}`).toBe(w.split('-').length)
     }
+  })
+  it('parts English words where they are sung', () => {
+    expect('twinkle little candle bottle middle puzzle ankles apple pickle table'.split(' ').map((w) => syllables(w, 'en').join('-'))).toEqual(['twin-kle', 'lit-tle', 'can-dle', 'bot-tle', 'mid-dle', 'puz-zle', 'an-kles', 'ap-ple', 'pick-le', 'ta-ble'])
   })
   it('leaves other scripts and odd input whole', () => {
     for (const w of ['', 'a', '…', '愛', '12', '🎵', "'", 'zzz']) expect(syllables(w, 'en').join('')).toBe(w)
@@ -72,11 +75,10 @@ describe('placing', () => {
     expect(words.filter((w) => w === '_')).toHaveLength(1)
     expect(validate(s)).toEqual([])
   })
-  it('counts notes when asked to and holds at underscores', () => {
+  it('has one note for each syllable and sign', () => {
     const s = tune()
     const notes = singable(s, loc)
-    const words = sung(['A-_ men _ so be it'])
-    placeWords(s, notes, words, countWords(notes, words))
+    toSyllables('A-_ men _ so be it').forEach((x, i) => setLyric(s, notes[i].ev.id, 0, x))
     expect(under(s)).toBe('A _ men _ so be it _')
   })
   it('reports what has no room', () => {
@@ -84,15 +86,14 @@ describe('placing', () => {
     expect(paste(s, 'one two three four five six seven eight nine ten', 'en')).toBeGreaterThan(0)
     expect(under(s)).not.toContain('_')
   })
-  it('moves words without disturbing the next phrase', () => {
+  it('moves all later words along', () => {
     const s = tune()
     const notes = singable(s, loc)
-    const words = sung(['a b c d _ e f g'])
-    placeWords(s, notes, words, countWords(notes, words))
-    expect(shiftWords(s, loc, notes[1].ev.id, 0, 1)).toEqual({})
-    expect(under(s)).toBe('a _ b c d e f g')
-    expect(shiftWords(s, loc, notes[1].ev.id, 0, 1)).toBeUndefined()
-    expect(shiftWords(s, loc, notes[2].ev.id, 0, -1)).toEqual({})
+    toSyllables('a b c d _ e f g').forEach((x, i) => setLyric(s, notes[i].ev.id, 0, x))
+    expect(shiftWords(s, loc, notes[1].ev.id, 0, 1)).toBe(true)
+    expect(under(s)).toBe('a _ b c d _ e f')
+    expect(shiftWords(s, loc, notes[1].ev.id, 0, 1)).toBe(false)
+    expect(shiftWords(s, loc, notes[2].ev.id, 0, -1)).toBe(true)
     expect(under(s)).toBe('a b c d _ e f g')
   })
 })

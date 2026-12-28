@@ -5,22 +5,23 @@ import { toMuseScore } from '../src/io/musescore-write'
 import { fromMusicXml } from '../src/io/musicxml-read'
 import { toMusicXml } from '../src/io/musicxml-write'
 import { toChordPro } from '../src/io/text'
-import { readWords, singable, sung, versesOf } from '../src/model/lyrics'
+import { singable, versesOf } from '../src/model/lyrics'
 import { numbered, passes } from '../src/model/passes'
 import { validate } from '../src/model/score'
 import { tinyScore } from '../src/model/tiny'
 import type { Loc, Score } from '../src/model/types'
-import { deal, layWords, nextSung, shiftWords, verseToNotes, verseToText } from '../src/model/verses'
+import { openText, setLines, shiftWords, writeText } from '../src/model/song-text'
+import { keyOf, nextSung } from '../src/model/verses'
 import { engrave } from '../src/render/engrave'
 
 const l: Loc = { part: 0, staff: 0, voice: 0 }
 /** The words under the bars a … b, `_` where there are none */
 const under = (s: Score, line: number, a = 0, b = 99) => singable(s, l).filter((x) => x.pos.m >= a && x.pos.m <= b).map((x) => x.ev.lyrics?.[line]?.text ?? '_').join(' ')
-const paste = (s: Score, text: string, max = 3) => {
-  const w = readWords(text)
-  const list = passes(s, l)
-  const chunks = deal(s, list, w.stanzas.map((x) => x.map((t) => ({ text: t, words: sung([t]) }))), { ...w, under: max })
-  return { left: layWords(s, list, chunks), to: chunks.map((c) => (typeof c.to === 'string' ? c.to : `${c.to.start}.${c.to.line}`)) }
+const way = { other: 'en' as const, under: 3 }
+const paste = (s: Score, text: string, under = 3) => {
+  writeText(s, l, text, { ...way, under, pasted: true })
+  const { blocks, lost } = openText(s, l)
+  return { lost, to: blocks.map((b) => keyOf(b.to)) }
 }
 const four = 'C4:4 D4:4 E4:4 F4:4'
 /** Two bars, two endings, and two bars after them */
@@ -42,7 +43,7 @@ describe('playing order', () => {
   })
   it('puts a text into repeats, endings and the chorus', () => {
     const s = houses()
-    expect(paste(s, [V1, V2, C].join('\n\n'))).toEqual({ left: 0, to: ['0.0', '0.1', '4.0'] })
+    expect(paste(s, [V1, V2, C].join('\n\n'))).toEqual({ lost: '', to: ['0.0', '0.1', '4.0'] })
     expect([under(s, 0), under(s, 1)]).toEqual(['one two three four five six seven eight nine ten _ _ la le li lo da de do', 'un deux trois quatre cinq six sept huit _ _ neuf dix _ _ _ _ _ _ _'])
     expect(validate(s)).toEqual([])
   })
@@ -88,16 +89,17 @@ describe('playing order', () => {
     expect(nextSung(s, l, ids[18], 0, 1)).toBeUndefined()
   })
 })
-describe('pushing words back', () => {
-  it('stops at the next free note and keeps out of other endings', () => {
+describe('moving words on', () => {
+  it('moves the rest of the verse, and keeps out of the others', () => {
     const s = houses()
     paste(s, [V1, V2, C].join('\n\n'))
     const ids = singable(s, l).map((x) => x.ev.id)
-    // the chorus is full as well, so its last word goes
-    expect(shiftWords(s, l, ids[8], 0, 1)).toEqual({ lost: 'do' })
-    expect(under(s, 0)).toBe('one two three four five six seven eight _ nine _ _ ten la le li lo da de')
-    expect(shiftWords(s, l, ids[4], 0, 1)).toEqual({})
-    expect(under(s, 0, 0, 3)).toBe('one two three four _ five six seven eight nine _ _')
+    expect(shiftWords(s, l, ids[8], 0, 1)).toBe(true)
+    expect(openText(s, l).lost).toBe('ten')
+    expect(under(s, 0)).toBe('one two three four five six seven eight _ nine _ _ la le li lo da de do')
+    expect(shiftWords(s, l, ids[8], 0, -1)).toBe(true)
+    expect(under(s, 0, 0, 3)).toBe('one two three four five six seven eight nine ten _ _')
+    expect([openText(s, l).lost, under(s, 1, 0, 3)]).toEqual(['', 'un deux trois quatre cinq six sept huit _ _ neuf dix'])
   })
 })
 describe('many verses', () => {
@@ -109,10 +111,9 @@ describe('many verses', () => {
     expect(s.verses).toEqual(['k l m n o', 'p q r s t', 'u v w x y'])
     expect(numbered(s, l).size).toBe(2)
     expect(toMei(s)).toContain('<label>2.</label>')
-    expect(verseToNotes(s)).toBe(0)
+    setLines(s, l, 3, way)
     expect([under(s, 2), s.verses!.length]).toEqual(['k l m n o', 2])
-    verseToText(s)
-    verseToText(s)
+    setLines(s, l, 1, way)
     expect([versesOf(s, l), s.verses]).toEqual([1, ['f g h i j', 'k l m n o', 'p q r s t', 'u v w x y']])
     // one line alone needs no number
     expect(numbered(s, l).size).toBe(0)

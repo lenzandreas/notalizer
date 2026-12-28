@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { chordLabel } from '../model/chords'
 import { evTicks } from '../model/duration'
 import { findEvent, measureLen } from '../model/score'
@@ -23,16 +23,23 @@ export function EntryField({ geo }: { geo: Geometry }) {
   const [text, setText] = useState(initial)
   const [bad, setBad] = useState(false)
   const ref = useRef<HTMLInputElement>(null)
+  const fresh = useRef<string>(undefined)
   const live = useRef({ key, text, done: false })
-  useEffect(() => {
+  useLayoutEffect(() => {
     setText(initial)
     setBad(false)
     live.current = { key, text: initial, done: false }
     ref.current?.focus({ preventScroll: true })
-    requestAnimationFrame(() => ref.current?.select())
+    fresh.current = initial
     // only when the field moves to another place
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
+  // at once, so that whoever types on does not write behind the word that is there
+  useLayoutEffect(() => {
+    if (fresh.current === undefined || ref.current?.value !== fresh.current) return
+    fresh.current = undefined
+    ref.current.select()
+  })
 
   let x = 0
   let y = 0
@@ -112,23 +119,25 @@ export function EntryField({ geo }: { geo: Geometry }) {
             e.preventDefault()
             return S.setInsert(!insert)
           }
-          const at0 = ref.current?.selectionStart === 0 && ref.current.selectionEnd === 0
+          const at0 = (end = 0) => ref.current?.selectionStart === 0 && ref.current.selectionEnd === end
           const atEnd = ref.current?.selectionStart === text.length
           if (entry.kind === 'lyric') {
             const hy = e.key === '-' && !e.shiftKey
             if (e.key === ' ' || e.key === 'Tab' || hy || e.key === '_') {
               e.preventDefault()
               const back = e.shiftKey && e.key !== '_'
-              commit(text + (hy ? '-' : ''))
-              S.lyricStep(back ? -1 : 1, hy)
+              // over the whole word or an empty field, _ is a note without a word
+              const sign = e.key === '_' && at0(text.length)
+              commit(sign ? '_' : text + (hy ? '-' : ''))
+              S.lyricStep(back ? -1 : 1)
             } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
               commit()
               S.set({ entry: { ...entry, verse: Math.min(MAX_VERSES - 1, Math.max(0, entry.verse + (e.key === 'ArrowDown' ? 1 : -1))) } })
-            } else if ((e.key === 'ArrowLeft' && at0) || (e.key === 'ArrowRight' && atEnd)) {
+            } else if ((e.key === 'ArrowLeft' && at0()) || (e.key === 'ArrowRight' && atEnd)) {
               e.preventDefault()
               commit()
-              S.lyricStep(e.key === 'ArrowLeft' ? -1 : 1, false)
+              S.lyricStep(e.key === 'ArrowLeft' ? -1 : 1)
             }
           } else if (e.key === ' ' || e.key === 'Tab') {
             e.preventDefault()
@@ -145,7 +154,7 @@ export function EntryField({ geo }: { geo: Geometry }) {
               <InsertIcon /> Insert
             </Btn>
             <small>Verse {entry.verse + 1}</small>
-            <small className="keys">Space: next note · - : next syllable · ↑↓: verse</small>
+            <small className="keys">Space: next note · - : next syllable · _ : no word here · ↑↓: verse</small>
           </>
         ) : (
           <small className="keys">Space: next beat · Tab: next bar</small>

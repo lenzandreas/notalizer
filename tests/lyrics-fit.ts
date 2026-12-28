@@ -4,9 +4,19 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { countWords, FIT, fitWords, languageOf, singable, sung, type Slot, type Sung } from '../src/model/lyrics'
+import { FIT, fitWords, languageOf, singable, sung, type Slot, type Sung } from '../src/model/lyrics'
 import type { Lang } from '../src/model/syllables'
 import type { Score } from '../src/model/types'
+
+/** One syllable for each note, to compare with */
+function countWords(notes: Slot[], words: Sung[]): number[] {
+  let j = 0
+  return words.map((x) => {
+    const at = j < notes.length ? j : -1
+    j += 1 + x.held
+    return at
+  })
+}
 
 interface Song {
   name: string
