@@ -92,6 +92,18 @@ describe('many verses', () => {
     }
     expect(toChordPro(s)).toContain('{start_of_verse: 3}\nk l m&\nn o\n{end_of_verse}')
   })
+  it('are gone from a reopened song when they are deleted', () => {
+    const s = tune()
+    s.settings.verses = 1
+    writeText(s, l, text, { other: 'en', pasted: true })
+    expect(asPrinted(s).verses?.length).toBeGreaterThan(0)
+    for (const back of [asSung(fromMusicXml(toMusicXml(s))), asSung({ ...structuredClone(s), verses: ['old'] })]) {
+      expect(back.verses).toBeUndefined()
+      expect(asPrinted(back).verses).toEqual(asPrinted(s).verses)
+      writeText(back, l, 'a b c', { other: 'en' })
+      expect(asPrinted(back).verses).toBeUndefined()
+    }
+  })
   it('are printed, on further pages if need be', async () => {
     const s = tune()
     paste(s, text, 2)
