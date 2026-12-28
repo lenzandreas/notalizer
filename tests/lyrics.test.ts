@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { setLyric } from '../src/model/edit'
-import { fitWords, languageOf, readWords, singable, sung, toSyllables, wordsAt, type Slot, type Sung } from '../src/model/lyrics'
+import { cleanWords, fitWords, isDecoration, languageOf, singable, sung, toSyllables, wordsAt, type Slot, type Sung } from '../src/model/lyrics'
 import { shiftWords } from '../src/model/song-text'
 import { validate } from '../src/model/score'
 import { syllables, type Lang } from '../src/model/syllables'
@@ -16,7 +16,7 @@ const placeWords = (s: Score, notes: Slot[], words: Sung[], at: number[]) => {
 }
 const paste = (s: Score, text: string, lang: Lang, from?: string) => {
   const notes = singable(s, loc, from)
-  const words = readWords(text).stanzas.flatMap((x) => sung(x, lang))
+  const words = sung(text.split('\n'), lang)
   return placeWords(s, notes, words, fitWords(notes, words, lang))
 }
 
@@ -45,12 +45,9 @@ describe('syllables', () => {
 })
 describe('pasted text', () => {
   it('keeps only what is sung', () => {
-    const r = readWords('[Verse 1]\r\nC      G7/B\r\nAmazing [Am]grace (x2)\r\n\r\nChorus:\r\nA man of the sea\r\n\r\n| Am | F | C |\r\n')
-    expect(r.stanzas).toEqual([['Amazing grace'], ['A man of the sea']])
-  })
-  it('finds numbered verses', () => {
-    const r = readWords('1. Stille Nacht\nheilige Nacht\n2. Hirten erst')
-    expect(r).toEqual({ stanzas: [['Stille Nacht', 'heilige Nacht'], ['Hirten erst']], numbered: true, titles: ['1.', '2.'] })
+    const text = cleanWords('[Verse 1]\r\nC      G7/B\r\nAmazing [Am]grace (x2)\r\n\r\nChorus:\r\nA man of the sea\r\n\r\n| Am | F | C |\r\n')
+    expect(text).toBe('[Verse 1]\nAmazing grace\n\nChorus:\nA man of the sea\n\n')
+    expect(text.split('\n').filter((x) => !isDecoration(x))).toEqual(['Amazing grace', 'A man of the sea'])
   })
   it('reads other ways to write syllables', () => {
     const show = (t: string) => sung([t]).map((x) => x.text + ':' + x.syl).join(' ')

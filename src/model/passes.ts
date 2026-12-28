@@ -2,7 +2,7 @@
 import { singable, type Slot } from './lyrics'
 import { measureLen } from './score'
 import { playOrder } from './timeline'
-import type { Loc, Score, Syllable } from './types'
+import type { Loc, Score } from './types'
 
 /** A stretch of the song, once through. When it comes again, it has the next line of words. */
 export interface Pass {
@@ -47,8 +47,8 @@ function upbeat(s: Score, notes: Slot[], first: number): number {
   }
   return 0
 }
-/** Everything that is sung, in playing order; from a note on, if one is given. */
-export function passes(s: Score, l: Loc, from?: string): Pass[] {
+/** Everything that is sung, in playing order. */
+export function passes(s: Score, l: Loc): Pass[] {
   const byBar = new Map<number, Slot[]>()
   const every = singable(s, l)
   const lead = opening(s, every[0])
@@ -111,26 +111,30 @@ export function passes(s: Score, l: Loc, from?: string): Pass[] {
     if (counts[i]) p.notes = p.notes.slice(0, -counts[i])
   })
   cut.forEach((notes, i) => {
-    const [p, next] = [all[i], all[i + 1]]
-    if (!next) return
-    const own = next.notes
-    next.notes = [...notes, ...own]
-    // unless that line goes on there
-    if (p.line !== next.line && !own.some((n) => n.ev.lyrics?.[p.line]?.text)) for (const n of notes) n.moved ??= { from: p.line, to: next.line }
+    if (all[i + 1]) all[i + 1].notes = [...notes, ...all[i + 1].notes]
   })
-  const sung = all.filter((p) => p.notes.length)
-  if (!from) return sung
-  const at = sung.findIndex((p) => p.notes.some((n) => n.ev.id === from))
-  if (at < 0) return []
-  const first = sung[at]
-  return [{ ...first, notes: first.notes.slice(first.notes.findIndex((n) => n.ev.id === from)) }, ...sung.slice(at + 1)]
+  return all.filter((p) => p.notes.length)
 }
-/** What stands under a note for a line of words */
-export function wordOn(n: Slot, line: number): Syllable | null {
-  const all = n.ev.lyrics
-  const { from, to } = n.moved ?? { from: -1, to: -1 }
-  if ((line === from || line === to) && !all?.[to]?.text) return line === to ? (all?.[from] ?? null) : null
-  return all?.[line] ?? null
+/** A stretch in the rolled out melody */
+export interface Stretch extends Pass {
+  /** How often the whole melody was there before: it starts again if there are more words */
+  round: number
+}
+/** Lines of words that are possible under a note */
+export const MAX_VERSES = 20
+/**
+ * The melody with all its repeats and endings, one stretch after the other. Behind its end it starts again from the beginning,
+ * until there are so many notes, and so many lines of words under each.
+ */
+export function rollOut(s: Score, l: Loc, notes: number, lines: number): Stretch[] {
+  const once = passes(s, l)
+  const size = once.reduce((n, p) => n + p.notes.length, 0)
+  if (!size) return []
+  // how many lines each time through the melody needs
+  const times = new Map<number, number>()
+  for (const p of once) times.set(p.start, Math.max(times.get(p.start) ?? 0, p.line + 1))
+  const rounds = Math.min(Math.ceil(MAX_VERSES / Math.max(...times.values())), Math.max(1, Math.ceil(notes / size), Math.ceil(lines / Math.min(...times.values()))))
+  return Array.from({ length: rounds }, (_, round) => once.map((p) => ({ ...p, line: p.line + round * times.get(p.start)!, round }))).flat()
 }
 /** The lines on which words are printed, by event: a second ending that has only the words of the second verse needs no empty line. */
 export function printedLines(s: Score, l: Loc): Map<string, number[]> {
@@ -138,14 +142,16 @@ export function printedLines(s: Score, l: Loc): Map<string, number[]> {
   const lines = new Map<string, Set<number>>()
   const count = Math.max(0, ...singable(s, l).map((n) => n.ev.lyrics?.length ?? 0))
   for (const start of new Set(list.map((p) => p.start)))
-    for (let v = 0; v < count; v++) for (const n of notesOf(list, start, v)) lines.set(n.ev.id, (lines.get(n.ev.id) ?? new Set()).add(v))
+    for (let v = 0; v < count; v++) {
+      const notes = notesOf(list, start, v)
+      if (notes.some((n) => n.ev.lyrics?.[v]?.text)) for (const n of notes) lines.set(n.ev.id, (lines.get(n.ev.id) ?? new Set()).add(v))
+    }
   const out = new Map<string, number[]>()
   for (const n of list.flatMap((p) => p.notes)) {
     const { lyrics } = n.ev
     if (!lyrics || lyrics.length < 2 || out.has(n.ev.id)) continue
     let free = 0
     const row = lyrics.map((x, v) => (x?.text || lines.get(n.ev.id)?.has(v) ? v - free : v - free++))
-    if (n.moved && lyrics[n.moved.from]?.text && wordOn(n, n.moved.to) === lyrics[n.moved.from]) row[n.moved.from] = row[n.moved.to] ?? n.moved.to
     out.set(n.ev.id, row)
   }
   return out
@@ -154,22 +160,6 @@ export function printedLines(s: Score, l: Loc): Map<string, number[]> {
 export const notesOf = (list: Pass[], start: number, line: number): Slot[] => {
   const same = list.filter((p) => p.start === start)
   return (same.find((p) => p.line === line) ?? same[same.length - 1])?.notes ?? []
-}
-/** Whether a bar is sung with a line of words; endings are for some of the verses only. */
-export function sungWith(s: Score, m: number, line: number): boolean {
-  const v = s.measures[m].volta
-  if (!v || v.includes(line + 1)) return true
-  let [a, b] = [m, m]
-  while (s.measures[a - 1]?.volta) a--
-  while (s.measures[b + 1]?.volta) b++
-  const last = Math.max(...s.measures.slice(a, b + 1).flatMap((x) => x.volta!))
-  return line >= last && v.includes(last)
-}
-/** The notes one after the other for a line of words, without the endings of other verses unless there are words of this line */
-export const lineNotes = (s: Score, l: Loc, line: number): Slot[] => {
-  const all = singable(s, l)
-  const used = new Set(all.filter((x) => x.ev.lyrics?.[line]).map((x) => x.pos.m))
-  return all.filter((x) => used.has(x.pos.m) || sungWith(s, x.pos.m, line))
 }
 /** The verses that need a number, as event and line: where at least two lines of words begin together */
 export function numbered(s: Score, l: Loc): Set<string> {

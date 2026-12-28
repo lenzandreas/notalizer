@@ -3,6 +3,7 @@ import { strToU8, zipSync } from 'fflate'
 import { voicingFor } from '../model/chords'
 import { evTicks, isCompound } from '../model/duration'
 import { gcd } from '../model/numbers'
+import { asPrinted } from '../model/song-text'
 import { furtherVerses } from '../model/verses'
 import { drumOf, lofOf, midiOf, writtenFifths } from '../model/pitch'
 import { measureLen, meterAt } from '../model/score'
@@ -33,7 +34,7 @@ const line = (type: string, body: string, from: Place, to: Place) => `<Spanner t
 const lineEnd = (type: string, from: Place, to: Place) => `<Spanner type="${type}"><prev>${way(to, from)}</prev></Spanner>`
 
 export function toMuseScore(score: Score): string {
-  const s = drawn(score)
+  const s = drawn(asPrinted(score))
   const tabs = score.parts.map((_, i) => tabOf(score, i))
   const wide = s.settings.paper === 'letter' ? [8.5, 11] : [8.27, 11.69]
   const style = `<Style><pageWidth>${wide[0]}</pageWidth><pageHeight>${wide[1]}</pageHeight><pagePrintableWidth>${wide[0] - 1.18}</pagePrintableWidth>${s.settings.swing > 0.5 ? `<swingUnit>eighth</swingUnit><swingRatio>${Math.round(s.settings.swing * 100)}</swingRatio>` : ''}${s.settings.measureNumbers ? '' : '<showMeasureNumber>0</showMeasureNumber>'}<Spatium>${((1.75 * s.settings.staffSize) / 100).toFixed(3)}</Spatium></Style>`
