@@ -247,6 +247,27 @@ export function chunksOf(s: Score, l: Loc, text: string, was: SongText, way: Way
   }
   return out.sort((a, b) => a.stanza - b.stanza)
 }
+/** Where a stanza can be moved to: a part of the song, into the verse before it there, or out of the notes */
+export type Move = { start: number } | { join: number } | 'text' | 'none'
+/** The chunks after one of them was moved. The verses of a part keep the order of the text, and those after a gap move up. */
+export function moved(chunks: Chunk[], c: Chunk, move: Move): Chunk[] {
+  const out = chunks.map((x) => ({ ...x }))
+  const at = chunks.indexOf(c)
+  const old = c.to
+  const inPart = (start: number) => out.flatMap((x, i) => (i !== at && typeof x.to === 'object' && x.to.start === start ? [{ x, i, line: x.to.line }] : []))
+  const shift = (start: number, from: number, by: number) => {
+    for (const { x, line } of inPart(start)) if (line >= from) x.to = { start, line: line + by }
+  }
+  if (typeof old === 'object' && !inPart(old.start).some((x) => x.line === old.line)) shift(old.start, old.line, -1)
+  if (typeof move === 'string') out[at].to = move
+  else if ('join' in move) out[at].to = { start: (old as { start: number }).start, line: move.join }
+  else {
+    const line = 1 + Math.max(-1, ...inPart(move.start).filter((x) => x.i < at).map((x) => x.line))
+    if (inPart(move.start).some((x) => x.line === line)) shift(move.start, line, 1)
+    out[at].to = { start: move.start, line }
+  }
+  return out
+}
 /** The score with another text. `was` is the text as the score had it; without `keep` all words find their notes anew. */
 export function withText(score: Score, l: Loc, text: string, was: SongText, chunks: Chunk[], way: Way, keep = true): Score {
   return produce(score, (d: Score) => {

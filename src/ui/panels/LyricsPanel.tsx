@@ -1,29 +1,17 @@
-import { ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { MAX_VERSES, singable, versesOf } from '../../model/lyrics'
-import { passes, type Pass } from '../../model/passes'
-import { barName } from '../../model/score'
-import { chunksOf, openText, wayOf, withHyphens, withText, type SongText } from '../../model/song-text'
+import { notesOf, passes } from '../../model/passes'
+import { barName, staffList } from '../../model/score'
+import { chunksOf, moved, openText, wayOf, withHyphens, withText, type Move, type SongText } from '../../model/song-text'
 import { LANGS, type Lang } from '../../model/syllables'
 import type { Loc, Score } from '../../model/types'
-import { keyOf, verseToNotes, verseToText, voiceWithWords, type Chunk, type Goal } from '../../model/verses'
+import { keyOf, letters, verseToNotes, verseToText, voiceWithWords, type Chunk } from '../../model/verses'
 import { Btn, Field, Num, Seg, Switch } from '../bits'
 import * as S from '../store'
 import { useStore } from '../store'
 
-const goalOf = (key: string): Goal => {
-  const [start, line] = key.split('.').map(Number)
-  return line === undefined ? (key as Goal) : { start, line }
-}
-/** What a stretch of the song is called: its section and its bars, with the ending played this time */
-function nameOf(s: Score, p: Pass): string {
-  const own = p.bars.filter((m) => !s.measures[m].volta)
-  const ending = p.bars.map((m) => s.measures[m].volta).find(Boolean)
-  const bars = own.length ? barName(s, own[0], own[own.length - 1]) : barName(s, p.bars[0])
-  const section = s.measures[p.start].section
-  return `${section ? `${section}, ${bars.toLowerCase()}` : bars}${ending ? `, ending ${ending.join('+')}` : ''}`
-}
 /** Without any hint in the text, the language of the browser */
 const other = (): Lang => LANGS.find(([l]) => navigator.language.startsWith(l))?.[0] ?? 'en'
 const linesOf = (s: Score, l: Loc) => {
@@ -31,6 +19,98 @@ const linesOf = (s: Score, l: Loc) => {
   // whoever has put verses after the music wants no more lines under the notes
   return s.verses?.length ? Math.max(1, now) : Math.max(3, now, ...passes(s, l).map((p) => p.line + 1))
 }
+const read = (value: string): Move => {
+  const [kind, n] = value.split('.')
+  return n === undefined ? (kind as Move) : ({ [kind]: Number(n) } as Move)
+}
+/** The parts of the song in order with the verses that are sung there, and what stands after the music */
+function Places({ s, l, chunks, over, further, move }: { s: Score; l: Loc; chunks: Chunk[]; over: Map<string, number>; further: number; move: (c: Chunk, to: Move) => void }) {
+  const list = passes(s, l)
+  const parts = [...new Set(list.map((p) => p.start))].map((start) => {
+    const own = list.filter((p) => p.start === start)
+    const bars = own.flatMap((p) => p.bars)
+    const [from, to] = [Math.min(...bars), Math.max(...bars)]
+    return { start, from, to, name: s.measures[start].section, bars: barName(s, from, to), rows: chunks.filter((c) => typeof c.to === 'object' && c.to.start === start).sort((a, b) => lineOf(a) - lineOf(b) || chunks.indexOf(a) - chunks.indexOf(b)) }
+  })
+  const partName = (p: (typeof parts)[number]) => (p.name ? `${p.name} (${p.bars.toLowerCase()})` : p.bars)
+  const show = (p: (typeof parts)[number]) => {
+    const row = staffList(s).findIndex((x) => x.part === l.part && x.staff === l.staff)
+    S.set({ sel: { kind: 'bars', a: { m: p.from, row }, b: { m: p.to, row } }, entry: undefined })
+  }
+  const text = chunks.filter((c) => c.to === 'text')
+  const none = chunks.filter((c, i) => c.to === 'none' && chunks.findIndex((x) => letters(x.raw) === letters(c.raw)) === i)
+  const row = (c: Chunk, no: number | undefined, p?: (typeof parts)[number]) => {
+    const many = over.get(keyOf(c.to))
+    const line = lineOf(c)
+    const times = p ? 1 + chunks.filter((x) => x.to === 'same' && letters(x.raw) === letters(c.raw)).length : 1
+    const ending = p && s.measures[notesOf(list, p.start, line).at(-1)?.pos.m ?? 0].volta
+    // the verse before must have free notes at its end
+    const before = p?.rows.some((x) => lineOf(x) === line - 1) && !notesOf(list, p.start, line - 1).at(-1)?.ev.lyrics?.[line - 1]?.text
+    const joinedTo = p?.rows.find((x) => lineOf(x) === line) !== c
+    const info = [times > 1 && `sung ${times} times`, ending && `ending ${ending.join('+')}`].filter(Boolean).join(', ')
+    return (
+      <li key={chunks.indexOf(c)}>
+        <b>{no}</b>
+        <span title={c.text.join('\n')}>
+          {c.text[0]}
+          {(info || many) && (
+            <small>
+              {info}
+              {info && many && ' · '}
+              {many && <em>{many === 1 ? '1 word' : `${many} words`} too many</em>}
+            </small>
+          )}
+        </span>
+        <span className="move">
+          Move <ChevronDown />
+          <select aria-label={`Move “${c.text[0]}”`} value="" onChange={(e) => move(c, read(e.target.value))}>
+            <option value="" disabled hidden />
+            {before && <option value={`join.${line - 1}`}>Join to verse {line}, sung right after it</option>}
+            {p && joinedTo && <option value={`start.${p.start}`}>Make it a verse of its own</option>}
+            {parts.filter((x) => x !== p).map((x) => (
+              <option key={x.start} value={`start.${x.start}`}>
+                To {parts.length > 1 ? partName(x) : 'the notes'}
+              </option>
+            ))}
+            {c.to !== 'text' && <option value="text">Print after the music</option>}
+            {c.to !== 'none' && <option value="none">Leave out of the score</option>}
+          </select>
+        </span>
+      </li>
+    )
+  }
+  return (
+    <div className="places">
+      {parts.map((p) => (
+        <div key={p.start}>
+          <button type="button" title="Show these bars in the score" onClick={() => show(p)}>
+            {parts.length > 1 || p.name ? (p.name ?? p.bars) : 'Under the notes'} {(p.name || parts.length < 2) && <small>{p.bars.toLowerCase()}</small>}
+          </button>
+          {p.rows.length ? (
+            <ol>{p.rows.map((c, i) => row(c, lineOf(p.rows[p.rows.length - 1]) > 0 && lineOf(c) !== (i ? lineOf(p.rows[i - 1]) : -1) ? lineOf(c) + 1 : undefined, p))}</ol>
+          ) : (
+            <p className="tip">No words yet</p>
+          )}
+        </div>
+      ))}
+      {text.length > 0 && (
+        <div>
+          <h4>
+            After the music <small>as text</small>
+          </h4>
+          <ol>{text.map((c, i) => row(c, further + i + 1))}</ol>
+        </div>
+      )}
+      {none.length > 0 && (
+        <div>
+          <h4>Left out of the score</h4>
+          <ol>{none.map((c) => row(c, undefined))}</ol>
+        </div>
+      )}
+    </div>
+  )
+}
+const lineOf = (c: Chunk) => (typeof c.to === 'object' ? c.to.line : 0)
 /** A stretch of typing: the text as it was, so that each letter does not move the words again */
 interface Session {
   base: Score
@@ -70,7 +150,6 @@ export function LyricsPanel() {
   const way = wayFor(text)
   const notes = singable(base, now.l).length
   const chunks = notes ? chunksOf(base, now.l, text, was, way) : []
-  const list = passes(base, now.l)
 
   const timer = useRef(0)
   const write = (t: string, o: { chunks?: Chunk[]; keep?: boolean } = {}) => {
@@ -113,11 +192,6 @@ export function LyricsPanel() {
       for (let i = versesOf(d, now.l); i < n && d.verses?.length; i++) verseToNotes(d)
     })
   const [lines, after] = [versesOf(score, now.l), score.verses?.length ?? 0]
-  const goals = [...new Map(list.map((p) => [p.start, p])).values()].flatMap((p) => {
-    const same = list.filter((q) => q.start === p.start)
-    const most = Math.min(MAX_VERSES, Math.max(under, 1 + Math.max(0, ...chunks.map((c) => (typeof c.to === 'object' && c.to.start === p.start ? c.to.line : 0)))))
-    return Array.from({ length: most }, (_, line) => ({ start: p.start, line, name: nameOf(base, same.find((q) => q.line === line) ?? same[same.length - 1]) }))
-  })
   // what is written now, also while one types
   const status = openText(score, now.l)
   const over = [...status.over.values()].reduce((a, b) => a + b, 0)
@@ -179,23 +253,8 @@ export function LyricsPanel() {
       {chunks.length > 0 && !waiting && (
         <section>
           <h3>Where the words go</h3>
-          <div className="deal" role="group" aria-label="Where the words go">
-            {chunks.map((c, i) => (
-              <label key={i} className={status.over.has(keyOf(c.to)) ? 'tight' : ''}>
-                <span title={c.text.join('\n')}>{c.text[0]}</span>
-                <select aria-label={`Where “${c.text[0]}” goes`} value={keyOf(c.to)} onChange={(e) => at(text, { chunks: chunks.map((x) => (x === c ? { ...x, to: goalOf(e.target.value) } : x)) })}>
-                  {goals.map((g) => (
-                    <option key={keyOf(g)} value={keyOf(g)}>
-                      {g.name}: verse {g.line + 1}
-                    </option>
-                  ))}
-                  <option value="text">As text after the music</option>
-                  <option value={c.to === 'same' ? 'same' : 'none'}>{c.to === 'same' ? 'Same words again, written once' : 'Not in the score'}</option>
-                </select>
-              </label>
-            ))}
-          </div>
-          {lines + after > 1 && (
+          <Places s={base} l={now.l} chunks={chunks} over={status.over} further={lines} move={(c, to) => at(text, { chunks: moved(chunks, c, to) })} />
+          {lines + after > 2 && (
             <Field label="Verses under the notes" row>
               <Num label="Verses under the notes" min={0} max={Math.min(MAX_VERSES, lines + after)} value={lines} set={put} />
             </Field>
