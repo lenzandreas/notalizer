@@ -170,7 +170,7 @@ export interface Score {
   copyright: string
   /** Further verses as text after the music, in files and as printed. While a song is edited they are on the notes like all words. */
   verses?: string[]
-  /** All the words as they were typed, as they are sung. The notes have the last say, see model/song-text.ts. */
+  /** All the words as they were typed, as they are sung. The notes have the last say, see model/song-row.ts. */
   words?: string
   /** The notes have their words for each time they are sung, also if these are the same */
   sung?: true

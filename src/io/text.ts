@@ -4,7 +4,7 @@ import { evTicks } from '../model/duration'
 import { keyAt, measureLen, tempoAt, meterAt } from '../model/score'
 import { MAJOR_KEYS, MINOR_KEYS } from '../model/pitch'
 import type { Score } from '../model/types'
-import { asPrinted } from '../model/song-text'
+import { asPrinted } from '../model/song-print'
 import { furtherVerses } from '../model/verses'
 
 const ascii = (x: string) => x.replaceAll('♭', 'b').replaceAll('♯', '#')
