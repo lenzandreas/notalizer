@@ -4,6 +4,8 @@ import { evTicks } from '../model/duration'
 import { findEvent, measureLen } from '../model/score'
 import { verseId } from '../io/mei'
 import { MAX_VERSES } from '../model/lyrics'
+import { wordAt } from '../model/song-text'
+import { sungLine } from '../model/verses'
 import { xOfTick, type Geometry } from './geometry'
 import * as S from './store'
 import { useStore } from './store'
@@ -18,7 +20,7 @@ export function EntryField({ geo }: { geo: Geometry }) {
   const key = entry.kind === 'lyric' ? `l${entry.ev}.${entry.verse}` : `c${entry.part}.${entry.m}.${entry.tick}`
   const initial =
     entry.kind === 'lyric'
-      ? (findEvent(score, entry.ev)?.ev.lyrics?.[entry.verse]?.text ?? '')
+      ? ((f) => (f && wordAt(score, f.pos, entry.ev, entry.verse)?.text) ?? '')(findEvent(score, entry.ev))
       : ((c) => (c ? chordLabel(c).replaceAll('♯', '#').replaceAll('♭', 'b') : ''))(score.parts[entry.part]?.measures[entry.m]?.chords.find((c) => c.tick === entry.tick))
   const [text, setText] = useState(initial)
   const [bad, setBad] = useState(false)
@@ -133,7 +135,9 @@ export function EntryField({ geo }: { geo: Geometry }) {
             } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
               commit()
-              S.set({ entry: { ...entry, verse: Math.min(MAX_VERSES - 1, Math.max(0, entry.verse + (e.key === 'ArrowDown' ? 1 : -1))) } })
+              const verse = Math.min(MAX_VERSES - 1, Math.max(0, entry.verse + (e.key === 'ArrowDown' ? 1 : -1)))
+              const pos = findEvent(score, entry.ev)?.pos
+              S.set({ entry: { ...entry, verse: pos ? sungLine(score, pos, entry.ev, verse) : verse } })
             } else if ((e.key === 'ArrowLeft' && at0()) || (e.key === 'ArrowRight' && atEnd)) {
               e.preventDefault()
               commit()
