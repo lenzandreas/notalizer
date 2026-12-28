@@ -40,7 +40,6 @@ export function stop() {
 export function practice(o: Partial<Pick<State, 'speed' | 'metronome' | 'countIn' | 'trainer' | 'loop'>>) {
   set(o)
   const { loop: _loop, ...rest } = o
-
   if (Object.keys(rest).length) player.setOptions(rest)
   if ('loop' in o) syncLoop()
 }

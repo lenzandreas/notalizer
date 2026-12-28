@@ -283,3 +283,5 @@ export function validate(s: Score): string[] {
   })
   return errs
 }
+/** A score without a single note */
+export const isEmpty = (s: Score) => !s.parts.some((p) => p.measures.some((m) => m.staves.some((st) => st.some((v) => v.some((e) => e.notes.length)))))

@@ -1,5 +1,6 @@
 import * as E from '../model/edit'
 import type { Base, Step } from '../model/types'
+import { print } from './actions'
 import * as S from './store'
 
 /** Shown in the help dialog. */
@@ -83,7 +84,7 @@ export function onKey(e: KeyboardEvent) {
     if (low === 'v') return done(), S.paste()
     if (low === 'd') return done(), S.duplicate()
     if (low === 'a') return done(), S.selectAll()
-    if (low === 'p') return done(), void import('./actions').then((a) => a.print())
+    if (low === 'p') return done(), void print()
     if (low === 's') return done(), void S.flush().then(() => S.toast('Saved in this browser. Use Export for a file.'))
     if (k === 'ArrowUp' || k === 'ArrowDown') return done(), S.move(k === 'ArrowUp' ? 1 : -1, 'octave')
     if (k === 'ArrowLeft' || k === 'ArrowRight') return done(), S.step(k === 'ArrowRight' ? 1 : -1, e.shiftKey, true)
@@ -106,8 +107,6 @@ export function onKey(e: KeyboardEvent) {
       done()
       if (e.shiftKey) S.stop()
       return void S.togglePlay()
-    case 'Enter':
-      return
     case 'ArrowLeft':
     case 'ArrowRight':
       if (t.closest('input[type=range], input[type=radio]')) return

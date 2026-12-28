@@ -30,7 +30,7 @@ export function PartsPanel() {
               {!inst && <option value="">Imported sound</option>}
               <InstrumentOptions />
             </select>
-            <div className="line mix">
+            <div className="line">
               <Btn tip={p.mute ? 'Unmute' : 'Mute'} on={p.mute} onClick={() => ch({ mute: !p.mute || undefined })}>
                 {p.mute ? <VolumeX /> : <Volume2 />}
               </Btn>

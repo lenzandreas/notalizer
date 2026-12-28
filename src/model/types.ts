@@ -63,7 +63,6 @@ export interface Ev {
 export type Voicing = {
   /** Lowest string first; -1 = muted, 0 = open. Absolute frets. */
   frets: number[]
-  fingers?: number[]
 }
 export interface ChordSym {
   id: string

@@ -228,20 +228,3 @@ export function barreOf(v: Voicing): [number, number, number] | undefined {
   if (pressed.length <= 4 && (pressed.filter((f) => f === lo).length < 3 || v.frets.includes(0))) return
   return [lo, a, b]
 }
-/** Names the chord formed by a set of MIDI notes (lowest first), if recognisable. */
-export function nameNotes(midi: number[], fifths = 0): ChordName | undefined {
-  if (!midi.length) return
-  const pcs = [...new Set(midi.map((m) => mod(m, 12)))]
-  const bass = mod(Math.min(...midi), 12)
-  let best: { c: ChordName; cost: number } | undefined
-  for (const root of pcs)
-    for (const q of QUALITIES) {
-      const t = q.tones.map((x) => mod(root + x, 12))
-      if (pcs.some((p) => !t.includes(p))) continue
-      const missing = t.filter((p) => !pcs.includes(p))
-      if (missing.some((p) => !q.optional?.includes(mod(p - root, 12)))) continue
-      const cost = missing.length * 2 + (root === bass ? 0 : 3) + q.tones.length * 0.1
-      if (!best || cost < best.cost) best = { c: { root: spellPc(root, fifths), kind: q.kind, ...(root !== bass && { bass: spellPc(bass, fifths) }) }, cost }
-    }
-  return best?.c
-}

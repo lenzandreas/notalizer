@@ -36,7 +36,6 @@ export interface Timeline {
   slots: Slot[]
   beats: Beat[]
   /** Event onsets for the cursor, sorted by time */
-  cues: { t: number; m: number; tick: number }[]
   duration: number
   /** Where the recording runs through: from `t` to `end` it plays from `rec` on */
   runs: { t: number; end: number; rec: number }[]
@@ -123,7 +122,6 @@ interface Played {
   m: number
   ev: Ev
   silent: boolean
-  tick: number
 }
 interface Voice {
   staff: number
@@ -223,7 +221,7 @@ function writtenRhythm(s: Score, slots: Slot[], first: number) {
 /** `live`: bars last as long as in the recording they come from. */
 export function buildTimeline(s: Score, live = false): Timeline {
   const order = playOrder(s)
-  const out: Timeline = { notes: [], slots: [], beats: [], cues: [], duration: 0, runs: [], wheel: [] }
+  const out: Timeline = { notes: [], slots: [], beats: [], duration: 0, runs: [], wheel: [] }
   let t = 0
   let tick = 0
   let bpm = 100
@@ -265,15 +263,14 @@ export function buildTimeline(s: Score, live = false): Timeline {
         for (const ev of v) {
           const d = evTicks(ev, sl.len)
           const sw = ev.tuplet ? 0.5 : swing(sl.m)
-          events.push({ ev, silent, m: sl.m, tick: x, t: within(sl, swung(x + off, sw) - off), end: within(sl, swung(x + d + off, sw) - off) })
+          events.push({ ev, silent, m: sl.m, t: within(sl, swung(x + off, sw) - off), end: within(sl, swung(x + d + off, sw) - off) })
           x += d
         }
       }
     const loud = loudness(p, voices)
     for (const { staff, voice, events } of voices) {
       const ringing = new Map<number, PlayNote>()
-      events.forEach(({ ev, silent, t, end, m, tick }, i) => {
-        out.cues.push({ t, m, tick })
+      events.forEach(({ ev, silent, t, end, m }, i) => {
         if (!ev.notes.length || silent) return ringing.clear()
         const next = events[i + 1]
         let vel = loud(t, staff, voice)
@@ -349,7 +346,6 @@ export function buildTimeline(s: Score, live = false): Timeline {
     }
   }
   out.notes.sort((a, b) => a.t - b.t)
-  out.cues.sort((a, b) => a.t - b.t)
   return out
 }
 /** The pitch wheel reaches an octave up and down */

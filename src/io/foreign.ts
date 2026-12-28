@@ -10,7 +10,6 @@ export interface XNote {
   alter: number
   octave: number
   tie?: boolean
-  tieEnd?: boolean
   /** String to play it on, 1 is the highest */
   string?: number
   play?: Play

@@ -33,11 +33,6 @@ interface Bar {
   len: number
   irregular: boolean
 }
-/** Something that starts at one place and ends at another */
-interface Open {
-  kind: string
-  no: number
-}
 
 export function fromMuseScore(src: string): Score {
   const root = parseXml(src).documentElement
@@ -135,8 +130,8 @@ export function fromMuseScore(src: string): Score {
       }),
       measures: bars.map(() => ({ attributes: '', voices: [] })),
     }
-    // slurs and hairpins, by id (version 2) or by where they began
-    const open = new Map<string, Open>()
+    // numbers of slurs, by id (version 2) or by where they began
+    const open = new Map<string, number>()
     let slurNo = 0
     els.forEach((se, si) => {
       const ofScore = si === 0 && parts.length === 0
@@ -287,19 +282,19 @@ export function fromMuseScore(src: string): Score {
               for (const s of kids(e, 'Slur')) {
                 const id = 'slur' + (s.getAttribute('id') ?? s.getAttribute('number') ?? '')
                 if (s.getAttribute('type') === 'start') {
-                  open.set(id, { kind: 'slur', no: ++slurNo })
+                  open.set(id, ++slurNo)
                   nt += `<slur type="start" number="${slurNo}"/>`
-                } else if (open.has(id)) nt += `<slur type="stop" number="${open.get(id)!.no}"/>`
+                } else if (open.has(id)) nt += `<slur type="stop" number="${open.get(id)}"/>`
               }
               for (const s of kids(e, 'Spanner').filter((q) => q.getAttribute('type') === 'Slur' && !arcs.has(q))) {
                 const [to, back] = [kid(kid(s, 'next'), 'location'), kid(kid(s, 'prev'), 'location')]
                 if (back) {
                   const id = `${v}@${Math.round(goal(abs, m, back))}`
                   const o = open.get(id) ?? [...open].reverse().find(([k]) => k.endsWith(id.slice(id.indexOf('@'))))?.[1]
-                  if (o) nt += `<slur type="stop" number="${o.no}"/>`
+                  if (o) nt += `<slur type="stop" number="${o}"/>`
                 }
                 if (to) {
-                  open.set(`${v}@${Math.round(abs)}`, { kind: 'slur', no: ++slurNo })
+                  open.set(`${v}@${Math.round(abs)}`, ++slurNo)
                   nt += `<slur type="start" number="${slurNo}"/>`
                 }
               }

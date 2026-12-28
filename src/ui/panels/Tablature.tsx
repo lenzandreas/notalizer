@@ -7,6 +7,7 @@ import { Field, Seg } from '../bits'
 import * as S from '../store'
 import { useStore } from '../store'
 
+/** Tunings by name, or string by string */
 function Tuning({ part, kind }: { part: number; kind: Fretted }) {
   const score = useStore((s) => s.score)
   const [own, setOwn] = useState(false)

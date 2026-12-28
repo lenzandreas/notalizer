@@ -4,9 +4,9 @@ import { microphone, Recorder } from '../../audio/record'
 import { player } from '../../audio/player'
 import { tempoUnit } from '../../model/duration'
 import * as E from '../../model/edit'
-import { barNumber, voiceOf, keyAt, meterAt, tempoAt } from '../../model/score'
+import { barNumber, isEmpty, voiceOf, keyAt, meterAt, tempoAt } from '../../model/score'
 import { buildScore, estimateKey, histogram, octaveFit, type RawNote } from '../../model/quantize'
-import { PPQ, type Score } from '../../model/types'
+import { PPQ } from '../../model/types'
 import { Listener, type Recording } from '../../transcribe/client'
 import { Btn, Field, Modal, Num, Seg, Switch } from '../bits'
 import { MeterSelect } from '../panels/choices'
@@ -14,7 +14,6 @@ import * as S from '../store'
 import { useStore } from '../store'
 import { close } from './Basics'
 
-const isEmpty = (s: Score) => !s.parts.some((p) => p.measures.some((m) => m.staves.some((st) => st.some((v) => v.some((e) => e.notes.length)))))
 
 export function HumDialog() {
   const st = useStore((s) => s)

@@ -135,7 +135,6 @@ export function Playing({ notes, part }: { notes: Note[]; part: number }) {
     </div>
   )
 }
-/** Tunings by name, or string by string */
 export function DrumPads() {
   return (
     <section>

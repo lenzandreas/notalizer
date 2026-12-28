@@ -1,7 +1,9 @@
 import { WorkletSynthesizer } from 'spessasynth_lib'
 import { once } from '../io/once'
 import { chordMidi, transposeChord, type ChordName } from '../model/chords'
+import { beatTicks, meterTicks } from '../model/duration'
 import { drumOf, midiOf } from '../model/pitch'
+import { meterAt } from '../model/score'
 import { buildTimeline, WHEEL, wheelValue, type Timeline } from '../model/timeline'
 import { tabKind } from '../model/tab'
 import type { Note, Score } from '../model/types'
@@ -159,13 +161,11 @@ export class Player {
     this.origin = pos
     this.t0 = at
     const tl = this.tl!
-    this.cursor = tl.notes.findIndex((n) => n.t >= pos - 1e-4)
-    if (this.cursor < 0) this.cursor = tl.notes.length
-    this.wheelCursor = tl.wheel.findIndex((w) => w.t >= pos - 1e-4)
-    if (this.wheelCursor < 0) this.wheelCursor = tl.wheel.length
+    const past = (list: { t: number }[]) => list.filter((x) => x.t < pos - 1e-4).length
+    this.cursor = past(tl.notes)
+    this.wheelCursor = past(tl.wheel)
+    this.beatCursor = past(tl.beats)
     this.tape?.reset()
-    this.beatCursor = tl.beats.findIndex((n) => n.t >= pos - 1e-4)
-    if (this.beatCursor < 0) this.beatCursor = tl.beats.length
   }
   async play(from: number) {
     if (!this.score || !this.tl) return
@@ -178,13 +178,12 @@ export class Player {
     if (loop && (pos < loop[0] - 0.01 || pos >= loop[1] - 0.02)) pos = loop[0]
     let start = this.now() + 0.08
     if (countIn) {
-      const i = Math.max(0, this.tl.beats.findIndex((b) => b.t >= pos - 0.01))
-      const b = this.tl.beats
-      const beat = ((b[i + 1]?.t ?? b[i]?.t + 0.5) - (b[i]?.t ?? 0) || 0.5) / speed
-      const bar = b.findIndex((x, k) => k > i && x.strong) - b.findLastIndex((x, k) => k <= i && x.strong) || 4
-      const n = countIn * Math.max(2, Math.min(12, bar > 0 ? bar : 4))
-      for (let k = 0; k < n; k++) this.click(start + k * beat, k % (n / countIn) === 0)
-      start += n * beat
+      const sl = this.tl.slots.findLast((x) => x.t <= pos + 0.01)!
+      const meter = meterAt(this.score, sl.m)
+      const beat = ((sl.dur / sl.len) * beatTicks(meter)) / speed
+      const bar = meterTicks(meter) / beatTicks(meter)
+      for (let k = 0; k < countIn * bar; k++) this.click(start + k * beat, k % bar === 0)
+      start += countIn * bar * beat
     }
     this.playing = true
     this.anchor(pos, start)
@@ -220,13 +219,11 @@ export class Player {
       this.tape ??= new Tape(this.ctx!, this.limit!, this.recording.audio, this.recording.rate)
       this.tape.schedule(tl.runs, this.origin, end, opts.speed, ctxOf, horizon)
     }
-    if (opts.metronome)
-      for (; this.beatCursor < tl.beats.length; this.beatCursor++) {
-        const b = tl.beats[this.beatCursor]
-        if (ctxOf(b.t) > horizon || b.t >= end - 1e-4) break
-        this.click(ctxOf(b.t), b.strong)
-      }
-    else while (this.beatCursor < tl.beats.length && ctxOf(tl.beats[this.beatCursor].t) < horizon) this.beatCursor++
+    for (; this.beatCursor < tl.beats.length; this.beatCursor++) {
+      const b = tl.beats[this.beatCursor]
+      if (ctxOf(b.t) > horizon || b.t >= end - 1e-4) break
+      if (opts.metronome) this.click(ctxOf(b.t), b.strong)
+    }
     if (ctxOf(end) <= horizon) {
       if (opts.loop) {
         const at = ctxOf(end)

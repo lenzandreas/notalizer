@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { capoChord, chordLabel, chordPcs, nameNotes, parseChord, QUALITIES, TUNINGS, voicings } from '../src/model/chords'
+import { capoChord, chordLabel, chordPcs, parseChord, QUALITIES, TUNINGS, voicings } from '../src/model/chords'
 import { pcOf } from '../src/model/pitch'
 
 it('parses common spellings', () => {
@@ -39,8 +39,4 @@ it('finds shapes for other tunings', () => {
   expect(f([39, 44, 49, 54, 58, 63], 'Eb', 'Ab', 'E')).toBe('022100 x02220 133211')
   expect(f([35, 40, 45, 50, 55, 59, 64], 'G', 'Bm')).toBe('x320003 xx24432')
   expect(f([38, 43, 50, 55, 59, 62], 'G', 'A')).toBe('x00000 x22222')
-})
-it('names notes', () => {
-  expect(chordLabel(nameNotes([57, 60, 64, 67])!)).toBe('Am7')
-  expect(chordLabel(nameNotes([59, 62, 67])!)).toBe('G/B')
 })
