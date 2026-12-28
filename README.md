@@ -8,7 +8,7 @@ Write, hear and extract lead sheets in the browser: <https://lenzandreas.github.
 - **Sing or hum** a melody to a click and get it as notes.
 - **Import** PDF, scans and photos of printed music, MusicXML, MuseScore, Guitar Pro, MIDI and ABC.
 - **Edit** with mouse, keyboard, on-screen piano or touch: several instruments and voices, repeats and jumps, chords with diagrams, slashes, transposition.
-- **Lyrics** in any number of verses: all the words stay in one text field, and the notes follow what is typed or pasted there, through verses, repeats, endings and choruses. Some verses stand under the notes, the rest is printed after the music.
+- **Lyrics** in any number of verses: all the words stay in one text field and follow the melody, through verses, repeats, endings and choruses. The text shows one syllable for each note and `_` for a note without a word; it can be changed there or on the score, and the rest moves along. Some verses stand under the notes, the rest is printed after the music.
 - **Tablature** for guitar, bass and ukulele in any tuning, with fingering, hammer-ons, slides and bends.
 - **Check drafts**: doubtful bars are marked, and the scan, PDF or recording can be compared with the score.
 - **Practise** with real instrument sounds, slower or faster, in loops, with a metronome and single parts muted.

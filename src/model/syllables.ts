@@ -143,6 +143,8 @@ export function syllables(word: string, lang: Lang): string[] {
       from = l - 1
       // l, r … take their partners along
       for (const n of [2, 3, 4]) if (n <= l && ONSETS[lang].has(mid.slice(l - n))) from = l - n
+      // lit-tle, can-dle, twin-kle, but pick-le
+      if (lang === 'en' && /[dktz]l$/.test(mid) && !/ckl$/.test(mid) && /^e[sd]?(\P{L}|$)/u.test(low.slice(b))) from = l - 2
       const mark = mid.search(/['’]/)
       if (mark >= 0 && mark >= from) from = mark + 1
     }

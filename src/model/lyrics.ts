@@ -4,7 +4,7 @@ import { beatTicks } from './duration'
 import { midiOf } from './pitch'
 import { iterVoice, meterAt, type Pos } from './score'
 import { languageOf, syllables, type Lang } from './syllables'
-import { PPQ, type Ev, type Loc, type Score, type SylType, type Syllable } from './types'
+import { PPQ, type Ev, type Loc, type Score, type Syllable } from './types'
 
 /** Lines of words under the notes; any number of verses can follow as text */
 export const MAX_VERSES = 20
@@ -15,7 +15,7 @@ const isChord = (w: string) => /^[A-H]/.test(w) && !!parseChord(w.replace(/[()|,
 function silent(line: string): boolean {
   const t = line.trim()
   if (/^[[{(<].*[\]})>]:?$/.test(t) && (HEADING.test(t.slice(1).replace(/[\]})>]:?$/, '')) || /^[[{<]/.test(t))) return true
-  if (HEADING.test(t) || /^https?:\/\/\S+$|^www\.\S+$/i.test(t) || /^[A-Ge]?\|?-{3,}|^[-=*_~#\s]{3,}$/.test(t)) return true
+  if (HEADING.test(t) || /^https?:\/\/\S+$|^www\.\S+$/i.test(t) || /^[A-Ge]?\|?-{3,}|^[-=*~#\s]{3,}$/.test(t)) return true
   const words = t.split(/[\s|/]+/).filter((w) => w && !/^([-–.%*]+|N\.?C\.?|x?\d+x?)$/i.test(w))
   // “A” or “Am” alone could be a word, “Am7” could not
   return words.length > 0 && words.every(isChord) && (words.length > 1 || /\d|\/|[#♯♭]|^[A-H](m|b)$/.test(t) || /\|/.test(t))
@@ -44,8 +44,11 @@ export function kindOf(heading = ''): Kind | undefined {
   const word = /\p{L}+/u.exec(heading.replace(/\d+\s*(st|nd|rd|th)\b/i, ''))?.[0].toLowerCase()
   return word ? KINDS.find(([, re]) => re.test(word))?.[0] : undefined
 }
-/** Removes what is not sung from a text as web pages show it. */
-export function readWords(text: string): Words {
+/** The name of a section without brackets */
+export const nameOf = (x: string) => x.replace(/^[\s[{(<]+|[\s\]})>:]+$/g, '').toLowerCase()
+/** Removes what is not sung from a text as web pages show it. Names of sections in brackets are headings. */
+export function readWords(text: string, names: string[] = []): Words {
+  const known = new Set(names.map(nameOf))
   const stanzas: string[][] = [[]]
   const heads: (Kind | undefined)[] = []
   const titles: (string | undefined)[] = []
@@ -62,6 +65,12 @@ export function readWords(text: string): Words {
     let line = raw.replace(/[\s\u00a0]+/g, ' ').trim()
     if (!line) {
       next()
+      continue
+    }
+    if (/^\[.*\]:?$/.test(line) && known.has(nameOf(line))) {
+      again()
+      heads[stanzas.length - 1] = kindOf(line)
+      titles[stanzas.length - 1] = line
       continue
     }
     // chords within the words: [Am]Hello [G7]world
@@ -98,40 +107,47 @@ export function alreadySplit(text: string): boolean {
   const hyphens = words.filter((w) => /\p{L}-\p{L}/u.test(w) || /^_+$/.test(w)).length
   return hyphens >= 2 && hyphens > words.length * 0.12
 }
-const types = (parts: string[]): Syllable[] => parts.map((text, i) => ({ text, syl: (parts.length === 1 ? 'single' : i === 0 ? 'begin' : i === parts.length - 1 ? 'end' : 'middle') as SylType }))
-/** One entry per note. `null` holds the syllable before it. Without a language, words are split only at their hyphens. */
-export function toSyllables(line: string, lang?: Lang): (Syllable | null)[] {
+/** The words of a line; an opening mark belongs to the next word: « bonjour » */
+export const split = (line: string): string[] => line.replace(/(^|\s)([«„“‹¿¡([])\s+/g, '$1$2').split(/\s+/).filter(Boolean)
+/**
+ * One entry per note: a syllable, or `null` for the sign _, a note without a syllable of its own. Without a language, words are
+ * split only at their hyphens. A sign may stand within a word (A-_-men), and ‿ joins two words on one note.
+ */
+export function toSyllables(line: string, langOf?: Lang | ((i: number) => Lang | undefined)): (Syllable | null)[] {
   const out: (Syllable | null)[] = []
-  // « bonjour »: an opening mark belongs to the next word
-  const words = line.replace(/(^|\s)([«„“‹¿¡([])\s+/g, '$1$2').split(/\s+/).filter(Boolean)
+  const words = split(line)
   // “A- ma- zing”: the word goes on
   let open = false
   words.forEach((w, i) => {
     if (/^_+$/.test(w)) return void out.push(...Array<null>(w.length).fill(null))
-    const held = /_+$/.exec(w)?.[0].length ?? 0
-    w = w.replace(/_+$/, '').replace(/^_+/, '')
     // a dash or quotation mark by itself is not sung
     if (!/[\p{L}\p{N}]/u.test(w)) {
-      const last = out[out.length - 1]
+      const last = out.findLast(Boolean)
       if (last && /^[-–—!?…,.;:»”"]+$/.test(w)) last.text += /^[-–—]/.test(w) ? ` ${w}` : w
       return
     }
-    let parts = w.split(/[-‐‑]/).filter(Boolean)
-    if (lang) {
-      parts = parts.flatMap((p) => syllables(p, lang))
-      // belle âme: the weak e is not sung before a vowel
-      const [a, b] = [parts[parts.length - 1], words[i + 1] ?? '']
-      if (lang === 'fr' && parts.length > 1 && /[^aeiouyé]e$/i.test(a) && /^(h?[aeiouyàâéèêëîïôœæ])/i.test(b) && !/^(haut|hér(os|on)|haine|honte|hiss|huit|onz|hors)/i.test(b)) parts.splice(-2, 2, parts[parts.length - 2] + a)
-    }
-    const list = types(parts)
-    if (open) list[0].syl = list.length > 1 ? 'middle' : 'end'
-    open = /\p{L}[-‐‑]$/u.test(w) && words.slice(i + 1).some((x) => /\p{L}/u.test(x))
-    const last = list[list.length - 1]
-    if (open) last.syl = last.syl === 'single' ? 'begin' : 'middle'
-    out.push(...list, ...Array<null>(held).fill(null))
+    const lang = w.includes('‿') ? undefined : typeof langOf === 'function' ? langOf(i) : langOf
+    let parts: (string | null)[] = w.split(/[-‐‑]/).flatMap((p) => {
+      const [, a, text, b] = /^(_*)(.*?)(_*)$/.exec(p)!
+      const own = !text ? [] : lang ? syllables(text, lang) : [text.replaceAll('‿', ' ')]
+      return [...Array<null>(a.length).fill(null), ...own, ...Array<null>(b.length).fill(null)]
+    })
+    // belle âme: the weak e is not sung before a vowel
+    const [a, b] = [parts[parts.length - 1], words[i + 1] ?? '']
+    if (a && lang === 'fr' && parts.length > 1 && parts[parts.length - 2] && /[^aeiouyé]e$/i.test(a) && /^(h?[aeiouyàâéèêëîïôœæ])/i.test(b) && !/^(haut|hér(os|on)|haine|honte|hiss|huit|onz|hors)/i.test(b)) parts = [...parts.slice(0, -2), parts[parts.length - 2] + a]
+    const goes = /[-‐‑]_*$/.test(w)
+    const last = parts.findLastIndex(Boolean)
+    const first = parts.findIndex(Boolean)
+    parts.forEach((text, k) => {
+      if (!text) return void out.push(null)
+      const [begins, ends] = [k === first && !open, k === last && !goes]
+      out.push({ text, syl: begins ? (ends ? 'single' : 'begin') : ends ? 'end' : 'middle' })
+    })
+    open = goes
   })
   return out
 }
+
 /** How strongly the words part after a syllable */
 const enum Pause {
   none,
@@ -145,10 +161,11 @@ export interface Sung extends Syllable {
   held: number
 }
 /** Lines of words to a row of syllables that remembers where one breathes. */
-export function sung(lines: string[], lang?: Lang): Sung[] {
+export const sung = (lines: string[], lang?: Lang): Sung[] => breaths(lines.map((x) => toSyllables(x, lang)))
+export function breaths(lines: (Syllable | null)[][]): Sung[] {
   const out: Sung[] = []
   for (const line of lines) {
-    for (const x of toSyllables(line, lang)) {
+    for (const x of line) {
       if (!x) {
         if (out.length) out[out.length - 1].held++
         continue
@@ -323,15 +340,6 @@ function fit(notes: Slot[], words: (Sung & { mute?: boolean })[], lang: Lang | u
     }
   }
   return out
-}
-/** One syllable for each note, except where the text holds one with underscores. */
-export function countWords(notes: Slot[], words: Sung[]): number[] {
-  let j = 0
-  return words.map((x) => {
-    const at = j < notes.length ? j : -1
-    j += 1 + x.held
-    return at
-  })
 }
 /** What each note gets, and how many syllables have no room */
 export function wordsAt(words: Sung[], at: number[]): { by: Map<number, Syllable>; left: number } {
