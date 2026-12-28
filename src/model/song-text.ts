@@ -8,7 +8,7 @@
  */
 import { setLyric } from './edit'
 import { alreadySplit, breaths, fitWords, readWords, split, toSyllables, versesOf, wordsAt, type Slot } from './lyrics'
-import { notesOf, passes, type Pass } from './passes'
+import { notesOf, passes, wordOn, type Pass } from './passes'
 import { languageOf, type Lang } from './syllables'
 import type { Loc, Score, Syllable } from './types'
 import { deal, keyOf, voiceWithWords, type Goal } from './verses'
@@ -160,31 +160,31 @@ const textOf = (b: Block) => (b.plain ? plainWords(b.plain) : wordsOf(b.lines.fl
  */
 function cellsOf(s: Score, list: Pass[], start: number, line: number): { notes: Slot[]; cells: Cell[] } {
   const notes = notesOf(list, start, line)
-  const cells = notes.map((n) => n.ev.lyrics?.[line] ?? null)
+  const cells = notes.map((n) => wordOn(n, line))
   const spans = spansOf(s, notes)
   // the words of an ending may stand on a line that is not sung there
   for (const span of spans) {
     const v = borrowed(list, start, line, span.map((i) => notes[i]))
-    if (v !== undefined) for (const i of span) cells[i] = notes[i].ev.lyrics?.[v] ?? null
+    if (v !== undefined) for (const i of span) cells[i] = wordOn(notes[i], v)
   }
   const last = cells.findLastIndex(said)
   if (last >= 0)
     for (const span of spans) {
       if (span[0] > last || span.some((i) => said(cells[i]))) continue
       for (let v = line - 1; v >= 0; v--) {
-        if (!span.some((i) => said(notes[i].ev.lyrics?.[v]))) continue
-        for (const i of span) cells[i] = notes[i].ev.lyrics?.[v] ?? null
+        if (!span.some((i) => said(wordOn(notes[i], v)))) continue
+        for (const i of span) cells[i] = wordOn(notes[i], v)
         break
       }
     }
   return { notes, cells: cells.map((x) => (said(x) ? x : null)) }
 }
 /** Whether a note has a word on a line that is never sung there, as the only line of words under a second ending */
-const strayed = (list: Pass[], n: Slot, line: number) => said(n.ev.lyrics?.[line]) && !list.some((p) => p.notes.some((x) => x.ev.id === n.ev.id) && notesOf(list, p.start, line).some((x) => x.ev.id === n.ev.id))
+const strayed = (list: Pass[], n: Slot, line: number) => said(wordOn(n, line)) && !list.some((p) => p.notes.some((x) => x.ev.id === n.ev.id) && notesOf(list, p.start, line).some((x) => x.ev.id === n.ev.id))
 /** The line that has the words of an ending for the first time through that sings it, if its own line has none */
 function borrowed(list: Pass[], start: number, line: number, span: Slot[]): number | undefined {
   const id = span[0].ev.id
-  if (span.some((n) => said(n.ev.lyrics?.[line])) || firstLine(list, start, id) !== line) return
+  if (span.some((n) => said(wordOn(n, line))) || firstLine(list, start, id) !== line) return
   for (let v = 0; v < 8; v++) if (span.some((n) => strayed(list, n, v))) return v
 }
 const firstLine = (list: Pass[], start: number, id: string) => list.find((p) => p.start === start && p.notes.some((n) => n.ev.id === id))?.line
@@ -510,6 +510,7 @@ function writeAll(s: Score, l: Loc, blocks: Block[], before: Block[], tail: stri
   for (const b of before) if (isNote(b.to)) for (const n of strays(s, list, b.to.start, b.to.line)) put(n, b.to.line, null)
   // words of an ending that stood on another line
   const tidy = (n: Slot, line: number) => {
+    if (n.moved?.to === line && !said(n.ev.lyrics?.[line])) put(n, n.moved.from, null)
     if (!said(n.ev.lyrics?.[line])) n.ev.lyrics?.forEach((_, v) => v !== line && strayed(list, n, v) && put(n, v, null))
   }
   for (const b of before) {
@@ -607,6 +608,8 @@ export function writeText(s: Score, l: Loc, text: string, way: Way, once = false
     const flatOld = old && !old.plain ? render(old.lines).flatMap(split) : []
     const same = common(flatOld, flatNow)
     const kept = (j: number) => {
+      // the same stanza somewhere else says nothing about this one
+      if (exact >= 0 && exact !== partner[i]) return false
       let [a, b] = [j, j]
       while (a > 0 && same[a - 1] < 0) a--
       while (b < same.length && same[b] < 0) b++
@@ -646,7 +649,10 @@ export function writeText(s: Score, l: Loc, text: string, way: Way, once = false
     const notes = notesOf(list, to.start, to.line)
     const old = before.filter((b) => keyOf(b.to) === key)
     const items = own.flatMap((i) => flat([blocks[i]], i))
-    const out = lay(items, old, notes, lang, own.every((i) => fresh.has(goals[i].stanza)) && !!way.pasted)
+    let out = lay(items, old, notes, lang, own.every((i) => fresh.has(goals[i].stanza)) && !!way.pasted)
+    // signs that counted notes of another stretch would push all the words off this one
+    const first = out.findIndex((x) => said(x.cell))
+    if (first >= notes.length) out = out.slice(first)
     // signs beyond the last note say nothing
     while (out.length > notes.length && !said(out[out.length - 1].cell)) out.pop()
     spread(blocks, own, out, Math.max(0, out.length - notes.length))

@@ -192,6 +192,8 @@ export interface Slot {
   slur: number
   /** 0 on the first beat, 1 on another beat, 2 between beats */
   weak: number
+  /** The words of an upbeat may stand on the line of the part that it ends; they belong to the part that it begins. */
+  moved?: { from: number; to: number }
 }
 /** Notes that take a syllable: no rests and no tied continuations. */
 export function singable(s: Score, l: Loc, from?: string): Slot[] {

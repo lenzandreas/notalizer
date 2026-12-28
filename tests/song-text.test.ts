@@ -3,7 +3,7 @@ import { fromMusicXml } from '../src/io/musicxml-read'
 import { toMusicXml } from '../src/io/musicxml-write'
 import { setLyric } from '../src/model/edit'
 import { singable, versesOf } from '../src/model/lyrics'
-import { passes } from '../src/model/passes'
+import { passes, printedLines } from '../src/model/passes'
 import { validate } from '../src/model/score'
 import { dropAt, openText, putAt, refit, setLines, shiftWords, wordAt, writeText } from '../src/model/song-text'
 import { tinyScore } from '../src/model/tiny'
@@ -294,6 +294,52 @@ describe('songs with several repeats', () => {
     s.measures[1].repeatEnd = 2
     const before = row(s)
     expect(row(put(s, `${text(s)} `))).toBe(before)
+  })
+  describe('with an upbeat before each part', () => {
+    const [A, E, one] = ['A4:8 F4:8 A4:8 C5:8', 'G4:4 G4:8 G4:8', 'B4:8 G4:8 B4:8 G4:8 | C5:4 G4:8 G4:8']
+    const D = 'D4:8 D4:8 G4:8 G4:8'
+    const upbeats = () => {
+      const s = tinyScore({ title: 'T', meter: { beats: 2, unit: 4 }, voices: [`r:4 G4:8 G4:8 | ${A} | ${E} | ${one} | B4:8 G4:8 E4:8 D4:8 | C4:4 G4:8 G4:8 | ${D} | ${D} | ${A} | ${E} | ${one} | B4:8 G4:8 E4:8 D4:8 | C4:4 E4:8 E4:8 | E4:2`] })
+      const info: Record<number, Info> = { 1: { repeatStart: true }, 3: { volta: [1] }, 4: { volta: [1], repeatEnd: 2 }, 5: { volta: [2] }, 6: { volta: [2] }, 9: { repeatStart: true }, 11: { volta: [1] }, 12: { volta: [1], repeatEnd: 2 }, 13: { volta: [2] }, 14: { volta: [2] } }
+      for (const [k, x] of Object.entries(info)) Object.assign(s.measures[+k], x)
+      return s
+    }
+    const [V, W, X, Y] = ['ba be bi bo bu da de,\ndi do du fa fe fi fo.', 'la le li lo lu ma me mi mo mu.', 'sa se si so su ta te,\nti to tu wa we wi wo.', 'ga ge gi']
+    const parts = [V, V, W, X, X, Y]
+    it('begins each part with its upbeat, also without empty lines', () => {
+      const s = put(upbeats(), parts.join('\n'), true)
+      expect(goals(s)).toEqual(['1.0', '1.1', '7.0', '9.0', '9.1', '15.0'])
+      expect(text(s)).toBe(parts.join('\n\n'))
+      expect(row(s, 0, 0, 1)).toBe('ba be bi bo bu da')
+    })
+    it('comes to the same when the lines are typed one after the other', () => {
+      let s = upbeats()
+      for (const x of parts.join('\n').split('\n')) s = put(s, `${text(s)}${text(s) ? '\n' : ''}${x}`)
+      expect(rows(s)).toEqual(rows(put(upbeats(), parts.join('\n'), true)))
+    })
+    it('prints the words of a second ending on the first line', () => {
+      const s = put(upbeats(), parts.join('\n'), true)
+      const printed = printedLines(s, l)
+      for (const n of singable(s, l)) n.ev.lyrics?.forEach((x, v) => x && expect(printed.get(n.ev.id)?.[v] ?? v).toBe(0))
+      // two verses that are different have two lines, but not under the endings
+      const t = put(upbeats(), [V, X, W, X, X, Y].join('\n\n'), true)
+      const at = (m: number) => singable(t, l).filter((n) => n.pos.m === m).map((n) => n.ev.lyrics?.flatMap((x, v) => (x ? [printedLines(t, l).get(n.ev.id)?.[v] ?? v] : [])).join())
+      expect([at(1), at(5)]).toEqual([['0,1', '0,1', '0,1', '0,1'], ['0', '0', '0', '0']])
+    })
+    it('finds the words of an upbeat also on the line of the part before', () => {
+      const s = put(upbeats(), parts.join('\n'), true)
+      const old = structuredClone(s)
+      const n = singable(old, l).filter((x) => x.pos.m === 6).slice(1)
+      for (const { ev } of n) ev.lyrics = [null, ev.lyrics![0]]
+      expect(text(old)).toBe(text(s))
+      expect(rows(put(old, `${text(old)} `))).toEqual(rows(s))
+    })
+  })
+  it('keep a word behind many signs when its stanza moves to a shorter part', () => {
+    let s = song(9, { 0: { repeatStart: true, section: 'Verse' }, 2: { section: 'Chorus' }, 7: { volta: [1], repeatEnd: 2 }, 8: { volta: [2] } })
+    s = put(s, `[Verse]\na b c _ d\n\n${'_ '.repeat(19)}far`)
+    s = put(s, `${text(s)}\n\n[A]\nba be bi bo bu da de di do\ndu fa fe fi fo fu ga`, true)
+    expect(text(s)).toContain('far')
   })
   it('do not hide words of a verse that does not come to an ending', () => {
     const s = put(song(4, {}), 'a b c d e f g h i j k l m n o p\n\nba be bi bo bu da de di do du fa fe fi fo fu ga', true)
