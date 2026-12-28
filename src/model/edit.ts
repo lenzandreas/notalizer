@@ -845,6 +845,55 @@ function notateMeasure(segs: Seg[], len: number, off: number, meter: Meter, stri
   return out
 }
 
+/**
+ * Moves the notes of one voice from a position on, to make room for a new one or to close a gap; what stood in the gap is
+ * gone. The bars stay, and other voices, staves and chord names stay in them. False if a tuplet is in the way.
+ */
+export function shiftVoice(s: Score, l: Loc, m: number, tick: number, by: number): boolean {
+  const box = tupletBox(s, l, m, tick)
+  if (by % FINE || (box && (box.a !== tick || by < 0))) return false
+  const p = s.parts[l.part]
+  const voice = (k: number) => p.measures[k].staves[l.staff][l.voice] ?? []
+  const all = flatten(s, l.part, m, s.measures.length).staves[l.staff][l.voice] ?? []
+  const list = all.flatMap((e): FlatEv[] => {
+    const end = e.start + e.len
+    if (end <= tick) return [e]
+    if (by > 0) return [e.start < tick ? { ...e, len: tick - e.start, notes: e.notes.map(({ tie: _t, ...n }) => n) } : { ...e, start: e.start + by }]
+    if (e.start >= tick - by) return [{ ...e, start: e.start + by }]
+    // a tie that is cut short, or a note that begins in the gap
+    return e.start < tick ? [{ ...e, len: tick - e.start + Math.max(0, end - tick + by) }] : []
+  })
+  if (by > 0 && !all.some((e) => e.start >= tick)) return true
+  const total = s.measures.slice(m).reduce((a, _, i) => a + measureLen(s, m + i), 0)
+  const over = Math.max(0, ...list.map((e) => e.start + e.len)) - total
+  if (over > 0) appendMeasures(s, Math.ceil(over / meterTicks(meterAt(s, s.measures.length - 1))))
+  // only this voice is written again
+  const mine = new Set(s.measures.flatMap((_, k) => voice(k).map((e) => e.id)))
+  const others = p.spans.filter((x) => !mine.has(x.start)).map((x) => ({ ...x }))
+  const old = p.measures.slice(m)
+  const flat: Flat = { staves: p.clefs.map(() => []), chords: [] }
+  flat.staves[l.staff][l.voice] = list
+  for (let v = 0; v < l.voice; v++) flat.staves[l.staff][v] = []
+  unflatten(s, l.part, m, s.measures.length, flat, false)
+  old.forEach((was, i) => {
+    const bar = p.measures[m + i]
+    const now = bar.staves[l.staff][l.voice] ?? []
+    bar.chords = was.chords
+    bar.staves = was.staves.map((st, si) => {
+      if (si !== l.staff) return st
+      const voices = [...st]
+      while (voices.length < l.voice) voices.push([])
+      voices[l.voice] = now.length || l.voice ? now : [fullRest()]
+      while (voices.length > 1 && !voices[voices.length - 1].length) voices.pop()
+      return voices
+    })
+  })
+  p.spans = [...p.spans.filter((x) => mine.has(x.start) && !others.some((o) => o.id === x.id)), ...others]
+  dropSpans(p)
+  cleanTies(s, l, m)
+  return true
+}
+
 /** Moves all music (not the barlines) by a number of ticks, e.g. to correct a wrong downbeat. */
 export function shiftMusic(s: Score, ticks: number) {
   const flats = s.parts.map((_, p) => flatten(s, p, 0, s.measures.length))

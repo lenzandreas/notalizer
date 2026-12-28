@@ -49,6 +49,7 @@ export function fromMusicXml(src: string): Score {
     composer: creator('composer', 'music') || (creators.length === 1 && !creators[0].getAttribute('type') ? creators[0].textContent!.trim() : '') || credits.find((c) => c.type === 'composer')?.words || '',
     lyricist: creator('lyricist', 'poet', 'words'),
     copyright: text(ident, 'rights') ?? '',
+    ...(own.get('notalizer-verses') && { verses: own.get('notalizer-verses')!.split(/\n{2,}/) }),
     settings: { ...DEFAULT_SETTINGS },
     measures: [],
     parts: [],

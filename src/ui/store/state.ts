@@ -36,6 +36,8 @@ export interface State {
   rest: boolean
   /** Writing changes the pitches of the notes that are there and leaves their rhythm */
   repitch: boolean
+  /** What is written pushes the later notes or words back instead of replacing what is there */
+  insert: boolean
   voice: number
   caret?: Loc & { m: number; tick: number }
   entry?: Entry
@@ -97,6 +99,7 @@ export let state: State = {
   dots: 0,
   rest: false,
   repitch: false,
+  insert: false,
   voice: 0,
   panel: typeof innerWidth === 'number' && innerWidth < 900 ? null : 'edit',
   dialog: 'start',

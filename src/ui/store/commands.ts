@@ -1,5 +1,6 @@
 /** Changes to what is selected. */
 import { barVoices, clearBars, slashBars, type Bars } from '../../model/blocks'
+import { durTicks } from '../../model/duration'
 import * as E from '../../model/edit'
 import { findChord, findEvent, graceNote, note, staffList } from '../../model/score'
 import { hiddenIds, slashAt } from '../../model/slash'
@@ -121,6 +122,7 @@ export function tuplet(num: number) {
     const c = s.caret
     let first = ''
     edit((d) => {
+      if (s.insert) E.shiftVoice(d, c, c.m, c.tick, durTicks({ base: s.dur, dots: s.dots }))
       const r = E.writeAt(d, c, c.m, c.tick, { base: s.dur, dots: s.dots }, { notes: [note({ step: 'C', alter: 0, octave: 4 })] })
       first = E.makeTuplet(d, r.id, num) ?? r.id
       E.clearInTuplet(d, first)

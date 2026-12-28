@@ -26,6 +26,13 @@ export const RepitchIcon = () => (
     <path d="M18.5 5v14M16 7.500L18.5 5 21 7.500M16 16.500l2.5 2.5 2.5-2.5" strokeWidth="1.7" strokeLinejoin="round" />
   </Svg>
 )
+/** A gap is opened and what follows moves on */
+export const InsertIcon = () => (
+  <Svg>
+    <path d="M6 4v16" strokeWidth="2" />
+    <path d="M11 12h9M16.500 8l4 4-4 4" strokeWidth="1.8" strokeLinejoin="round" />
+  </Svg>
+)
 export const GraceIcon = () => (
   <Svg>
     <ellipse cx="6" cy="17.5" rx="2.5" ry="1.8" transform="rotate(-20 6 17.5)" fill="currentColor" strokeWidth=".6" />

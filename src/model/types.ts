@@ -164,6 +164,8 @@ export interface Score {
   composer: string
   lyricist: string
   copyright: string
+  /** Further verses as text, printed after the music and counted on from those under the notes */
+  verses?: string[]
   settings: ScoreSettings
   measures: MeasureInfo[]
   parts: Part[]

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { clearVerse, countWords, fitWords, hyphenated, languageOf, placeWords, readWords, shiftWords, singable, sung } from '../src/model/lyrics'
+import { clearVerse, countWords, fitWords, hyphenated, languageOf, placeWords, readWords, singable, sung } from '../src/model/lyrics'
+import { shiftWords } from '../src/model/verses'
 import { validate } from '../src/model/score'
 import { syllables, type Lang } from '../src/model/syllables'
 import { tinyScore } from '../src/model/tiny'
@@ -88,10 +89,10 @@ describe('placing', () => {
     const notes = singable(s, loc)
     const words = sung(['a b c d _ e f g'])
     placeWords(s, notes, words, countWords(notes, words), 0)
-    expect(shiftWords(s, loc, notes[1].ev.id, 0, 1)).toBe(true)
+    expect(shiftWords(s, loc, notes[1].ev.id, 0, 1)).toEqual({})
     expect(under(s)).toBe('a _ b c d e f g')
-    expect(shiftWords(s, loc, notes[1].ev.id, 0, 1)).toBe(false)
-    expect(shiftWords(s, loc, notes[2].ev.id, 0, -1)).toBe(true)
+    expect(shiftWords(s, loc, notes[1].ev.id, 0, 1)).toBeUndefined()
+    expect(shiftWords(s, loc, notes[2].ev.id, 0, -1)).toEqual({})
     expect(under(s)).toBe('a b c d _ e f g')
     clearVerse(s, loc, 0)
     expect(under(s)).toBe('_ _ _ _ _ _ _ _')

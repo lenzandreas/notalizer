@@ -5,11 +5,13 @@ import { capoChord, chordLabel, voicingFor } from '../model/chords'
 import { keyAt, measureLen } from '../model/score'
 import { chooseLines } from './lines'
 import { articId, diagramStrings, tabId } from '../model/tab'
+import { voiceWithWords } from '../model/verses'
 import type { Artic, ChordSym, Score } from '../model/types'
 import { TAB_DYN, TAB_HELD, TAB_SLASH, tabsOf, toMei, type Tabs } from '../io/mei'
 import { once } from '../io/once'
 import { esc } from '../io/xml'
 import { fretDiagram } from './fretdiagram'
+import { addStanzas } from './stanzas'
 
 export interface EngraveOptions {
   parts?: number[]
@@ -98,7 +100,10 @@ export async function engrave(s: Score, o: EngraveOptions = {}): Promise<Engravi
     t.loadData(toMei(s, { ...mei, breaks }))
     svgs = Array.from({ length: t.getPageCount() }, (_, i) => t.renderToSVG(i + 1))
   }
-  const pages = svgs.map((svg, i) => finish(finishTabs(svg, s, tabs), s, inline, i === 0 ? topList : [], perRow, innerWidth))
+  const finished = svgs.map((svg, i) => finish(finishTabs(svg, s, tabs), s, inline, i === 0 ? topList : [], perRow, innerWidth))
+  // a part that is not sung needs no verses
+  const singer = voiceWithWords(s)?.part
+  const pages = !o.parts || singer === undefined || o.parts.includes(singer) ? addStanzas(finished, s, innerWidth, o.continuous) : finished
   return { pages, width, height: paper.height, continuous: o.continuous }
 }
 /** The lines of every staff on a page; those of tablature have gaps for the numbers */
