@@ -4,7 +4,7 @@ import { beatTicks, evTicks, isCompound } from '../model/duration'
 import { accidentals } from '../model/accidentals'
 import { drumOf, midiOf, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, measureOffset, meterAt } from '../model/score'
-import { numbered } from '../model/passes'
+import { numbered, printedLines } from '../model/passes'
 import { drawn } from '../model/slash'
 import { articId, tabId, tabOf, tuningText, type Tab } from '../model/tab'
 import { PPQ, type ClefName, type Ev, type Note, type Score, type Slash } from '../model/types'
@@ -80,8 +80,16 @@ export function toMei(score: Score, o: MeiOptions = {}): string {
   const titleSize = Math.round(Math.max(90, Math.min(190, (190 * room) / (40 * Math.max(1, s.title.length)))))
   const stacked = !!words && !!s.composer && (words.length + s.composer.length + 3) * 20 > room
   const head = `<pgHead>${cell('center', 'top', `${esc(s.title)}${s.subtitle ? `<lb/><rend fontsize="60%">${esc(s.subtitle)}</rend>` : ''}`, `${titleSize}%`)}${cell('left', 'middle', esc(words) + (stacked ? `<lb/>${esc(s.composer)}` : ''))}${cell('right', 'middle', stacked ? '' : esc(s.composer))}${spacer}</pgHead>${s.copyright ? `<pgFoot>${cell('center', 'bottom', esc(s.copyright), '80%')}</pgFoot>` : ''}`
-  const numbers = new Set(parts.flatMap(({ p, i }) => p.clefs.flatMap((_, staff) => [0, 1].flatMap((voice) => (p.measures.some((pm) => pm.staves[staff][voice]?.some((e) => (e.lyrics?.length ?? 0) > 1)) ? [...numbered(s, { part: i, staff, voice })] : [])))))
-  const body = s.measures.map((_, m) => measure(s, m, parts.map((x) => x.i), staffNo, tabs, o, numbers)).join('')
+  const sung: Words = { numbers: new Set(), lines: new Map() }
+  for (const { p, i } of parts)
+    p.clefs.forEach((_, staff) => {
+      for (const voice of [0, 1]) {
+        if (!p.measures.some((pm) => pm.staves[staff][voice]?.some((e) => (e.lyrics?.length ?? 0) > 1))) continue
+        numbered(s, { part: i, staff, voice }).forEach((x) => sung.numbers.add(x))
+        printedLines(s, { part: i, staff, voice }).forEach((x, id) => sung.lines.set(id, x))
+      }
+    })
+  const body = s.measures.map((_, m) => measure(s, m, parts.map((x) => x.i), staffNo, tabs, o, sung)).join('')
   return `<?xml version="1.0" encoding="UTF-8"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><meiHead><fileDesc><titleStmt><title>${esc(s.title)}</title></titleStmt><pubStmt/></fileDesc></meiHead><music><body><mdiv><score><scoreDef meter.count="${meter0.beats}" meter.unit="${meter0.unit}">${head}<staffGrp ${multi ? 'symbol="bracket" bar.thru="false"' : ''}>${defs.join('')}</staffGrp></scoreDef><section>${body}</section></score></mdiv></body></music></mei>`
 }
 
@@ -90,7 +98,7 @@ const size = (percent: number, tab: boolean | undefined) => `fontsize="${Math.ro
 const small = (text: string, tab: boolean | undefined) => (tab ? `<rend ${size(100, true)}>${text}</rend>` : text)
 /** The staff above shows the metre */
 const NO_METER = '<meterSig count="4" unit="4" visible="false"/>'
-function measure(s: Score, m: number, parts: number[], staffNo: Map<string, number>, tabs: Tabs, o: MeiOptions, numbers: Set<string>): string {
+function measure(s: Score, m: number, parts: number[], staffNo: Map<string, number>, tabs: Tabs, o: MeiOptions, words: Words): string {
   const info = s.measures[m]
   const len = measureLen(s, m)
   const meter = meterAt(s, m)
@@ -123,13 +131,13 @@ function measure(s: Score, m: number, parts: number[], staffNo: Map<string, numb
       const accs = accidentals(s, pi, st, m)
       const voices = p.measures[m].staves[st]
       const look: Look = p.measures[m].slash?.[st] ?? (p.percussion ? 'drums' : undefined)
-      const layers = voices.map((v, vi) => (v.length ? `<layer n="${vi + 1}">${vi === 0 && clefCh ? `<clef ${CLEF[clefCh]}/>` : ''}${layer(v, len, off, meter, (e) => event(e, accs, look, voices.length > 1 ? (vi % 2 ? 'down' : 'up') : '', ctl, no, numbers))}</layer>` : ''))
+      const layers = voices.map((v, vi) => (v.length ? `<layer n="${vi + 1}">${vi === 0 && clefCh ? `<clef ${CLEF[clefCh]}/>` : ''}${layer(v, len, off, meter, (e) => event(e, accs, look, voices.length > 1 ? (vi % 2 ? 'down' : 'up') : '', ctl, no, words))}</layer>` : ''))
       staves.push(`<staff n="${no}" xml:id="${staffId(m, pi, st)}">${layers.join('')}</staff>`)
       voices.forEach((v, vi) => v.forEach((e, i) => ties(s, { part: pi, staff: st, voice: vi }, m, v, e, i, ctl)))
     })
     const no = staffNo.get(`${pi}.0`)!
     if (tab) {
-      const voice = (v: Ev[], below: boolean) => (tab.only ? layer(v, len, off, meter, (e) => tabEvent(e, tab, !!o.tabs, !!p.measures[m].slash?.[0], ctl, no, below, numbers), ' num.place="above" bracket.place="above"') : tabLayer(v, tab))
+      const voice = (v: Ev[], below: boolean) => (tab.only ? layer(v, len, off, meter, (e) => tabEvent(e, tab, !!o.tabs, !!p.measures[m].slash?.[0], ctl, no, below, words), ' num.place="above" bracket.place="above"') : tabLayer(v, tab))
       staves.push(`<staff n="${staffNo.get(`${pi}.tab`)}" xml:id="${tabStaffId(m, pi)}">${p.measures[m].staves[0].map((v, vi) => (v.length ? `<layer n="${vi + 1}">${voice(v, vi % 2 > 0)}</layer>` : '')).join('')}</staff>`)
     }
     const tuned = m ? undefined : tuningText(p)
@@ -229,16 +237,16 @@ const tabNotes = (e: Ev, tab: Tab, inner = '') =>
       return `<note xml:id="${tabId(n.id)}" tab.course="${f.string}" tab.fret="${f.fret}">${i ? '' : inner}</note>`
     })
 /** Notes in tablature that stands alone. Where there is no number, a placeholder tells the engraver where to put a slash or nothing. */
-function tabEvent(e: Ev, tab: Tab, holders: boolean, slash: boolean, ctl: string[], staff: number, below: boolean, numbers: Set<string>): string {
+function tabEvent(e: Ev, tab: Tab, holders: boolean, slash: boolean, ctl: string[], staff: number, below: boolean, words: Words): string {
   const rows = holders && e.notes.length ? articRows(e) : 0
   // tablature has no articulations of its own: a word keeps the place free, the engraver draws them there
   if (rows) ctl.push(`<dir xml:id="${articId(e.id)}" staff="${staff}" startid="#${e.id}" place="${below ? 'below' : 'above'}"><rend fontstyle="normal" ${size(70, true)}>${Array(rows).fill('x').join('<lb/>')}</rend></dir>`)
   signs(e, ctl, staff, true)
-  const words = verses(e, numbers, true)
+  const text = verses(e, words, true)
   if (e.full) return `<mRest xml:id="${e.id}"/>`
   const d = `dur="${e.dur.base}"${e.dur.dots ? ` dots="${e.dur.dots}"` : ''}`
   if (!e.notes.length) return `<rest xml:id="${e.id}" ${d}/>`
-  const notes = tabNotes(e, tab, words).join('') || (holders ? `<note xml:id="${slash ? TAB_SLASH : TAB_HELD}${e.id}" tab.course="${Math.ceil(tab.open.length / 2)}" tab.fret="0">${words}</note>` : '')
+  const notes = tabNotes(e, tab, text).join('') || (holders ? `<note xml:id="${slash ? TAB_SLASH : TAB_HELD}${e.id}" tab.course="${Math.ceil(tab.open.length / 2)}" tab.fret="0">${text}</note>` : '')
   return `<tabGrp xml:id="${e.id}" ${d}><tabDurSym/>${notes}</tabGrp>`
 }
 export const [TAB_SLASH, TAB_HELD, TAB_DYN] = ['tsl-', 'tno-', 'tdy-']
@@ -265,17 +273,22 @@ function signs(e: Ev, ctl: string[], staff: number, tab = false) {
   if (e.dyn) ctl.push(`<dynam${tab ? ` xml:id="${TAB_DYN}${e.id}"` : ''} staff="${staff}" startid="#${e.id}" place="below">${e.dyn}</dynam>`)
   if (e.text) ctl.push(`<dir staff="${staff}" startid="#${e.id}" place="above">${small(esc(e.text), tab)}</dir>`)
 }
+/** Which words have the number of their verse, and the lines they are printed on */
+interface Words {
+  numbers: Set<string>
+  lines: Map<string, number[]>
+}
 /** Verses are counted from 0 */
 export const verseId = (ev: string, verse: number) => `ly-${verse}-${ev}`
-const verses = (e: Ev, numbers: Set<string>, tab = false) =>
+const verses = (e: Ev, words: Words, tab = false) =>
   (e.lyrics ?? [])
     .map((l, i) => {
       if (!l) return ''
       const wp = l.syl === 'begin' ? ' wordpos="i" con="d"' : l.syl === 'middle' ? ' wordpos="m" con="d"' : l.syl === 'end' ? ' wordpos="t"' : ''
-      return `<verse xml:id="${verseId(e.id, i)}" n="${i + 1}">${numbers.has(`${e.id}.${i}`) ? `<label>${small(`${i + 1}.`, tab)}</label>` : ''}<syl${wp}>${small(esc(l.text), tab)}</syl></verse>`
+      return `<verse xml:id="${verseId(e.id, i)}" n="${(words.lines.get(e.id)?.[i] ?? i) + 1}">${words.numbers.has(`${e.id}.${i}`) ? `<label>${small(`${i + 1}.`, tab)}</label>` : ''}<syl${wp}>${small(esc(l.text), tab)}</syl></verse>`
     })
     .join('')
-function event(e: Ev, accs: Set<string>, look: Look, stem: string, ctl: string[], staff: number, numbers: Set<string>): string {
+function event(e: Ev, accs: Set<string>, look: Look, stem: string, ctl: string[], staff: number, words: Words): string {
   signs(e, ctl, staff)
   if (e.full) return `<mRest xml:id="${e.id}"/>`
   const d = `dur="${e.dur.base}"${e.dur.dots ? ` dots="${e.dur.dots}"` : ''}`
@@ -286,7 +299,7 @@ function event(e: Ev, accs: Set<string>, look: Look, stem: string, ctl: string[]
     pre += g.notes.length === 1 ? `<note ${gd} ${noteAttrs(g.notes[0], accs, look)}/>` : `<chord ${gd} xml:id="${g.id}">${g.notes.map((n) => `<note ${noteAttrs(n, accs, look)}/>`).join('')}</chord>`
   }
   const artic = e.artics?.filter((a) => a !== 'fermata') ?? []
-  const inner = (artic.length ? `<artic artic="${artic.join(' ')}"/>` : '') + verses(e, numbers)
+  const inner = (artic.length ? `<artic artic="${artic.join(' ')}"/>` : '') + verses(e, words)
   const sd = look === 'beats' ? ' stem.visible="false"' : stem ? ` stem.dir="${stem}"` : ''
   // the chord element carries the event id; a wrapper keeps it for single notes as well
   return `${pre}<chord xml:id="${e.id}" ${d}${sd}>${e.notes.map((n) => `<note ${noteAttrs(n, accs, look)}/>`).join('')}${inner}</chord>`

@@ -37,6 +37,8 @@ const LATE = 4
 /** Stretches that are played and not sung */
 const PLAYED = /^(intro|prelud|vorspiel|einleitung|instrumental|solo|interlud|zwischenspiel|riff|break)/
 const CUT = 2
+/** How much it matters that the last words leave notes free */
+const OPEN = 0.5
 /**
  * Finds the lines for each stretch of the song. Words and notes come in the same order; stanzas stay whole if they can, and
  * the headings of the text agree with the names in the score. Returns where the lines of each stretch end.
@@ -57,15 +59,16 @@ function match(lines: Line[], list: Pass[], suits: (p: Pass, stanza: number) => 
       const put = (j: number, c: number) => {
         if (cost[p][i] + c < cost[p + 1][j]) [cost[p + 1][j], from[p + 1][j]] = [cost[p][i] + c, i]
       }
-      // the first time through has words before the second
-      put(i, skip(list[p], i) + (P - p) * 0.01)
+      // the first time through has words before the second, and nothing is left out before the last words
+      put(i, skip(list[p], i) + (P - p) * 0.01 + (i < N ? 0.1 : 0))
       let c = 0
       for (let j = i + 1; j <= N; j++) {
         const { stanza, first } = lines[j - 1]
         if (first && j - 1 > i) c += apart ? 3 : 0.15
         if (first || j - 1 === i) c += suits(list[p], stanza)
         const words = sums[j] - sums[i]
-        put(j, c + cut(j) + misfit(words, notes))
+        // the text may go on after its last line
+        put(j, c + cut(j) + misfit(words, notes) * (j === N && words < notes ? OPEN : 1))
         if (words > notes * 4) break
       }
     }
@@ -180,6 +183,8 @@ export function sungLine(s: Score, l: Loc, ev: string, line: number): number {
   const list = passes(s, l)
   const has = (p: Pass) => p.notes.some((n) => n.ev.id === ev)
   const own = list.filter(has)
+  const moved = own[0]?.notes.find((n) => n.ev.id === ev)?.moved
+  if (moved?.from === line && !own.some((p) => p.line === line)) return moved.to
   return !own.length || own.some((p) => notesOf(list, p.start, line).some((n) => n.ev.id === ev)) ? line : own[0].line
 }
 /** The line of words that belongs to a note: that of its ending, otherwise the first */
