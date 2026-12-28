@@ -3,7 +3,7 @@ import { fromMusicXml } from '../src/io/musicxml-read'
 import { toMusicXml } from '../src/io/musicxml-write'
 import { setLyric } from '../src/model/edit'
 import { singable } from '../src/model/lyrics'
-import { chunksOf, openText, wayOf, withHyphens, withText, type SongText } from '../src/model/song-text'
+import { chunksOf, moved, openText, wayOf, withHyphens, withText, type Move, type SongText } from '../src/model/song-text'
 import { tinyScore } from '../src/model/tiny'
 import type { Loc, Score } from '../src/model/types'
 import { keyOf } from '../src/model/verses'
@@ -150,5 +150,27 @@ describe('the text of a song', () => {
     const s = type(houses(), [verse, V2, C].join('\n'))
     expect(goals(s)).toEqual(['0.0', '0.1', '4.0'])
     expect(openText(s, l).text).toBe([verse, V2, C].join('\n\n'))
+  })
+  it('moves stanzas from place to place', () => {
+    const move = (s: Score, i: number, to: Move) => {
+      const was = openText(s, l)
+      const w = way(was.text, was)
+      const chunks = chunksOf(s, l, was.text, was, w)
+      return withText(s, l, was.text, was, moved(chunks, chunks[i], to), w)
+    }
+    const s = type(tune(1), 'a b c d\n\ne f g h\n\ni j k l')
+    const rows = (x: Score) => [0, 1, 2].map((v) => row(x, v))
+    // the third one moves up
+    const t = move(s, 1, 'text')
+    expect([rows(t), t.verses]).toEqual([['a b c d', 'i j k l', '_ _ _ _'], ['e f g h']])
+    // and makes room again, as in the text
+    expect(rows(move(t, 1, { start: 0 }))).toEqual(['a b c d', 'e f g h', 'i j k l'])
+    const none = move(s, 0, 'none')
+    expect([rows(none), goals(none)]).toEqual([['e f g h', 'i j k l', '_ _ _ _'], ['none', '0.0', '0.1']])
+    const two = type(tune(2), 'a b c d\n\ne f g h')
+    expect(goals(two)).toEqual(['0.0', '0.0'])
+    const apart = move(two, 1, { start: 0 })
+    expect(goals(apart)).toEqual(['0.0', '0.1'])
+    expect(row(move(apart, 1, { join: 0 }))).toBe('a b c d e f g h')
   })
 })
