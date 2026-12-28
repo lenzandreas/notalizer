@@ -2,23 +2,23 @@ import { describe, expect, it } from 'vitest'
 import { fromMusicXml } from '../src/io/musicxml-read'
 import { toMusicXml } from '../src/io/musicxml-write'
 import { setLyric } from '../src/model/edit'
-import { singable, versesOf } from '../src/model/lyrics'
-import { passes, printedLines } from '../src/model/passes'
+import { singable } from '../src/model/lyrics'
+import { passes, printedLines, rollOut } from '../src/model/passes'
 import { validate } from '../src/model/score'
-import { dropAt, openText, putAt, refit, setLines, shiftWords, wordAt, writeText } from '../src/model/song-text'
+import { asPrinted, asSung, openText, putAt, refit, shiftWords, wordAt, writeText } from '../src/model/song-text'
 import { tinyScore } from '../src/model/tiny'
 import type { Loc, Score } from '../src/model/types'
-import { keyOf } from '../src/model/verses'
+import { versesOf } from '../src/model/verses'
 
 const l: Loc = { part: 0, staff: 0, voice: 0 }
-const way = { other: 'en' as const, under: 3 }
+const way = { other: 'en' as const }
 const row = (s: Score, line = 0, a = 0, b = 99) => singable(s, l).filter((x) => x.pos.m >= a && x.pos.m <= b).map((x) => x.ev.lyrics?.[line]?.text ?? '_').join(' ')
 const id = (s: Score, i: number) => singable(s, l)[i].ev.id
 const text = (s: Score) => openText(s, l).text
 /** What the field does with a changed text */
 const put = (s: Score, t: string, pasted = false) => {
   const d = structuredClone(s)
-  writeText(d, l, t, { ...way, under: s.verses?.length ? Math.max(1, versesOf(s, l)) : 3, pasted })
+  writeText(d, l, t, { ...way, pasted })
   expect(validate(d)).toEqual([])
   return d
 }
@@ -31,7 +31,9 @@ const typed = (s: Score, t: string) => {
   }
   return s
 }
-const goals = (s: Score) => openText(s, l).blocks.map((b) => keyOf(b.to))
+const red = (s: Score) => ((o) => o.red.map(([a, b]) => o.text.slice(a, b)))(openText(s, l))
+/** The text as one row, without anything that is only decoration */
+const flat = (s: Score) => text(s).replace(/^\[.*\]$/gm, '').split(/\s+/).filter(Boolean).join(' ')
 const four = 'C4:4 D4:4 E4:4 F4:4'
 const tune = (bars = 2) => tinyScore({ title: 'T', voices: [Array(bars).fill(four).join(' | ')] })
 /** A verse with two endings, played twice, and a chorus */
@@ -45,7 +47,7 @@ const houses = () => {
 }
 const grace = () => tinyScore({ title: 'T', pickup: 10080, meter: { beats: 3, unit: 4 }, voices: ['D4:4 | G4:2 B4:8 G4:8 | B4:2 A4:4 | G4:2 E4:4 | D4:2 D4:4 | G4:2 B4:8 G4:8 | B4:2 A4:4 | D5:2.'] })
 const GRACE = 'Amazing grace, how sweet the sound,\nThat saved a wretch like me!'
-const V1 = 'one two three four\nfive six seven eight\nnine ten'
+const V1 = 'da da du do\nna ne ni no\nsa so'
 const V2 = 'ba be bi bo\nca ce ci co\nfa fe'
 const C = 'la le li lo\nda de do'
 const SONG = `[Verse 1]\n${V1}\n\n[Verse 2]\n${V2}\n\n[Chorus]\n${C}`
@@ -63,19 +65,27 @@ describe('the text of a song', () => {
   })
   it('is kept in files with its headings and lines', () => {
     const s = put(houses(), SONG, true)
-    expect([text(s), goals(s)]).toEqual([SONG, ['0.0', '0.1', '4.0']])
-    expect(text(fromMusicXml(toMusicXml(s)))).toBe(SONG)
+    expect(text(s)).toBe(SONG)
+    const back = asSung(fromMusicXml(toMusicXml(s)))
+    expect([text(back), row(back), row(back, 1)]).toEqual([SONG, row(s), row(s, 1)])
   })
-  it('moves everything along when words come or go', () => {
-    const s = put(grace(), GRACE, true)
-    const less = put(s, text(s).replace('sweet ', ''))
-    expect(row(less)).toBe('A ma zing _ grace, how the sound, That saved a _ wretch like me! _')
-    expect(text(put(less, text(less).replace('how', 'how sweet')))).toBe(text(s))
-    const more = put(s, `Oh ${text(s)}`)
-    expect([row(more), openText(more, l).lost]).toEqual(['Oh A ma zing _ grace, how sweet the sound, That saved a _ wretch like', 'me!'])
-    // nothing is gone
-    expect(text(more)).toBe(`Oh ${text(s)}`)
-    expect(text(put(more, text(more).slice(3)))).toBe(text(s))
+  it('moves everything along to the end of the song when words come or go', () => {
+    const s = put(houses(), SONG, true)
+    expect([row(s), row(s, 1)]).toEqual(['da da du do na ne ni no sa so _ _ la le li lo da de do', 'ba be bi bo ca ce ci co _ _ fa fe _ _ _ _ _ _ _'])
+    const less = put(s, SONG.replace('na ne', 'na'))
+    expect([row(less), row(less, 1)]).toEqual(['da da du do na ni no sa so ba _ _ le li lo da de do _', 'be bi bo ca ce ci co fa _ _ fe la _ _ _ _ _ _ _'])
+    const more = put(s, SONG.replace('na ne', 'na _ ne'))
+    expect([row(more), row(more, 1)]).toEqual(['da da du do na _ ne ni no sa _ _ fe la le li lo da de', 'so ba be bi bo ca ce ci _ _ co fa _ _ _ _ _ _ _'])
+    // what is too much begins the melody again
+    expect(row(more, 2)).toMatch(/^do( _)+$/)
+    for (const x of [less, more]) expect(text(put(x, SONG))).toBe(SONG)
+  })
+  it('takes headings, empty lines and new lines for decoration', () => {
+    const s = put(houses(), SONG, true)
+    for (const t of [SONG.replace(/\s+/g, ' ').replace(/\[.*?\] /g, ''), SONG.replace(/(?<!Verse) /g, '\n'), SONG.replaceAll(' d', '\n\n[Chorus]\nd'), SONG.replaceAll('Verse 2', 'Bridge')]) {
+      const d = put(s, t)
+      expect([row(d), row(d, 1), text(d)]).toEqual([row(s), row(s, 1), t])
+    }
   })
   it('has signs and syllables that can be set by hand', () => {
     const s = put(grace(), GRACE, true)
@@ -92,98 +102,109 @@ describe('the text of a song', () => {
   it('takes over what is changed on the notes', () => {
     const s = put(houses(), SONG, true)
     setLyric(s, id(s, 1), 0, { text: 'zwei', syl: 'single' })
-    expect(text(s)).toBe(SONG.replace('two', 'zwei'))
-    dropAt(s, l, id(s, 2), 0)
-    expect([row(s), text(s)]).toEqual(['one zwei four five six seven eight nine ten _ _ _ la le li lo da de do', SONG.replace('two three', 'zwei')])
+    expect(text(s)).toBe(SONG.replace('da da', 'da zwei'))
     putAt(s, l, id(s, 2), 0, [{ text: 'drei', syl: 'single' }], true)
-    expect(text(s)).toBe(SONG.replace('two three', 'zwei drei'))
+    expect(text(s)).toBe(SONG.replace('da da', 'da zwei drei'))
     putAt(s, l, id(s, 2), 0, [null], false)
-    expect(text(s)).toBe(SONG.replace('two three', 'zwei _'))
-    shiftWords(s, l, id(s, 4), 0, 1)
-    expect([text(s), openText(s, l).lost]).toEqual([SONG.replace('two three', 'zwei _').replace('five', '_ five'), 'ten'])
+    expect(text(s)).toBe(SONG.replace('da da', 'da zwei _'))
+    expect(shiftWords(s, l, id(s, 3), 0, -1)).toBe(true)
+    expect(text(s)).toBe(SONG.replace('da da', 'da zwei'))
+    shiftWords(s, l, id(s, 12), 0, 1)
+    expect(text(s)).toBe(SONG.replace('da da', 'da zwei').replace('la', '_ la'))
   })
   it('ends and joins words that lose a syllable', () => {
     const s = put(tune(1), 'won-der-ful day')
-    dropAt(s, l, id(s, 2), 0)
-    expect(text(s)).toBe('won-der day')
+    putAt(s, l, id(s, 2), 0, [null], false)
+    expect(text(s)).toBe('won-der _ day')
     putAt(s, l, id(s, 1), 0, [{ text: 'der', syl: 'begin' }, { text: 'land', syl: 'single' }], false)
-    expect(text(s)).toBe('won-der-land')
+    expect(text(s)).toBe('won-der-land day')
   })
   it('lets a word go on in the next line', () => {
-    const s = put(houses(), 'one two three four five six seven to-\nnight, dear', true)
-    expect(text(s)).toBe('one two three four five six seven to-\nnight, dear')
+    const s = put(houses(), 'da da du do na ne ni to-\nnight, dear', true)
+    expect(text(s)).toBe('da da du do na ne ni to-\nnight, dear')
     expect(singable(s, l)[8].ev.lyrics![0]!.syl).toBe('end')
-    expect(singable(put(s, `${text(s)} me`), l)[8].ev.lyrics![0]!.syl).toBe('end')
-  })
-  it('leads verses with other words through a repeat into their own endings', () => {
-    const s = put(houses(), 'one two three four five six seven eight nine ten\n\nun deux trois quatre cinq six sept huit neuf dix', true)
-    expect([row(s, 0, 0, 3), row(s, 1, 0, 3)]).toEqual(['one two three four five six seven eight nine ten _ _', 'un deux trois quatre cinq six sept huit _ _ neuf dix'])
+    const more = text(put(s, `${text(s)} me`))
+    expect(more).toContain('to-\nnight, dear me')
   })
   it('is read from the notes if there is none', () => {
     const s = put(houses(), SONG, true)
     delete s.words
-    expect(goals(s)).toEqual(['0.0', '0.1', '4.0'])
-    expect(text(s).replace(/\s+/g, ' ')).toBe(SONG.replace(/ \d\]/g, ']').replace(/\s+/g, ' '))
+    expect(flat(s)).toBe(flat(put(houses(), SONG, true)))
+    expect(text(s)).toContain('[Chorus]\nla')
     // and written back nothing changes
     expect([0, 1].map((v) => row(put(s, text(s)), v))).toEqual([0, 1].map((v) => row(s, v)))
   })
-  it('shows both endings of a verse that comes again, which is written once', () => {
-    const again = `${V1}\n\n${V1.replace('nine ten', 'last time')}`
-    const s = put(houses(), again, true)
-    expect([row(s, 1, 0, 3), text(s)]).toEqual(['_ _ _ _ _ _ _ _ _ _ last time', again])
-    // now the second time differs
-    const t = put(s, again.replace(/two(?=[^]*last)(?![^]*two)/, 'zwei'))
-    expect([row(t, 0, 0, 3), row(t, 1, 0, 3)]).toEqual(['one two three four five six seven eight nine ten _ _', 'one zwei three four five six seven eight _ _ last time'])
+  it('shows red signs for a repeat without words, which take the words later', () => {
+    const s = put(houses(), `${V1}\n\n${C}`, true)
+    expect([text(s), red(s)]).toEqual([`${V1}\n\n_ _ _ _ _ _ _ _ _ _\n\n${C}`, ['_ _ _ _ _ _ _ _ _ _']])
+    const t = put(s, text(s).replace(/_[_ ]*_/, V2))
+    expect([text(t), red(t), row(t, 1)]).toEqual([`${V1}\n\n${V2}\n\n${C}`, [], 'ba be bi bo ca ce ci co _ _ fa fe _ _ _ _ _ _ _'])
+    // typed one after the other, the chorus stays where it is
+    const u = put(s, text(s).replace(/_(?=[_ ]*_)/, 'ba _'))
+    expect([row(u, 0, 4), row(u, 1, 0, 0)]).toEqual([C.replace('\n', ' '), 'ba _ _ _'])
+    expect(openText(put(houses(), V1, true), l)).toMatchObject({ text: V1, red: [], open: 10 })
   })
-  it('does not take empty endings for the same words', () => {
-    const s = put(houses(), `${V1}\n\n${V2}\n\nda da`, true)
-    expect(text(s)).toBe(`${V1}\n\n${V2}\n\nda da`)
-  })
-  it('takes a verse out, and the next one moves up', () => {
-    const s = put(tune(1), 'a b c d\n\ne f g h\n\ni j k l\n\nm n o p', true)
-    expect([goals(s), s.verses]).toEqual([['0.0', '0.1', '0.2', 'text'], ['m n o p']])
+  it('starts the melody again when there are more words, and prints what has no line as text', () => {
+    const s = put(tune(1), 'a b c d\n\ne f g h\n\ni j k l\n\nm n\no p', true)
+    expect([0, 1, 2, 3].map((v) => row(s, v))).toEqual(['a b c d', 'e f g h', 'i j k l', 'm n o p'])
+    const p = asPrinted(s)
+    expect([versesOf(p, l), p.verses]).toEqual([3, ['m n\no p']])
+    s.settings.verses = 1
+    expect(asPrinted(s).verses).toEqual(['e f g h', 'i j k l', 'm n\no p'])
     const t = put(s, 'a b c d\n\ni j k l\n\nm n o p')
-    expect([row(t), row(t, 1), row(t, 2), t.verses]).toEqual(['a b c d', 'i j k l', 'm n o p', undefined])
+    expect([0, 1, 2, 3].map((v) => row(t, v))).toEqual(['a b c d', 'i j k l', 'm n o p', '_ _ _ _'])
     const none = put(s, '')
-    expect([row(none), row(none, 1), row(none, 2), none.verses, none.words]).toEqual(['_ _ _ _', '_ _ _ _', '_ _ _ _', undefined, undefined])
+    expect([row(none), versesOf(none, l), none.words]).toEqual(['_ _ _ _', 0, undefined])
+    // also with its repeats
+    const twice = put(houses(), `${SONG}\n\n${V2}\n\n${V1}\n\n${C}`, true)
+    expect([row(twice, 2, 0, 3), row(twice, 3, 0, 3), row(twice, 1, 4)]).toEqual([V2, V1, C].map((x, i) => x.replaceAll('\n', ' ').replace(/(\S+ \S+)$/, i === 0 ? '$1 _ _' : i === 1 ? '_ _ $1' : '$1')))
   })
-  it('swaps two verses', () => {
-    const t = put(put(tune(1), 'a b c d\n\ne f g h', true), 'e f g h\n\na b c d')
-    expect([row(t), row(t, 1)]).toEqual(['e f g h', 'a b c d'])
+  it('prints words that come again once, but has them for each time', () => {
+    const last = `${V1}\n\n${V1.replace('sa so', 'mu mo')}`
+    const s = put(houses(), last, true)
+    expect([text(s), row(s, 1, 0, 3)]).toEqual([last, 'da da du do na ne ni no _ _ mu mo'])
+    expect([row(asPrinted(s), 1, 0, 3), printedLines(asPrinted(s), l).get(id(s, 10))]).toEqual(['_ _ _ _ _ _ _ _ _ _ mu mo', [0, 0]])
+    // a word that is changed on the sheet stands there for both times
+    putAt(s, l, id(s, 1), 0, [{ text: 'zwei', syl: 'single' }], false)
+    expect(text(s)).toBe(last.replaceAll('da da', 'da zwei'))
+    // in the text it is only this one
+    const t = put(s, text(s).replace('zwei', 'da'))
+    expect([row(asPrinted(t), 0, 0, 0), row(asPrinted(t), 1, 0, 0)]).toEqual(['da da du do', 'da zwei du do'])
   })
-  it('writes a chorus once, whichever time it is changed', () => {
-    const song = (a: string, b: string) => `[Verse 1]\n${V1}\n\n[Chorus]\n${a}\n\n[Verse 2]\n${V2}\n\n[Chorus]\n${b}`
-    const plain = houses()
-    for (const m of [0, 2, 3]) for (const k of ['repeatStart', 'repeatEnd', 'volta'] as const) delete plain.measures[m][k]
-    let s = put(plain, song(C, C), true)
-    expect(goals(s)).toEqual(['0.0', '4.0', '0.1', 'same'])
-    const D = C.replace('la', 'sha')
-    s = put(s, song(D, C))
-    expect([row(s, 0, 4), text(s)]).toEqual(['sha le li lo da de do', song(D, D)])
-    s = put(s, song(D, C))
-    expect([row(s, 0, 4), text(s)]).toEqual(['la le li lo da de do', song(C, C)])
+  it('gives songs of other programs their words for each time', () => {
+    const s = houses()
+    'a b c d e f g h i j'.split(' ').forEach((x, i) => setLyric(s, id(s, i), 0, { text: x, syl: 'single' }))
+    'y z'.split(' ').forEach((x, i) => setLyric(s, id(s, 10 + i), 0, { text: x, syl: 'single' }))
+    setLyric(s, id(s, 12), 0, { text: 'end', syl: 'single' })
+    asSung(s)
+    expect(flat(s)).toBe('a b c d e f g h i j a b c d e f g h y z end')
+    expect(row(asPrinted(s), 1)).toMatch(/^(_ )+y z( _)+$/)
+    // words that stand on the second line though their part comes once
+    const low = houses()
+    'a b c d'.split(' ').forEach((x, i) => setLyric(low, id(low, i), 0, { text: x, syl: 'single' }))
+    'v w x y z'.split(' ').forEach((x, i) => setLyric(low, id(low, 12 + i), i < 2 ? 0 : 1, { text: x, syl: 'single' }))
+    asSung(low)
+    expect([row(low, 0, 4), versesOf(low, l)]).toEqual(['v w x y z _ _', 2])
+    // verses after the music go on
+    const v = put(tune(1), 'a b c d', true)
+    Object.assign(v, { sung: undefined, words: undefined, verses: ['e f g h', 'i j k l'] })
+    asSung(v)
+    expect([text(v), v.verses, asPrinted(v).verses]).toEqual(['a b c d\n\ne f g h\n\ni j k l', undefined, ['e f g h', 'i j k l']])
   })
-  it('follows headings that name a section', () => {
-    const s = tune(4)
-    s.measures[0].section = 'A'
-    s.measures[2].section = 'B'
-    expect(goals(put(s, '[A]\na b c d\n\n[B]\ne f g h\n\n[A]\ni j k l', true))).toEqual(['0.0', '2.0', '0.1'])
-  })
-  it('keeps words that have no note until there is one', () => {
-    const s = put(tune(1), 'one two three four\nfive six', true)
-    expect([row(s), text(s), openText(s, l).lost]).toEqual(['one two three four', 'one two three four\nfive six', 'five six'])
-    const more = tune(2)
-    singable(s, l).forEach((x, i) => setLyric(more, id(more, i), 0, x.ev.lyrics![0]!))
-    more.words = s.words
-    expect(openText(more, l)).toMatchObject({ text: 'one two three four\nfive six', room: true })
-    expect(row(put(more, text(more)))).toBe('one two three four five six _ _')
+  it('keeps its lines when notes are taken away or put in', () => {
+    const s = put(tune(3), 'a b c d e f\ng h\n\n[Chorus]\ni j k l', true)
+    const v = s.parts[0].measures[0].staves[0][0]
+    v[1].notes = []
+    delete v[1].lyrics
+    expect(text(s)).toBe('a c d e f\ng h\n\n[Chorus]\ni j k l')
   })
   it('waits for the first notes', () => {
     const s = tinyScore({ title: 'T', voices: ['R'] })
     s.words = 'one two'
-    expect(openText(s, l)).toMatchObject({ text: 'one two', blocks: [{ to: 'none' }] })
+    expect(openText(s, l)).toMatchObject({ text: 'one two' })
     const t = tune()
     t.words = 'wonderful two'
+    expect(openText(t, l).waiting).toBe(true)
     expect(text(put(t, text(t), true))).toMatch(/^won-der-ful( _)* two$/)
   })
 })
@@ -202,22 +223,19 @@ describe('the beginning', () => {
     for (const t of [words, `[Verse 1]\n${words}`, 'a b']) {
       expect(start(put(song('Verse'), t, true))).toBe(0)
       expect(start(typed(song('Verse'), t))).toBe(0)
-      // an intro is played
-      expect(start(put(song('Intro'), t, true))).toBe(8)
     }
-    expect(start(put(song('Verse'), `[Chorus]\n${words}`, true))).toBe(24)
   })
   it('is found again for a song whose words stand too late', () => {
     const s = song('Verse')
     'won- der- ful day and more'.split(' ').forEach((x, i) => setLyric(s, id(s, 24 + i), 0, { text: x.replace('-', ''), syl: (['begin', 'middle', 'end'] as const)[i] ?? 'single' }))
-    expect(goals(s)).toEqual(['6.0'])
+    expect(start(s)).toBe(24)
     refit(s, l, way)
-    expect([start(s), text(s).replace(/ _/g, '')]).toEqual([0, 'won-der-ful day and more'])
+    expect([start(s), text(s).replace(/ _/g, '')]).toEqual([0, '[Chorus]\nwon-der-ful day and more'])
   })
   it('keeps a heading that waits for its words', () => {
     const s = put(song('Verse'), '[Chorus]\n')
     expect(text(s)).toBe('[Chorus]\n')
-    expect(goals(put(s, '[Chorus]\na b'))).toEqual(['6.0'])
+    expect(text(put(s, '[Chorus]\na b'))).toBe('[Chorus]\na b')
   })
 })
 describe('songs with several repeats', () => {
@@ -246,54 +264,24 @@ describe('songs with several repeats', () => {
     for (const heads of [false, true]) {
       const t = words(s, heads)
       const d = put(s, t, true)
-      expect(goals(d)).toEqual(passes(s, l).map((p) => `${p.start}.${p.line}`))
       expect(text(d)).toBe(t)
       expect(rows(typed(s, t))).toEqual(rows(d))
-      // fewer lines and all of them again
-      const lines = versesOf(d, l)
-      const e = structuredClone(d)
-      setLines(e, l, 1, way)
-      expect(versesOf(e, l)).toBe(1)
-      setLines(e, l, lines, way)
-      expect(rows(e)).toEqual(rows(d))
+      // each note has the word that is sung with it
+      const sung = rollOut(d, l, 0, 0).flatMap((p) => p.notes.map((n) => n.ev.lyrics?.[p.line]?.text ?? '_'))
+      expect(sung.join(' ')).toBe(flat(d))
+      expect(text(asSung(fromMusicXml(toMusicXml(d))))).toBe(t)
     }
   })
-  it('write a chorus that is given once on the first line', () => {
-    const s = put(forms['verse and chorus with two endings each'], '[Verse]\na b c d e f g h i j k l\n\n[Verse]\nm n o p q r s t u v w x\n\n[Chorus]\nba be bi bo bu da de di do du fa', true)
-    expect(goals(s)).toEqual(['0.0', '0.1', '4.0'])
-  })
-  it('let a chorus with an own ending be typed after its heading', () => {
-    let s = put(forms['verse and chorus in one repeat'], '[Verse]\na b c d e f g h\n\n[Chorus]\nba be bi bo bu da de di do du fa fe\n\n[Verse]\ni j k l m n o p', true)
-    s = put(s, `${text(s)}\n\n[Chorus]\n`)
-    expect(text(s).match(/Chorus/g)).toHaveLength(2)
-    s = put(s, `${text(s)}ba be bi bo bu da de di la le li lo`)
-    expect([goals(s), row(s, 1, 2, 5)]).toEqual([['0.0', '2.0', '0.1', '2.1'], '_ _ _ _ _ _ _ _ _ _ _ _ la le li lo'])
-    // in a whole text, the heading alone says that it comes again
-    const whole = put(forms['verse and chorus in one repeat'], '[Verse]\na b c d e f g h\n\n[Chorus]\nba be bi bo bu da de di do du fa fe\n\n[Verse]\ni j k l m n o p\n\n[Chorus]', true)
-    expect([goals(whole), row(whole, 1, 5, 5)]).toEqual([['0.0', '2.0', '0.1', '2.1'], 'do du fa fe'])
-    expect(text(whole).match(/Chorus/g)).toHaveLength(2)
-  })
-  const LINES = 'a b c d e f\ng h i j k l\nm n o p q r s t'
-  it('keep their lines when a repeat, a section or endings are put in', () => {
+  it('keep their words when a repeat, a section or endings are put in', () => {
+    const LINES = 'a b c d e f\ng h i j k l\nm n o p q r s t'
     const s = put(song(5, {}), LINES, true)
     s.measures[2].section = 'Chorus'
-    expect(text(s)).toBe('a b c d e f\ng h\n\n[Chorus]\ni j k l\nm n o p q r s t')
-    delete s.measures[2].section
     expect(text(s)).toBe(LINES)
-    // the words under the second ending are sung the second time
     Object.assign(s.measures[2], { volta: [1], repeatEnd: 2 })
     Object.assign(s.measures[3], { volta: [2] })
-    expect(text(s)).toBe('a b c d e f\ng h i j k l\n\na b c d e f\ng h\nm n o p\n\nq r s t')
-    expect(wordAt(s, l, id(s, 12), 1)?.text).toBe('m')
+    expect(flat(s)).toBe('a b c d e f g h i j k l _ _ _ _ _ _ _ _ m n o p q r s t')
     putAt(s, l, id(s, 12), 1, [{ text: 'mm', syl: 'single' }], false)
-    expect([row(s, 0, 2, 3), row(s, 1, 0, 3)]).toEqual(['i j k l _ _ _ _', '_ _ _ _ _ _ _ _ _ _ _ _ mm n o p'])
-  })
-  it('leave an upbeat before a repeat to the part it leads into', () => {
-    const s = tinyScore({ title: 'T', voices: ['C4:4 D4:4 E4:4 F4:4 | G4:2. G4:4 | C4:4 D4:4 E4:4 F4:4'] })
-    writeText(s, l, 'a b c d e\noh f g h i', { ...way, pasted: true })
-    s.measures[1].repeatEnd = 2
-    const before = row(s)
-    expect(row(put(s, `${text(s)} `))).toBe(before)
+    expect([wordAt(s, l, id(s, 12), 1)?.text, row(s, 1, 0, 3)]).toEqual(['mm', '_ _ _ _ _ _ _ _ _ _ _ _ mm n o p'])
   })
   describe('with an upbeat before each part', () => {
     const [A, E, one] = ['A4:8 F4:8 A4:8 C5:8', 'G4:4 G4:8 G4:8', 'B4:8 G4:8 B4:8 G4:8 | C5:4 G4:8 G4:8']
@@ -304,12 +292,11 @@ describe('songs with several repeats', () => {
       for (const [k, x] of Object.entries(info)) Object.assign(s.measures[+k], x)
       return s
     }
-    const [V, W, X, Y] = ['ba be bi bo bu da de,\ndi do du fa fe fi fo.', 'la le li lo lu ma me mi mo mu.', 'sa se si so su ta te,\nti to tu wa we wi wo.', 'ga ge gi']
+    const [V, W, X, Y] = ['ba be bi bo bu da de,\ndi do du fa fe fi fo.', 'la le li lo lu ma me mi.', 'sa se si so su ta te,\nti to tu wa we wi wo.', 'ga ge gi']
     const parts = [V, V, W, X, X, Y]
     it('begins each part with its upbeat, also without empty lines', () => {
       const s = put(upbeats(), parts.join('\n'), true)
-      expect(goals(s)).toEqual(['1.0', '1.1', '7.0', '9.0', '9.1', '15.0'])
-      expect(text(s)).toBe(parts.join('\n\n'))
+      expect(text(s)).toBe(parts.join('\n'))
       expect(row(s, 0, 0, 1)).toBe('ba be bi bo bu da')
     })
     it('comes to the same when the lines are typed one after the other', () => {
@@ -319,35 +306,13 @@ describe('songs with several repeats', () => {
     })
     it('prints the words of a second ending on the first line', () => {
       const s = put(upbeats(), parts.join('\n'), true)
-      const printed = printedLines(s, l)
-      for (const n of singable(s, l)) n.ev.lyrics?.forEach((x, v) => x && expect(printed.get(n.ev.id)?.[v] ?? v).toBe(0))
+      const printed = printedLines(asPrinted(s), l)
+      for (const n of singable(asPrinted(s), l)) n.ev.lyrics?.forEach((x, v) => x && expect(printed.get(n.ev.id)?.[v] ?? v).toBe(0))
       // two verses that are different have two lines, but not under the endings
-      const t = put(upbeats(), [V, X, W, X, X, Y].join('\n\n'), true)
+      const t = asPrinted(put(upbeats(), [V, X, W, X, X, Y].join('\n\n'), true))
       const at = (m: number) => singable(t, l).filter((n) => n.pos.m === m).map((n) => n.ev.lyrics?.flatMap((x, v) => (x ? [printedLines(t, l).get(n.ev.id)?.[v] ?? v] : [])).join())
       expect([at(1), at(5)]).toEqual([['0,1', '0,1', '0,1', '0,1'], ['0', '0', '0', '0']])
     })
-    it('finds the words of an upbeat also on the line of the part before', () => {
-      const s = put(upbeats(), parts.join('\n'), true)
-      const old = structuredClone(s)
-      const n = singable(old, l).filter((x) => x.pos.m === 6).slice(1)
-      for (const { ev } of n) ev.lyrics = [null, ev.lyrics![0]]
-      expect(text(old)).toBe(text(s))
-      expect(rows(put(old, `${text(old)} `))).toEqual(rows(s))
-    })
-  })
-  it('keep a word behind many signs when its stanza moves to a shorter part', () => {
-    let s = song(9, { 0: { repeatStart: true, section: 'Verse' }, 2: { section: 'Chorus' }, 7: { volta: [1], repeatEnd: 2 }, 8: { volta: [2] } })
-    s = put(s, `[Verse]\na b c _ d\n\n${'_ '.repeat(19)}far`)
-    s = put(s, `${text(s)}\n\n[A]\nba be bi bo bu da de di do\ndu fa fe fi fo fu ga`, true)
-    expect(text(s)).toContain('far')
-  })
-  it('do not hide words of a verse that does not come to an ending', () => {
-    const s = put(song(4, {}), 'a b c d e f g h i j k l m n o p\n\nba be bi bo bu da de di do du fa fe fi fo fu ga', true)
-    Object.assign(s.measures[2], { volta: [1], repeatEnd: 2 })
-    Object.assign(s.measures[3], { volta: [2] })
-    const o = openText(s, l)
-    expect(o.lost).toBe('m n o p do du fa fe')
-    for (const w of 'a h l m p ba di do fe fi ga'.split(' ')) expect(o.text.split(/\s+/)).toContain(w)
   })
 })
 describe('text and notes', () => {
@@ -378,8 +343,9 @@ describe('text and notes', () => {
     Object.assign(s.measures[7], { volta: [2] })
     return s
   })
+  const LINES = Array.from({ length: 20 }, (_, v) => v)
   const WORDS = 'a the love me you river wonderful morning sing, never oh! heart believe again sweet home tomorrow night day light.'.split(' ')
-  const said = (t: string) => (t.replace(/^\[.*\]$/gm, '').toLowerCase().replace(/[-_]/g, '').match(/\p{L}+/gu) ?? []).sort().join(' ')
+  const said = (t: string) => (t.replace(/^\[.*\]$/gm, '').toLowerCase().replace(/_/g, '').replace(/-[\s-]*/g, '').match(/\p{L}+/gu) ?? []).sort().join(' ')
   it.each(forms.map((f, i) => [i, f] as const))('are always the same, however they are changed (%i)', (no, form) => {
     let seed = no + 1
     const random = (n: number) => Math.floor(((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * n)
@@ -407,7 +373,7 @@ describe('text and notes', () => {
         // no word is gone, and what is read from the notes gives the same notes
         expect(said(text(s)), log.join('\n---\n')).toBe(said(want))
         const again = put(s, text(s))
-        expect([0, 1, 2, 3].map((v) => row(again, v)), log.join('\n---\n')).toEqual([0, 1, 2, 3].map((v) => row(s, v)))
+        expect(LINES.map((v) => row(again, v)), log.join('\n---\n')).toEqual(LINES.map((v) => row(s, v)))
         expect(text(again)).toBe(text(s))
       }
     }

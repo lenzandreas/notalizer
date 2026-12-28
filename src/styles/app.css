@@ -230,7 +230,13 @@ progress::-moz-progress-bar { background: var(--accent); }
 .panel .more svg { width: 17px; height: 17px; flex: none; margin-left: -3px; }
 .panel .more[aria-expanded='true'] svg { rotate: 90deg; }
 .panel .more small { flex: 1; min-width: 0; padding-left: 8px; text-align: right; color: var(--accent); }
-.lyrics textarea { height: max(240px, 100dvh - 520px); }
+.lyrics textarea { display: block; height: max(240px, 100dvh - 520px); }
+.lyrics .words { position: relative; background: var(--raised); border-radius: 6px; }
+.lyrics .words textarea { position: relative; background: none; color: transparent; caret-color: var(--ink); }
+.lyrics .words textarea::selection { background: color-mix(in oklab, var(--accent), transparent 70%); color: transparent; }
+.lyrics .words textarea, .lyrics .behind { overflow-y: scroll; scrollbar-width: thin; }
+.lyrics .behind { position: absolute; inset: 0; padding: 5px 8px; border: 1px solid transparent; line-height: 1.5; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
+.lyrics .behind em { color: var(--bad); font-style: normal; }
 .panel .head h3 { flex: 1; min-width: 0; }
 .panel .head input { width: 64px; }
 .panel .edit .line select { width: auto; }

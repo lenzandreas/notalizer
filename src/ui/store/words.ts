@@ -3,7 +3,7 @@ import { player } from '../../audio/player'
 import { parseChord } from '../../model/chords'
 import * as E from '../../model/edit'
 import { beatTicks, isCompound } from '../../model/duration'
-import { alreadySplit, readWords, toSyllables } from '../../model/lyrics'
+import { alreadySplit, cleanWords, isDecoration, toSyllables } from '../../model/lyrics'
 import { findChord, findEvent, measureLen, measureOffset, meterAt } from '../../model/score'
 import { hiddenIds } from '../../model/slash'
 import { dropAt, openText, putAt, shiftWords, wordAt } from '../../model/song-text'
@@ -77,19 +77,12 @@ export function pasteWords(text: string) {
   const e = state.entry
   const at = e?.kind === 'lyric' ? findEvent(state.score, e.ev) : undefined
   if (e?.kind !== 'lyric' || !at) return
-  const lines = readWords(text).stanzas.flat()
+  const lines = cleanWords(text).split('\n').filter((x) => !isDecoration(x))
   const lang = alreadySplit(text) || text.includes('_') ? undefined : (languageOf(`${state.score.words ?? ''} ${text}`) ?? 'en')
-  let cells = lines.flatMap((x) => toSyllables(x, lang))
+  const cells = lines.flatMap((x) => toSyllables(x, lang))
   let here: { ev: string; line: number } | undefined = { ev: e.ev, line: e.verse }
-  editWords(at.pos, (d) => {
-    while (cells.length && here) {
-      const n = putAt(d, at.pos, here.ev, here.line, cells, state.insert)
-      cells = cells.slice(n)
-      if (!n) break
-      for (let i = 0; i < n && here; i++) here = nextSung(d, at.pos, here.ev, here.line, 1)
-    }
-  })
-  if (cells.length) toast(`${cells.length} syllables did not fit on the notes.`)
+  editWords(at.pos, (d) => putAt(d, at.pos, e.ev, e.verse, cells, state.insert))
+  for (let i = 0; i < cells.length && here; i++) here = nextSung(state.score, at.pos, here.ev, here.line, 1)
   set({ entry: here && { ...e, ev: here.ev, verse: here.line }, ...(here && { sel: { kind: 'ev', a: here.ev, b: here.ev } }) })
 }
 /** Moves the words from a note on by one note. */

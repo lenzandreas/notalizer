@@ -5,6 +5,7 @@ import { capoChord, chordLabel, voicingFor } from '../model/chords'
 import { keyAt, measureLen } from '../model/score'
 import { chooseLines } from './lines'
 import { articId, diagramStrings, tabId } from '../model/tab'
+import { asPrinted } from '../model/song-text'
 import { voiceWithWords } from '../model/verses'
 import type { Artic, ChordSym, Score } from '../model/types'
 import { TAB_DYN, TAB_HELD, TAB_SLASH, tabsOf, toMei, type Tabs } from '../io/mei'
@@ -34,7 +35,8 @@ export const PAPER = { a4: { width: 210, height: 297 }, letter: { width: 216, he
 
 export const toolkit = once(async () => new VerovioToolkit(await createVerovioModule()))
 
-export async function engrave(s: Score, o: EngraveOptions = {}): Promise<Engraving> {
+export async function engrave(score: Score, o: EngraveOptions = {}): Promise<Engraving> {
+  const s = asPrinted(score)
   const t = await toolkit()
   const paper = PAPER[s.settings.paper]
   const width = o.continuous && o.width ? o.width / 10 : paper.width

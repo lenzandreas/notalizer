@@ -7,13 +7,15 @@ import { measureLen, meterAt } from '../model/score'
 import { diagramStrings, tabOf, tuningText, type Sign, type Tab } from '../model/tab'
 import { PPQ, type ChordSym, type Ev, type Note, type Part, type Score, type Slash } from '../model/types'
 import { CLEF, JUMP_TEXT, TYPE } from './names'
+import { asPrinted, textToKeep } from '../model/song-text'
 import { esc, tag } from './xml'
 
 const ACC: Record<string, string> = { '-2': 'flat-flat', '-1': 'flat', '0': 'natural', '1': 'sharp', '2': 'double-sharp' }
 
-export function toMusicXml(s: Score): string {
+export function toMusicXml(score: Score): string {
+  const s = asPrinted(score)
   const st = s.settings
-  const misc = Object.entries({ diagrams: st.diagrams, capo: st.capo, tuning: st.tuning, staffSize: st.staffSize, measureNumbers: st.measureNumbers, chordPlayback: st.chordPlayback, chordProgram: st.chordProgram, swing: st.swing, paper: st.paper, barsPerLine: st.barsPerLine, subtitle: s.subtitle, verses: (s.verses ?? []).join('\n\n'), words: s.words ?? '' })
+  const misc = Object.entries({ diagrams: st.diagrams, capo: st.capo, tuning: st.tuning, staffSize: st.staffSize, measureNumbers: st.measureNumbers, chordPlayback: st.chordPlayback, chordProgram: st.chordProgram, swing: st.swing, paper: st.paper, barsPerLine: st.barsPerLine, subtitle: s.subtitle, 'verses-under': st.verses ?? '', verses: (s.verses ?? []).join('\n\n'), words: textToKeep(score) })
     .filter(([, v]) => v !== '')
     .map(([k, v]) => `<miscellaneous-field name="notalizer-${k}">${esc(String(v))}</miscellaneous-field>`)
     .join('')

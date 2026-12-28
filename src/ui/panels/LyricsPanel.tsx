@@ -1,22 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { MAX_VERSES, singable, versesOf } from '../../model/lyrics'
-import { passes } from '../../model/passes'
-import { langOf, openText, refit, setLines, writeText, type SongText, type Way } from '../../model/song-text'
+import { singable } from '../../model/lyrics'
+import { langOf, linesUnder, openText, refit, writeText, type SongText, type Way } from '../../model/song-text'
 import { LANGS, type Lang } from '../../model/syllables'
 import type { Loc, Score } from '../../model/types'
-import { voiceWithWords } from '../../model/verses'
+import { versesOf, voiceWithWords } from '../../model/verses'
 import { Btn, Field, Num } from '../bits'
 import * as S from '../store'
 import { useStore } from '../store'
 
 /** Without any hint in the text, the language of the browser */
 const other = (): Lang => LANGS.find(([l]) => navigator.language.startsWith(l))?.[0] ?? 'en'
-const linesOf = (s: Score, l: Loc) => {
-  const now = versesOf(s, l)
-  // whoever has put verses after the music wants no more lines under the notes
-  return s.verses?.length ? Math.max(1, now) : Math.max(3, now, ...passes(s, l).map((p) => p.line + 1))
-}
 /** The place in the text after the same letters, once syllables and signs have been put in */
 export function caretIn(text: string, at: number, now: string): number {
   const isLetter = (c: string) => /[\p{L}\p{N}]/u.test(c)
@@ -47,6 +41,14 @@ export function fieldText(typed: string, notes: string, row: number): string {
   const [own, now] = [typed.split('\n'), notes.split('\n')]
   return own.length === now.length ? own.map((x, i) => (i === row ? x : now[i])).join('\n') : typed
 }
+/** The red places of the text in the field, which can have a word more that is not on the notes yet */
+export function redIn(field: string, { text, red }: Pick<SongText, 'text' | 'red'>): [number, number][] {
+  let [head, tail] = [0, 0]
+  while (head < field.length && head < text.length && field[head] === text[head]) head++
+  while (tail < field.length - head && tail < text.length - head && field[field.length - 1 - tail] === text[text.length - 1 - tail]) tail++
+  const by = field.length - text.length
+  return red.flatMap(([a, b]): [number, number][] => (b <= head ? [[a, b]] : a >= text.length - tail ? [[a + by, b + by]] : []))
+}
 /** A stretch of typing: the song as it was, so that each letter does not move the words again */
 interface Session {
   no: number
@@ -74,6 +76,7 @@ export function LyricsPanel() {
   // the same with the syllables of the finished lines
   const [shown, setShown] = useState<string>()
   const field = useRef<HTMLTextAreaElement>(null)
+  const behind = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
   const [split, setSplit] = useState<Lang>()
   let now = session
@@ -86,7 +89,7 @@ export function LyricsPanel() {
   }
   const { base, was } = now
   const text = typed ?? was.text
-  const way: Way = { lang: split, other: other(), under: linesOf(base, now.l) }
+  const way: Way = { lang: split, other: other() }
   const notes = singable(base, now.l).length
 
   const timer = useRef(0)
@@ -99,7 +102,7 @@ export function LyricsPanel() {
     const next = structuredClone(base)
     if (notes) writeText(next, now.l, t, { ...way, pasted })
     else next.words = t || undefined
-    S.edit((d) => void Object.assign(d, { parts: next.parts, verses: next.verses, words: next.words }), { key: `words${now.no}` })
+    S.edit((d) => void Object.assign(d, { parts: next.parts, verses: next.verses, words: next.words, sung: next.sung }), { key: `words${now.no}` })
     mine.current = S.get().score
   }
   /** Reads the text again as the notes have it now */
@@ -144,10 +147,12 @@ export function LyricsPanel() {
   last.current = () => void (timer.current && typed !== undefined && write(typed))
   useEffect(() => () => last.current?.(), [])
 
-  const [lines, after] = [versesOf(score, now.l), score.verses?.length ?? 0]
+  const lines = versesOf(score, now.l)
   // what is written now, also while one types
   const status = openText(score, now.l)
-  const waiting = notes > 0 && !!was.blocks.length && was.blocks.every((b) => b.to === 'none') && typed === undefined
+  const waiting = notes > 0 && was.waiting && typed === undefined
+  const value = shown ?? text
+  const red = redIn(value, status)
   if (!voice) return <p className="tip">Add an instrument with notes first.</p>
   return (
     <div className="lyrics">
@@ -163,41 +168,54 @@ export function LyricsPanel() {
             </select>
           </Field>
         )}
-        <textarea
-          aria-label="Lyrics"
-          spellCheck={false}
-          ref={field}
-          value={shown ?? text}
-          onCompositionStart={() => (composing.current = true)}
-          onCompositionEnd={() => (composing.current = false)}
-          placeholder={'Type or paste all the words here as they are sung: one line for each phrase, and an empty line after each verse.\n\n[Verse 1]\nAmazing grace, how sweet the sound,\nThat saved a wretch like me!'}
-          onChange={(e) => {
-            const now = e.target.value
-            const t = typedIn(now, shown ?? text, text)
-            setTyped(t)
-            setShown(now)
-            clearTimeout(timer.current)
-            timer.current = 0
-            const caret = e.target.selectionStart
-            // pasted words are there at once, and typed ones when their line is done
-            const pasted = t.length - text.length > 12
-            if (pasted || text.length - t.length > 12 || (now.length === (shown ?? text).length + 1 && now[caret - 1] === '\n' && !/_\s*$/.test(now.slice(0, caret)))) moveOn(e.target, t, pasted)
-            else timer.current = window.setTimeout(() => pending.current?.(), 350)
-          }}
-          onPointerDown={(e) => moveOn(e.currentTarget)}
-          onKeyDown={(e) => {
-            const key = e.key.toLowerCase()
-            if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === 'z' || key === 'y')) {
-              // the field does not know the steps in which the notes were changed
-              e.preventDefault()
-              e.stopPropagation()
-              if (typed !== undefined) write(typed)
-              return key === 'y' || e.shiftKey ? S.redo() : S.undo()
-            }
-            if (/^(arrow(up|down)|page|home|end)/.test(key) && !e.shiftKey) moveOn(e.currentTarget)
-          }}
-          onBlur={() => typed !== undefined && at(typed)}
-        />
+        {/* a field has only one colour, so the letters that show stand behind it */}
+        <div className="words">
+          <div className="behind" aria-hidden ref={behind}>
+            {red.map(([a, b], i) => (
+              <Fragment key={a}>
+                {value.slice(i ? red[i - 1][1] : 0, a)}
+                <em>{value.slice(a, b)}</em>
+              </Fragment>
+            ))}
+            {`${value.slice(red.at(-1)?.[1] ?? 0)}\n`}
+          </div>
+          <textarea
+            aria-label="Lyrics"
+            spellCheck={false}
+            ref={field}
+            value={value}
+            onScroll={(e) => behind.current && (behind.current.scrollTop = e.currentTarget.scrollTop)}
+            onCompositionStart={() => (composing.current = true)}
+            onCompositionEnd={() => (composing.current = false)}
+            placeholder={'Type or paste all the words here as they are sung, with everything that comes again.\n\n[Verse 1]\nAmazing grace, how sweet the sound,\nThat saved a wretch like me!'}
+            onChange={(e) => {
+              const now = e.target.value
+              const t = typedIn(now, shown ?? text, text)
+              setTyped(t)
+              setShown(now)
+              clearTimeout(timer.current)
+              timer.current = 0
+              const caret = e.target.selectionStart
+              // pasted words are there at once, and typed ones when their line is done
+              const pasted = t.length - text.length > 12
+              if (pasted || text.length - t.length > 12 || (now.length === (shown ?? text).length + 1 && now[caret - 1] === '\n' && !/_\s*$/.test(now.slice(0, caret)))) moveOn(e.target, t, pasted)
+              else timer.current = window.setTimeout(() => pending.current?.(), 350)
+            }}
+            onPointerDown={(e) => moveOn(e.currentTarget)}
+            onKeyDown={(e) => {
+              const key = e.key.toLowerCase()
+              if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === 'z' || key === 'y')) {
+                // the field does not know the steps in which the notes were changed
+                e.preventDefault()
+                e.stopPropagation()
+                if (typed !== undefined) write(typed)
+                return key === 'y' || e.shiftKey ? S.redo() : S.undo()
+              }
+              if (/^(arrow(up|down)|page|home|end)/.test(key) && !e.shiftKey) moveOn(e.currentTarget)
+            }}
+            onBlur={() => typed !== undefined && at(typed)}
+          />
+        </div>
         {!notes ? (
           <p className="tip">There are no notes yet. The text is kept, and the words can go under the notes later.</p>
         ) : waiting ? (
@@ -205,27 +223,26 @@ export function LyricsPanel() {
             Put the words under the notes
           </Btn>
         ) : status.lost ? (
-          <>
-            <p className="error" role="status">
-              No note is left for “{status.lost.length > 60 ? `${status.lost.slice(0, 60).replace(/\s+\S*$/, '')} …` : status.lost}”.
-            </p>
-            {status.room && (
-              <Btn className="labelled fill" onClick={() => at(text)}>
-                Put them under the free notes
-              </Btn>
-            )}
-          </>
+          <p className="error" role="status">
+            No note is left for “{status.lost.length > 60 ? `${status.lost.slice(0, 60).replace(/\s+\S*$/, '')} …` : status.lost}”.
+          </p>
+        ) : red.length ? (
+          <p className="error" role="status">
+            The melody repeats where the signs are red, but there are no words for it. Write or paste them there.
+          </p>
+        ) : status.open ? (
+          <p className="tip">The melody repeats after the last word, and the {status.open} notes there have no words yet.</p>
         ) : (
           <p className="tip">
-            New words follow the melody. Each syllable has one note, and <b>_</b> is a note without a word. Add or delete either one, and the rest moves along.
+            Each syllable has one note, and <b>_</b> is a note without a word. Add or delete one, and all that follows moves along. Headings and new lines are only for you to read.
           </p>
         )}
       </section>
-      {was.blocks.length > 0 && notes > 0 && !waiting && (
+      {lines > 0 && notes > 0 && !waiting && (
         <section>
-          {lines + after > 1 && (
+          {lines > 1 && (
             <Field label="Verses under the notes" row>
-              <Num label="Verses under the notes" min={1} max={Math.min(MAX_VERSES, lines + after)} value={lines} set={(n) => change((d) => setLines(d, now.l, n, way))} />
+              <Num label="Verses under the notes" min={1} max={lines} value={Math.min(lines, linesUnder(score, now.l))} set={(n) => change((d) => void (d.settings.verses = n))} />
             </Field>
           )}
           <Field label="Split new words" row>

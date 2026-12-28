@@ -5,6 +5,7 @@ import { accidentals } from '../model/accidentals'
 import { drumOf, midiOf, writtenFifths } from '../model/pitch'
 import { keyAt, measureLen, measureOffset, meterAt } from '../model/score'
 import { numbered, printedLines } from '../model/passes'
+import { asPrinted } from '../model/song-text'
 import { drawn } from '../model/slash'
 import { articId, tabId, tabOf, tuningText, type Tab } from '../model/tab'
 import { PPQ, type ClefName, type Ev, type Note, type Score, type Slash } from '../model/types'
@@ -50,7 +51,7 @@ export const staffId = (m: number, part: number, staff: number) => `st-${m}-${pa
 export const tabStaffId = (m: number, part: number) => `tab-${m}-${part}-0`
 
 export function toMei(score: Score, o: MeiOptions = {}): string {
-  const s = drawn(score)
+  const s = drawn(asPrinted(score))
   const parts = s.parts.map((p, i) => ({ p, i })).filter((x) => !o.parts || o.parts.includes(x.i))
   const tabs = o.tabs ?? tabsOf(score, o.parts)
   const staffNo = new Map<string, number>()
