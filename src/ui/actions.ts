@@ -5,6 +5,11 @@ import * as S from './store'
 
 const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
 
+/** Shows the field with all the words, ready to type. */
+export function openLyrics() {
+  S.set({ panel: 'lyrics' })
+  setTimeout(() => document.querySelector<HTMLElement>('.lyrics textarea')?.focus({ preventScroll: true }))
+}
 export async function openAny(f: File) {
   if (isAudio(f)) return S.set({ dialog: 'song', songFile: f })
   await reading(f, async (r) => {

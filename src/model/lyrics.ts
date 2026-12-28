@@ -1,6 +1,5 @@
 /** Lyrics as text: reads pasted words and puts them under the notes. */
 import { parseChord } from './chords'
-import { setLyric } from './edit'
 import { beatTicks } from './duration'
 import { midiOf } from './pitch'
 import { iterVoice, meterAt, type Pos } from './score'
@@ -28,6 +27,8 @@ export interface Words {
   numbered: boolean
   /** What the headings call the stanzas, if there are any */
   heads?: (Kind | undefined)[]
+  /** What stood over the stanzas, or their numbers with a dot, as it was typed */
+  titles?: (string | undefined)[]
 }
 export type Kind = 'verse' | 'chorus' | 'pre' | 'post' | 'bridge' | 'end'
 const KINDS: [Kind, RegExp][] = [
@@ -47,6 +48,7 @@ export function kindOf(heading = ''): Kind | undefined {
 export function readWords(text: string): Words {
   const stanzas: string[][] = [[]]
   const heads: (Kind | undefined)[] = []
+  const titles: (string | undefined)[] = []
   let numbered = 0
   const next = () => stanzas[stanzas.length - 1].length && stanzas.push([])
   /** A heading without words under it stands for the words it had before. */
@@ -69,13 +71,17 @@ export function readWords(text: string): Words {
     if (silent(line)) {
       if (isChord(line.split(/[\s|]+/).filter(Boolean)[0] ?? '')) continue
       again()
-      if (HEADING.test(line.replace(/^[[{(<]|[\]})>]:?$/g, ''))) heads[stanzas.length - 1] = kindOf(line)
+      if (HEADING.test(line.replace(/^[[{(<]|[\]})>]:?$/g, ''))) {
+        heads[stanzas.length - 1] = kindOf(line)
+        titles[stanzas.length - 1] = line
+      }
       continue
     }
     const no = /^\(?(\d{1,2})\s*[.):]\s*(?=\S)/.exec(line)
     if (no) {
       next()
       numbered++
+      titles[stanzas.length - 1] ??= `${no[1]}.`
       line = line.slice(no[0].length)
     }
     line = line.replace(/\s*[([]?\b(x\s?\d{1,2}|\d{1,2}\s?x)\b[)\]]?\s*$/i, '').trim()
@@ -83,7 +89,7 @@ export function readWords(text: string): Words {
   }
   again()
   if (!stanzas[stanzas.length - 1].length) stanzas.pop()
-  return { stanzas, numbered: numbered > 1, ...(heads.some(Boolean) && { heads: stanzas.map((_, i) => heads[i]) }) }
+  return { stanzas, numbered: numbered > 1, ...(heads.some(Boolean) && { heads: stanzas.map((_, i) => heads[i]) }), ...(titles.some(Boolean) && { titles: stanzas.map((_, i) => titles[i]) }) }
 }
 
 /** True when most longer words already come with hyphens. */
@@ -126,21 +132,6 @@ export function toSyllables(line: string, lang?: Lang): (Syllable | null)[] {
   })
   return out
 }
-/** The words with visible hyphens, to correct them by hand; reads back the same. */
-export function hyphenated(stanzas: string[][], lang: Lang): string {
-  const show = (line: string) => {
-    let out = ''
-    const list = toSyllables(line, lang)
-    list.forEach((x, i) => {
-      if (!x) return void (out += list[i + 1] === null ? '_' : '_ ')
-      const inner = x.syl === 'begin' || x.syl === 'middle'
-      out += x.text + (inner ? '-' : '') + (list[i + 1] === null || inner ? '' : ' ')
-    })
-    return out.trim()
-  }
-  return stanzas.map((s) => s.map(show).join('\n')).join('\n\n')
-}
-
 /** How strongly the words part after a syllable */
 const enum Pause {
   none,
@@ -358,16 +349,6 @@ export function wordsAt(words: Sung[], at: number[]): { by: Map<number, Syllable
   })
   return { by, left }
 }
-/** Writes the words under the notes; returns how many syllables had no room. */
-export function placeWords(s: Score, notes: Slot[], words: Sung[], at: number[], verse: number): number {
-  const { by, left } = wordsAt(words, at)
-  const last = Math.max(-1, ...by.keys())
-  for (let j = 0; j <= last; j++) setLyric(s, notes[j].ev.id, verse, by.get(j) ?? null)
-  return left
-}
 /** Number of verses under a voice */
 export const versesOf = (s: Score, l: Loc): number => Math.max(0, ...[...iterVoice(s, l)].map(({ ev }) => ev.lyrics?.length ?? 0))
-export function clearVerse(s: Score, l: Loc, verse: number) {
-  for (const { ev } of iterVoice(s, l)) if (ev.lyrics?.[verse]) setLyric(s, ev.id, verse, null)
-}
 export { languageOf }

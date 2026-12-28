@@ -264,7 +264,8 @@ export function ScoreView() {
       S.select(id)
       return S.startLyrics(Number(no))
     }
-    if (t.closest('g.pgHead, g.stanzas')) S.set({ panel: 'score' })
+    if (t.closest('g.stanzas')) S.set({ panel: 'lyrics' })
+    if (t.closest('g.pgHead')) S.set({ panel: 'score' })
   }
 
   useZoomWheel(scroller, (by) => S.setZoom(zoom * by))

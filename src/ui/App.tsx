@@ -3,7 +3,6 @@ import { openAny } from './actions'
 import { Guard } from './bits'
 import { ExportDialog, HelpDialog, NewDialog, StartDialog, TransposeDialog } from './dialogs/Basics'
 import { HumDialog } from './dialogs/Hum'
-import { LyricsDialog } from './dialogs/Lyrics'
 import { SongDialog } from './dialogs/Song'
 import { Original, useRoom } from './Original'
 import { Panel } from './Panel'
@@ -16,7 +15,7 @@ import { NoteBar, TopBar } from './Toolbar'
 import { Transport } from './Transport'
 
 const Piano = lazy(() => import('./Piano').then((m) => ({ default: m.Piano })))
-const DIALOGS = { start: StartDialog, new: NewDialog, export: ExportDialog, help: HelpDialog, lyrics: LyricsDialog, transpose: TransposeDialog, song: SongDialog, hum: HumDialog }
+const DIALOGS = { start: StartDialog, new: NewDialog, export: ExportDialog, help: HelpDialog, transpose: TransposeDialog, song: SongDialog, hum: HumDialog }
 
 export function App() {
   const dialog = useStore((s) => s.dialog)

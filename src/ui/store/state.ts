@@ -17,8 +17,8 @@ export type Sel =
   | { kind: 'bars'; a: Corner; b: Corner }
   | { kind: 'chord'; id: string }
 export type Entry = { kind: 'lyric'; ev: string; verse: number } | { kind: 'chord'; part: number; m: number; tick: number }
-export type Panel = 'edit' | 'score' | 'parts' | 'chords' | 'practice'
-export type Dialog = null | 'start' | 'export' | 'song' | 'hum' | 'help' | 'new' | 'lyrics' | 'transpose'
+export type Panel = 'edit' | 'lyrics' | 'score' | 'parts' | 'chords' | 'practice'
+export type Dialog = null | 'start' | 'export' | 'song' | 'hum' | 'help' | 'new' | 'transpose'
 export interface Toast {
   id: number
   text: string

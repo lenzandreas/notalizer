@@ -220,6 +220,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .panel h3 svg { width: 17px; }
 .panel h3 small { font-weight: 450; color: var(--soft); }
 .panel .btn { border-color: var(--line); background: var(--raised); }
+.panel .btn.primary { background: var(--accent); border-color: var(--accent); }
 .panel .btn[aria-pressed='true'] { background: var(--wash); border-color: var(--accent); }
 .panel .btn svg { width: 17px; height: 17px; }
 .panel .edit .field.row:not(.switch) { grid-template-columns: 80px minmax(0, 1fr); }
@@ -229,6 +230,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .panel .more svg { width: 17px; height: 17px; flex: none; margin-left: -3px; }
 .panel .more[aria-expanded='true'] svg { rotate: 90deg; }
 .panel .more small { flex: 1; min-width: 0; padding-left: 8px; text-align: right; color: var(--accent); }
+.lyrics textarea { height: max(240px, 100dvh - 520px); }
 .panel .head h3 { flex: 1; min-width: 0; }
 .panel .head input { width: 64px; }
 .panel .edit .line select { width: auto; }
@@ -269,12 +271,10 @@ progress::-moz-progress-bar { background: var(--accent); }
 .form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
 .form.dim { opacity: 0.55; }
 .form .wide { grid-column: 1 / -1; }
-.deal { display: grid; gap: 6px; }
-.deal label { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; gap: 10px; }
+.deal { display: grid; gap: 10px; }
+.deal label { display: grid; gap: 3px; }
 .deal span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .deal .tight select { border-color: var(--bad); }
-.split { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 8px; justify-items: start; }
-.split pre { margin: 0; font: inherit; font-size: 14px; white-space: pre-wrap; max-height: 9.5em; overflow: auto; width: 100%; }
 .graces { display: grid; gap: 4px; }
 .strings { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
 .strings select { appearance: none; padding-inline: 2px; text-align: center; text-align-last: center; cursor: pointer; }
@@ -346,6 +346,7 @@ progress::-moz-progress-bar { background: var(--accent); }
   .narrow-only { display: inline-flex !important; }
   .app > main { flex-direction: column; }
   .panel { width: auto; height: min(56%, 460px); border-left: 0; border-top: 1px solid var(--line); }
+  .lyrics textarea { height: 210px; }
   .starts, .form, .formats { grid-template-columns: 1fr 1fr; }
   .help { columns: 1; }
   .desk { padding: 10px; }
