@@ -108,6 +108,16 @@ describe('the text of a song', () => {
     putAt(s, l, id(s, 1), 0, [{ text: 'der', syl: 'begin' }, { text: 'land', syl: 'single' }], false)
     expect(text(s)).toBe('won-der-land')
   })
+  it('lets a word go on in the next line', () => {
+    const s = put(houses(), 'one two three four five six seven to-\nnight, dear', true)
+    expect(text(s)).toBe('one two three four five six seven to-\nnight, dear')
+    expect(singable(s, l)[8].ev.lyrics![0]!.syl).toBe('end')
+    expect(singable(put(s, `${text(s)} me`), l)[8].ev.lyrics![0]!.syl).toBe('end')
+  })
+  it('leads verses with other words through a repeat into their own endings', () => {
+    const s = put(houses(), 'one two three four five six seven eight nine ten\n\nun deux trois quatre cinq six sept huit neuf dix', true)
+    expect([row(s, 0, 0, 3), row(s, 1, 0, 3)]).toEqual(['one two three four five six seven eight nine ten _ _', 'un deux trois quatre cinq six sept huit _ _ neuf dix'])
+  })
   it('is read from the notes if there is none', () => {
     const s = put(houses(), SONG, true)
     delete s.words
@@ -174,6 +184,39 @@ describe('the text of a song', () => {
     const t = tune()
     t.words = 'wonderful two'
     expect(text(put(t, text(t), true))).toMatch(/^won-der-ful( _)* two$/)
+  })
+})
+describe('the beginning', () => {
+  /** Verse and chorus; the chorus has as many notes as the words have syllables */
+  const song = (first: string) => {
+    const s = tune(10)
+    s.measures[0].section = first
+    s.measures[2].section = 'Verse'
+    s.measures[6].section = 'Chorus'
+    return s
+  }
+  const words = 'a b c d e f g h\ni j k l m n o p'
+  const start = (s: Score) => singable(s, l).findIndex((x) => x.ev.lyrics?.some(Boolean))
+  it('of the words is that of the song, not where they suit the notes best', () => {
+    for (const t of [words, `[Verse 1]\n${words}`, 'a b']) {
+      expect(start(put(song('Verse'), t, true))).toBe(0)
+      expect(start(typed(song('Verse'), t))).toBe(0)
+      // an intro is played
+      expect(start(put(song('Intro'), t, true))).toBe(8)
+    }
+    expect(start(put(song('Verse'), `[Chorus]\n${words}`, true))).toBe(24)
+  })
+  it('is found again for a song whose words stand too late', () => {
+    const s = song('Verse')
+    'won- der- ful day and more'.split(' ').forEach((x, i) => setLyric(s, id(s, 24 + i), 0, { text: x.replace('-', ''), syl: (['begin', 'middle', 'end'] as const)[i] ?? 'single' }))
+    expect(goals(s)).toEqual(['6.0'])
+    refit(s, l, way)
+    expect([start(s), text(s).replace(/ _/g, '')]).toEqual([0, 'won-der-ful day and more'])
+  })
+  it('keeps a heading that waits for its words', () => {
+    const s = put(song('Verse'), '[Chorus]\n')
+    expect(text(s)).toBe('[Chorus]\n')
+    expect(goals(put(s, '[Chorus]\na b'))).toEqual(['6.0'])
   })
 })
 describe('text and notes', () => {
