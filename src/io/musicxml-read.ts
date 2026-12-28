@@ -94,6 +94,7 @@ export function fromMusicXml(src: string): Score {
       spans: [],
       measures: [],
     }
+    for (const node of def?.childNodes ?? []) if (node.nodeType === 7 && node.nodeName === 'notalizer' && /^(mute|solo)$/.test(node.nodeValue ?? '')) part[node.nodeValue as 'mute' | 'solo'] = true
     const bars: Bar[] = []
     let div = 1
     let tupId: Record<string, Tuplet | undefined> = {}
@@ -123,6 +124,8 @@ export function fromMusicXml(src: string): Score {
         if (node.nodeType === 7 && node.nodeName === 'notalizer') {
           const b = /beam-(break|join)/.exec(node.nodeValue ?? '')
           if (b) pend.beam = b[1] as 'break'
+          const check = /check-(rhythm|later)/.exec(node.nodeValue ?? '')
+          if (check) info.check = check[1] as 'later'
           strings.spoken = /spoken/.test(node.nodeValue ?? '')
           strings.own = Number(/string-(\d)/.exec(node.nodeValue ?? '')?.[1] ?? 0)
           const how = /play-(hammer|slide|[123])/.exec(node.nodeValue ?? '')?.[1]

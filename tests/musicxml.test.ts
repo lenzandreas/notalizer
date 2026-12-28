@@ -16,6 +16,16 @@ it('round-trips everything through MusicXML', () => {
   expect(validate(back)).toEqual([])
   expect(dump(back)).toBe(dump(s))
 })
+it('keeps what is muted and which bars are marked', () => {
+  const s = richScore()
+  s.parts[0].mute = true
+  s.parts[1].solo = true
+  s.measures[0].check = 'later'
+  s.measures[2].check = 'rhythm'
+  const back = fromMusicXml(toMusicXml(s))
+  expect(back.parts.map((p) => [p.mute, p.solo])).toEqual(s.parts.map((p) => [p.mute, p.solo]))
+  expect(back.measures.map((m) => m.check)).toEqual(s.measures.map((m) => m.check))
+})
 it('rejects files that are not scores', () => {
   expect(() => fromMusicXml('<html/>')).toThrow(/not a MusicXML/)
   expect(() => fromMusicXml('nonsense')).toThrow(/not valid XML/)

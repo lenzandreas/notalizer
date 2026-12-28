@@ -30,7 +30,7 @@ export function toMusicXml(score: Score): string {
       const midi = drums.length
         ? drums.map((d) => `<midi-instrument id="${id}-I${d.midi}"><midi-channel>10</midi-channel><midi-program>1</midi-program><midi-unpitched>${d.midi + 1}</midi-unpitched>${mix}</midi-instrument>`).join('')
         : `<midi-instrument id="${id}-I1"><midi-channel>${ch}</midi-channel><midi-program>${p.program + 1}</midi-program>${mix}</midi-instrument>`
-      return `<score-part id="${id}"><part-name>${esc(p.name)}</part-name><part-abbreviation>${esc(p.abbr)}</part-abbreviation>${inst}${midi}</score-part>`
+      return `<score-part id="${id}"><part-name>${esc(p.name)}</part-name><part-abbreviation>${esc(p.abbr)}</part-abbreviation>${inst}${midi}${p.mute ? '<?notalizer mute?>' : ''}${p.solo ? '<?notalizer solo?>' : ''}</score-part>`
     })
     .join('')
   const parts = s.parts
@@ -59,6 +59,7 @@ function measure(s: Score, p: Part, pi: number, m: number, tab: Tab | undefined)
   const len = measureLen(s, m)
   const out: string[] = []
   const several = p.clefs.length > 1 || !!tab
+  if (info.check && pi === 0) out.push(`<?notalizer check-${info.check}?>`)
   if (m > 0 && info.break && pi === 0) out.push(`<print new-${info.break}="yes"/>`)
   if (info.repeatStart || (info.volta && !(s.measures[m - 1]?.volta?.join() === info.volta.join() && !s.measures[m - 1].repeatEnd)))
     out.push(`<barline location="left">${info.repeatStart ? '<bar-style>heavy-light</bar-style>' : ''}${info.volta ? `<ending number="${info.volta.join(',')}" type="start"/>` : ''}${info.repeatStart ? '<repeat direction="forward"/>' : ''}</barline>`)

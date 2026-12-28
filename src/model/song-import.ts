@@ -86,6 +86,8 @@ function addRest(s: Score, at: Loc): void {
 /** Gives every time through its words, if the song does not have them yet. */
 export function asSung(s: Score): Score {
   const l = voiceWithWords(s)
+  // the notes have the further verses too
+  if (s.sung) delete s.verses
   if (s.sung || (!l && !s.verses)) return s
   const at = l ?? { part: 0, staff: 0, voice: 0 }
   if (l && s.words) {
@@ -93,7 +95,10 @@ export function asSung(s: Score): Score {
     const own = structuredClone(s)
     save(own, at, parse(s.words))
     const lyrics = (x: Score) => JSON.stringify(x.parts[at.part].measures.map((m) => m.staves[at.staff][at.voice]?.map((e) => e.lyrics ?? [])))
-    if (lyrics(asPrinted(own)) === lyrics(s)) return Object.assign(s, own)
+    if (lyrics(asPrinted(own)) === lyrics(s)) {
+      delete s.verses
+      return Object.assign(s, own)
+    }
   }
   toSungLines(s, at)
   const lines = versesOf(s, at)
