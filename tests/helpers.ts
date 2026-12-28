@@ -5,6 +5,8 @@ import type { Ev, Score } from '../src/model/types'
 import { PPQ } from '../src/model/types'
 import { amazingGrace } from '../src/model/demos'
 import { parseChord } from '../src/model/chords'
+import { breaths, toSyllables, type PartOf, type Sung } from '../src/model/lyrics'
+import type { Lang } from '../src/model/syllables'
 
 /** Id-free rendering of a score's content, for comparisons. */
 export function dump(s: Score): string {
@@ -70,3 +72,8 @@ export function richScore(): Score {
   s.parts[1].volume = 0.65
   return s
 }
+
+/** Lines of words as a row of syllables */
+export const sung = (lines: string[], lang?: Lang): Sung[] => breaths(lines.map((x) => toSyllables(x, lang).filter((y) => y !== null)))
+/** A melody of one part */
+export const WHOLE: PartOf[] = [{ at: 0, cost: 0, end: 0 }]

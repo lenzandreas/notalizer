@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { singable } from '../../model/lyrics'
-import { langOf, linesUnder, openText, refit, writeText, type SongText, type Way } from '../../model/song-text'
+import { linesUnder } from '../../model/song-print'
+import { langOf, openText, refit, writeText, type SongText, type Way } from '../../model/song-text'
 import { LANGS, type Lang } from '../../model/syllables'
 import type { Loc, Score } from '../../model/types'
 import { versesOf, voiceWithWords } from '../../model/verses'
@@ -102,7 +103,7 @@ export function LyricsPanel() {
     const next = structuredClone(base)
     if (notes) writeText(next, now.l, t, { ...way, pasted })
     else next.words = t || undefined
-    S.edit((d) => void Object.assign(d, { parts: next.parts, verses: next.verses, words: next.words, sung: next.sung }), { key: `words${now.no}` })
+    S.edit((d) => void Object.assign(d, { parts: next.parts, words: next.words, sung: next.sung }), { key: `words${now.no}` })
     mine.current = S.get().score
   }
   /** Reads the text again as the notes have it now */

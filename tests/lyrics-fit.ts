@@ -4,19 +4,13 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { FIT, fitWords, languageOf, singable, sung, type Slot, type Sung } from '../src/model/lyrics'
-import type { Lang } from '../src/model/syllables'
+import { FIT, fitWords, singable, type Slot, type Sung } from '../src/model/lyrics'
+import { languageOf, type Lang } from '../src/model/syllables'
 import type { Score } from '../src/model/types'
+import { sung, WHOLE } from './helpers'
 
 /** One syllable for each note, to compare with */
-function countWords(notes: Slot[], words: Sung[]): number[] {
-  let j = 0
-  return words.map((x) => {
-    const at = j < notes.length ? j : -1
-    j += 1 + x.held
-    return at
-  })
-}
+const countWords = (notes: Slot[], words: Sung[]): number[] => words.map((_, i) => (i < notes.length ? i : -1))
 
 interface Song {
   name: string
@@ -85,7 +79,7 @@ if (process.argv[1]?.endsWith('lyrics-fit.ts')) {
   const sum = [0, 0, 0]
   const good = [0, 0, 0]
   for (const s of songs) {
-    const r = [right(s, s.words, countWords(s.notes, s.words)), right(s, s.words, fitWords(s.notes, s.words, s.lang, w)), right(s, s.exact, fitWords(s.notes, s.exact, s.lang, w))]
+    const r = [right(s, s.words, countWords(s.notes, s.words)), right(s, s.words, fitWords(s.notes, s.words, WHOLE, s.lang, w)), right(s, s.exact, fitWords(s.notes, s.exact, WHOLE, s.lang, w))]
     r.forEach((x, k) => ((sum[k] += x), (good[k] += +(x > 0.95))))
     if (rest.includes('-v')) console.log(s.name, s.lang, s.words.length, s.exact.length, s.notes.length, ...r.map((x) => x.toFixed(2)))
   }

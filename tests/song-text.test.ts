@@ -5,7 +5,9 @@ import { setLyric } from '../src/model/edit'
 import { singable } from '../src/model/lyrics'
 import { passes, printedLines, rollOut } from '../src/model/passes'
 import { validate } from '../src/model/score'
-import { asPrinted, asSung, openText, putAt, refit, shiftWords, wordAt, writeText } from '../src/model/song-text'
+import { asSung } from '../src/model/song-import'
+import { asPrinted } from '../src/model/song-print'
+import { openText, putAt, refit, shiftWords, wordAt, writeText } from '../src/model/song-text'
 import { tinyScore } from '../src/model/tiny'
 import type { Loc, Score } from '../src/model/types'
 import { versesOf } from '../src/model/verses'
@@ -111,6 +113,14 @@ describe('the text of a song', () => {
     expect(text(s)).toBe(SONG.replace('da da', 'da zwei'))
     shiftWords(s, l, id(s, 12), 0, 1)
     expect(text(s)).toBe(SONG.replace('da da', 'da zwei').replace('la', '_ la'))
+  })
+  it('takes chords out of pasted text', () => {
+    expect(text(put(tune(), '[Verse]\n[C]da du [G7]di do\nAm   F\nna ne ni no (x2)', true))).toBe('[Verse]\nda du di do\nna ne ni no')
+  })
+  it('lets two vowels share a note where a language does so', () => {
+    const s = structuredClone(tune(1))
+    writeText(s, l, 'bella amore', { lang: 'it', other: 'en', pasted: true })
+    expect(text(s)).toBe('bel-la‿a-mo-re')
   })
   it('ends and joins words that lose a syllable', () => {
     const s = put(tune(1), 'won-der-ful day')

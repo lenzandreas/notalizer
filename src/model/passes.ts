@@ -5,7 +5,7 @@ import { playOrder } from './timeline'
 import type { Loc, Score } from './types'
 
 /** A stretch of the song, once through. When it comes again, it has the next line of words. */
-export interface Pass {
+interface Pass {
   /** Its first bar, the same each time it comes */
   start: number
   /** Its bars in order, with the ending that is played this time */
@@ -157,7 +157,7 @@ export function printedLines(s: Score, l: Loc): Map<string, number[]> {
   return out
 }
 /** The notes for a line of words. Further verses than are played go to the end of the last time. */
-export const notesOf = (list: Pass[], start: number, line: number): Slot[] => {
+const notesOf = (list: Pass[], start: number, line: number): Slot[] => {
   const same = list.filter((p) => p.start === start)
   return (same.find((p) => p.line === line) ?? same[same.length - 1])?.notes ?? []
 }

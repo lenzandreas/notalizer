@@ -2,7 +2,7 @@
 import { pack, unpack } from '../../audio/pack'
 import { player, type Sound } from '../../audio/player'
 import { DEFAULT_SETTINGS, uid } from '../../model/score'
-import { asSung } from '../../model/song-text'
+import { asSung } from '../../model/song-import'
 import type { Score } from '../../model/types'
 import type { Recording } from '../../transcribe/client'
 import { deleteEntry, deleteOriginal, loadEntry, loadOriginal, saveEntry, saveOriginal, type Entry as Saved, type Original } from '../library'

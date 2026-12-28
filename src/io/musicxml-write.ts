@@ -7,7 +7,8 @@ import { measureLen, meterAt } from '../model/score'
 import { diagramStrings, tabOf, tuningText, type Sign, type Tab } from '../model/tab'
 import { PPQ, type ChordSym, type Ev, type Note, type Part, type Score, type Slash } from '../model/types'
 import { CLEF, JUMP_TEXT, TYPE } from './names'
-import { asPrinted, textToKeep } from '../model/song-text'
+import { asPrinted } from '../model/song-print'
+import { textToKeep } from '../model/song-row'
 import { esc, tag } from './xml'
 
 const ACC: Record<string, string> = { '-2': 'flat-flat', '-1': 'flat', '0': 'natural', '1': 'sharp', '2': 'double-sharp' }
