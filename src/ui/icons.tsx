@@ -48,6 +48,15 @@ export const SpokenIcon = () => (
     <path d="M14 14.500V3.6" strokeWidth="1.6" />
   </Svg>
 )
+/** Two voices on a staff, one with stems up and one with stems down */
+export const VoicesIcon = () => (
+  <Svg>
+    <ellipse cx="8" cy="11" rx="3.2" ry="2.3" transform="rotate(-20 8 11)" fill="currentColor" strokeWidth=".6" />
+    <path d="M11 10.2V2.5" strokeWidth="1.6" />
+    <ellipse cx="16" cy="13.5" rx="3.2" ry="2.3" transform="rotate(-20 16 13.5)" fill="currentColor" strokeWidth=".6" />
+    <path d="M13 14.3v7.2" strokeWidth="1.6" />
+  </Svg>
+)
 export const DotIcon = ({ n }: { n: number }) => (
   <Svg>
     <ellipse cx="8" cy="14" rx="3.7" ry="2.7" transform="rotate(-20 8 14)" fill="currentColor" strokeWidth=".6" />

@@ -1,10 +1,11 @@
 /** Writing notes with the keyboard, the mouse or the piano. */
+import { produce } from 'immer'
 import { player } from '../../audio/player'
 import * as E from '../../model/edit'
 import { durTicks } from '../../model/duration'
 import { diaOf } from '../../model/pitch'
 import { eventAt, findEvent, graceNote, iterVoice, note, voiceOf } from '../../model/score'
-import type { Pitch, Step } from '../../model/types'
+import type { Pitch, Score, Step } from '../../model/types'
 import { remove } from './commands'
 import { edit } from './history'
 import { hasSel, preview, reach, selEvent, setCaret } from './selection'
@@ -40,28 +41,54 @@ function repitchFrom(at: NonNullable<State['caret']>, pitches: Pitch[]) {
   set({ caret: { ...at, m: next?.pos.m ?? r.m, tick: next?.pos.tick ?? r.tick }, alter: undefined, sel: f ? { kind: 'ev', a: f.ev.id, b: f.ev.id } : { kind: 'none' } })
   if (f) player.preview(state.score, at.part, f.ev.notes)
 }
+/** Writes a note, chord or rest into a draft; `pushed` tells whether the later notes made room for it. */
+function put(d: Score, at: NonNullable<State['caret']>, pitches: Pitch[]) {
+  const { dur, dots, insert } = state
+  const here = insert && eventAt(d, at, at.m, at.tick)?.ev
+  // the rests of a new triplet are there to be filled
+  const inserting = insert && !(here && here.tuplet && !here.notes.length)
+  const pushed = inserting && E.shiftVoice(d, at, at.m, at.tick, durTicks({ base: dur, dots }))
+  const cur = eventAt(d, at, at.m, at.tick)
+  const tup = pushed ? undefined : cur?.ev.tuplet
+  const keep = !pushed && cur && cur.pos.tick === at.tick && cur.ev.notes.length ? cur.ev : undefined
+  const res = E.writeAt(d, at, at.m, at.tick, { base: dur, dots }, { notes: pitches.map((p) => note(p)), ...(keep?.lyrics && pitches.length && { lyrics: keep.lyrics }) }, tup)
+  return { ...res, pushed, stuck: inserting && !pushed }
+}
 /** Writes a note, chord or rest at a position and advances the caret. */
 export function writeNotes(at: NonNullable<State['caret']>, pitches: Pitch[]) {
   if (state.repitch) return repitchFrom(at, pitches)
-  const { dur, dots } = state
-  let res = { id: '', m: at.m, tick: at.tick }
-  let stuck = false
+  let res = { id: '', m: at.m, tick: at.tick, stuck: false }
   edit((d) => {
-    const here = state.insert && eventAt(d, at, at.m, at.tick)?.ev
-    // the rests of a new triplet are there to be filled
-    const inserting = state.insert && !(here && here.tuplet && !here.notes.length)
-    const push = inserting && E.shiftVoice(d, at, at.m, at.tick, durTicks({ base: dur, dots }))
-    stuck = inserting && !push
-    const cur = eventAt(d, at, at.m, at.tick)
-    const tup = push ? undefined : cur?.ev.tuplet
-    const keep = !push && cur && cur.pos.tick === at.tick && cur.ev.notes.length ? cur.ev : undefined
-    res = E.writeAt(d, at, at.m, at.tick, { base: dur, dots }, { notes: pitches.map((p) => note(p)), ...(keep?.lyrics && pitches.length && { lyrics: keep.lyrics }) }, tup)
+    res = put(d, at, pitches)
     if (res.m >= d.measures.length) E.appendMeasures(d, 1)
   })
-  if (stuck) toast('Nothing can be inserted inside a triplet, so this replaced what was there.')
+  if (res.stuck) toast('Nothing can be inserted inside a triplet, so this replaced what was there.')
   const f = findEvent(state.score, res.id)
   set({ caret: { ...at, m: res.m, tick: res.tick }, alter: undefined, sel: f ? { kind: 'ev', a: f.ev.id, b: f.ev.id } : { kind: 'none' } })
   if (f) player.preview(state.score, at.part, f.ev.notes)
+}
+/** The notes that writing here would replace, found by trying it; `words` when their words go too. */
+export function replacedAt(at: NonNullable<State['caret']>, pitches: Pitch[]): { id: string; words: boolean }[] {
+  // only a triplet can be in the way of making room
+  if (state.insert && !eventAt(state.score, at, at.m, at.tick)?.ev.tuplet) return []
+  let pushed = false
+  const next = produce(state.score, (d) => {
+    if (state.repitch) {
+      const n = E.noteFrom(d as Score, at, at.m, at.tick)
+      if (n) E.repitch(d as Score, n.ev.id, pitches)
+    } else pushed = put(d as Score, at, pitches).pushed
+  })
+  if (pushed) return []
+  const bars = (s: Score) => s.parts[at.part].measures.map((m) => m.staves[at.staff][at.voice] ?? [])
+  const [before, after] = [bars(state.score), bars(next)]
+  // bars that did not change are the same objects
+  const changed = before.flatMap((_, m) => (before[m] === after[m] ? [] : [m]))
+  const left = changed.flatMap((m) => after[m])
+  const events = new Set(left.map((e) => e.id))
+  const notes = new Set(left.flatMap((e) => e.notes.map((n) => n.id)))
+  const target = eventAt(state.score, at, at.m, at.tick)
+  const keeps = pitches.length && target?.pos.tick === at.tick ? target.ev.id : undefined
+  return changed.flatMap((m) => before[m]).filter((e) => e.notes.some((n) => !notes.has(n.id))).map((e) => ({ id: e.id, words: !events.has(e.id) && e.id !== keeps }))
 }
 /** Adds a note to a chord and to everything tied to it. */
 export function addNote(evId: string, p: Pitch) {

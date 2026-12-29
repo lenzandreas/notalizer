@@ -73,6 +73,33 @@ it('inserts notes and closes the gap again', async () => {
   expect(notes().slice(0, 5)).toBe('CBGEF')
   S.setWrite(false)
 })
+it('tells before writing which notes will be replaced', async () => {
+  await S.openScore(tinyScore({ title: '', voices: ['C4:4 D4:4 E4:4 F4:4 | { G4:8 A4:8 B4:8 } C5:2.'], lyrics: ['how sweet the sound'] }))
+  const before = S.get().score
+  const evs = () => S.get().score.parts[0].measures.flatMap((m) => m.staves[0][0])
+  const names = new Map(evs().map((e) => [e.id, e.notes[0].step]))
+  const lost = (tick: number, m = 0, pitches = [{ step: 'C' as const, alter: 0, octave: 5 }]) =>
+    S.replacedAt({ part: 0, staff: 0, voice: 0, m, tick }, pitches).map((x) => names.get(x.id) + (x.words ? '!' : '')).join(' ')
+  S.setWrite(true)
+  S.setDur(4)
+  // the words stay with a note in the same place
+  expect(lost(10080)).toBe('D')
+  expect(lost(10080, 0, [])).toBe('D!')
+  S.setDur(2)
+  expect(lost(10080)).toBe('D E!')
+  // over the barline a triplet goes as a whole
+  expect(lost(30240)).toBe('F G! A! B!')
+  // what is said is what happens
+  S.writeNotes({ part: 0, staff: 0, voice: 0, m: 0, tick: 30240 }, [{ step: 'C', alter: 0, octave: 5 }])
+  expect(evs().flatMap((e) => names.get(e.id) ?? []).join('')).toBe('CDEC')
+  S.undo()
+  S.setInsert(true)
+  expect(lost(10080)).toBe('')
+  S.setRepitch(true)
+  expect(lost(10080)).toBe('D')
+  expect(S.get().score).toBe(before)
+  S.setWrite(false)
+})
 it('pushes words back while typing and pastes several at once', async () => {
   await S.openScore(tinyScore({ title: '', voices: ['C4:4 D4:4 E4:4 F4:4 | C4:4 D4:4 E4:4 F4:4'], lyrics: ['how sweet the sound'] }))
   const evs = () => S.get().score.parts[0].measures.flatMap((m) => m.staves[0][0])

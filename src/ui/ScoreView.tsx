@@ -3,19 +3,46 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { player } from '../audio/player'
 import { durTicks, evTicks } from '../model/duration'
 import * as E from '../model/edit'
-import { CLEF_MID, keyAlter, pitchFromDia, pitchLabel } from '../model/pitch'
-import { barNumber, clefAt, eventAt, findEvent, isEmpty, iterVoice, measureLen, staffList } from '../model/score'
+import { CLEF_MID, keyAlter, midiOf, pitchFromDia, pitchLabel } from '../model/pitch'
+import { barNumber, clefAt, eventAt, findEvent, isEmpty, iterVoice, measureLen, note, staffList } from '../model/score'
 import { slashAt } from '../model/slash'
 import { articId, tabId } from '../model/tab'
 import type { Engraving } from '../render/engrave'
 import { engraveAsync } from '../render/client'
-import { itemAt, measureGeometry, onTab, slashesOf, staffAt, xOfTick, type Geometry, type StaffBox } from './geometry'
+import { alongRow, itemAt, measureGeometry, onTab, slashesOf, staffAt, xOfTick, type Geometry, type StaffBox } from './geometry'
 import * as S from './store'
 import { useStore } from './store'
 import { EntryField } from './EntryField'
 import { Btn, useZoomWheel } from './bits'
+import { Ghost, Lens, type GhostNote } from './Ghost'
+import { InsertIcon, NoteIcon, RepitchIcon } from './icons'
 
 const PX = 96 / 25.4 // CSS pixels per mm at zoom 1
+/** How long a finger rests on the staff before it chooses a pitch instead of scrolling, in ms */
+const HOLD = 160
+/** How far a finger moves for one step on the staff, in CSS pixels */
+const STEP = 11
+
+/** Where the mouse or a finger points while notes are written */
+interface Hover {
+  x: number
+  y: number
+  shift: boolean
+  /** A finger stays on the staff it has touched */
+  row?: StaffBox
+  finger?: { x: number; y: number }
+}
+/** A finger on the way, in places of the window */
+interface Aim {
+  id: number
+  from: { x: number; y: number }
+  at: { x: number; y: number }
+  row?: StaffBox
+  timer: number
+  /** It has rested and chooses a pitch now */
+  on: boolean
+  hover?: Hover
+}
 
 export function ScoreView() {
   const score = useStore((s) => s.score)
@@ -125,15 +152,20 @@ export function ScoreView() {
   }, [zoom])
 
   // ---------------------------------------------------------------- pointer
-  const [ghost, setGhost] = useState<{ x: number; y: number; gap: number; label: string }>()
+  const [hover, setHover] = useState<Hover>()
+  /** Where the mouse has just written; the note there is not offered for replacement at once */
+  const rested = useRef<{ x: number; y: number } | undefined>(undefined)
+  /** A finger while notes are written: it taps, scrolls, or chooses a pitch after resting for a moment */
+  const aim = useRef<Aim | undefined>(undefined)
   /** The bar the mouse has reached while it selects bars */
   const sweep = useRef('')
   const drag = useRef<{ id: string; note: string; y: number; moved: number; gap: number; string?: number } | undefined>(undefined)
 
   /** Position and pitch under the pointer for note entry. */
-  const slotAt = useCallback((x: number, y: number) => {
-    const sb = staffAt(geo, x, y)
+  const slotAt = useCallback((x: number, y: number, row?: StaffBox) => {
+    const sb = row ? alongRow(geo, row, x) : staffAt(geo, x, y)
     if (!sb) return
+    if (row) y = Math.min(sb.top + 11 * sb.gap, Math.max(sb.top - 7 * sb.gap, y))
     const st = S.get()
     const sc = st.score
     const part = sc.parts[sb.part]
@@ -165,8 +197,48 @@ export function ScoreView() {
     const pos = Math.round((sb.top + 2 * sb.gap - y) / (sb.gap / 2))
     const p = pitchFromDia(CLEF_MID[clefAt(part, sb.m, sb.staff)] + pos)
     p.alter = st.alter ?? (part.percussion ? 0 : keyAlter(E.partKey(sc, sb.part, sb.m), p.step))
-    return { sb, l, tick, p, y: sb.top + 2 * sb.gap - (pos * sb.gap) / 2, len }
+    return { sb, l, tick, p, pos, y: sb.top + 2 * sb.gap - (pos * sb.gap) / 2, len }
   }, [geo])
+
+  /** Writes at a point of the staff what the ghost shows there. */
+  const writeAt = (x: number, y: number, shift: boolean, row?: StaffBox) => {
+    const st = S.get()
+    const slot = slotAt(x, y, row)
+    if (!slot) return
+    setHover(undefined)
+    rested.current = { x, y }
+    const at = { ...slot.l, m: slot.sb.m, tick: slot.tick }
+    if (!row && onTab(slot.sb, y)) return S.setCaret(at)
+    const there = eventAt(st.score, at, at.m, at.tick)
+    // only notes can get new pitches; elsewhere the next one is waited for
+    if (st.repitch && !there?.ev.notes.length) return S.setCaret(at)
+    if (shift && there?.pos.tick === at.tick && there.ev.notes.length) return S.addNote(there.ev.id, slot.p)
+    S.writeNotes(at, st.rest ? [] : [slot.p])
+  }
+  /** The staff follows a finger more slowly than it moves, so that every line and space can be met. */
+  const follow = (a: Aim): Hover | undefined => {
+    const r = scroller.current!.getBoundingClientRect()
+    if (!a.row || a.at.x < r.left || a.at.x > r.right || a.at.y < r.top || a.at.y > r.bottom) return
+    const start = place({ clientX: a.from.x, clientY: a.from.y })
+    const slow = Math.min(1, (a.row.gap * zoom) / 2 / STEP)
+    return { x: start.x + (a.at.x - a.from.x) / zoom, y: start.y + ((a.at.y - a.from.y) / zoom) * slow, shift: false, row: a.row, finger: a.at }
+  }
+  const letGo = useCallback(() => {
+    if (!aim.current) return
+    clearTimeout(aim.current.timer)
+    aim.current = undefined
+    setHover(undefined)
+  }, [])
+  useEffect(() => {
+    if (!write) letGo()
+  }, [write, letGo])
+  useEffect(() => {
+    // the page must not scroll under a finger that chooses a pitch; React's own handler could not prevent it
+    const el = scroller.current!
+    const still = (e: TouchEvent) => aim.current?.on && e.cancelable && e.preventDefault()
+    el.addEventListener('touchmove', still, { passive: false })
+    return () => el.removeEventListener('touchmove', still)
+  }, [])
 
   const down = (e: PE) => {
     if (e.button !== 0) return
@@ -176,19 +248,24 @@ export function ScoreView() {
     const st = S.get()
     if (st.entry) S.set({ entry: undefined })
     if (st.write) {
-      const slot = slotAt(x, y)
-      if (!slot) return
-      e.preventDefault()
-      const at = { ...slot.l, m: slot.sb.m, tick: slot.tick }
-      if (onTab(slot.sb, y)) return S.setCaret(at)
-      // only notes can get new pitches; elsewhere the next one is waited for
-      if (st.repitch && !eventAt(st.score, at, at.m, at.tick)?.ev.notes.length) return S.setCaret(at)
-      if (e.shiftKey) {
-        const f = [...iterVoice(st.score, slot.l, slot.sb.m)].find((q) => q.pos.m === slot.sb.m && q.pos.tick === slot.tick)
-        if (f?.ev.notes.length) return S.addNote(f.ev.id, slot.p)
+      if (e.pointerType === 'touch') {
+        // a second finger zooms or scrolls
+        if (aim.current) return letGo()
+        const row = staffAt(geo, x, y)
+        const from = { x: e.clientX, y: e.clientY }
+        const desk = e.currentTarget as Element
+        const a: Aim = { id: e.pointerId, from, at: from, row, on: false, timer: 0 }
+        if (row && !onTab(row, y) && !st.rest)
+          a.timer = window.setTimeout(() => {
+            a.on = true
+            desk.setPointerCapture(a.id)
+            setHover((a.hover = follow(a)))
+          }, HOLD)
+        aim.current = a
+        return
       }
-      S.writeNotes(at, st.rest ? [] : [slot.p])
-      return
+      e.preventDefault()
+      return writeAt(x, y, e.shiftKey)
     }
     let g = t.closest('g.verse')?.closest('g.tabGrp') ?? t.closest('g.note, g.rest, g.mRest, g.chord, g.tabGrp, g.harm, g.fret, g.dir')
     if (!g) {
@@ -232,6 +309,14 @@ export function ScoreView() {
   }
   const moveP = (e: PE) => {
     const { x, y } = place(e)
+    const a = aim.current
+    if (a) {
+      if (e.pointerId !== a.id) return
+      a.at = { x: e.clientX, y: e.clientY }
+      if (a.on) setHover((a.hover = follow(a)))
+      else if (Math.hypot(a.at.x - a.from.x, a.at.y - a.from.y) > 9) letGo()
+      return
+    }
     const d = drag.current
     if (d) {
       const n = Math.round((d.y - y) / (d.gap / 2))
@@ -253,13 +338,21 @@ export function ScoreView() {
       return S.selectMeasure(sb.part, sb.staff, sb.m, true)
     }
     if (!write || e.pointerType === 'touch') return
-    const s = slotAt(x, y)
-    if (!s || onTab(s.sb, y)) return setGhost(undefined)
-    setGhost({ x: xOfTick(geo, S.get().score, s.sb, s.tick, s.len, (q) => evTicks(q, s.len)), y: s.y, gap: s.sb.gap, label: S.get().rest ? 'Rest' : pitchLabel(s.p) })
+    const r = rested.current
+    if (r && Math.hypot(x - r.x, y - r.y) < 5) return
+    rested.current = undefined
+    setHover({ x, y, shift: e.shiftKey })
   }
-  const up = () => {
+  const up = (e: PE) => {
     drag.current = undefined
     sweep.current = ''
+    const a = aim.current
+    if (!a || e.pointerId !== a.id) return
+    letGo()
+    if (e.type === 'pointercancel') return
+    if (a.on) return a.hover && writeAt(a.hover.x, a.hover.y, false, a.hover.row)
+    const { x, y } = place({ clientX: a.from.x, clientY: a.from.y })
+    writeAt(x, y, false)
   }
   const dbl = (e: React.MouseEvent) => {
     const t = e.target as Element
@@ -275,6 +368,51 @@ export function ScoreView() {
   }
 
   useZoomWheel(scroller, (by) => S.setZoom(zoom * by))
+
+  // what a click would write, and what it would replace; both follow the keys as well as the mouse
+  const entering = useStore((s) => (s.write ? [s.dur, s.dots, s.rest, s.repitch, s.insert, s.voice, s.alter].join() : ''))
+  const offer = useMemo(() => {
+    const slot = entering && hover ? slotAt(hover.x, hover.y, hover.row) : undefined
+    if (!slot || !hover || (!hover.row && onTab(slot.sb, hover.y))) return
+    const { rest, repitch, dur, dots } = S.get()
+    const at = { ...slot.l, m: slot.sb.m, tick: slot.tick }
+    const there = eventAt(score, at, at.m, at.tick)
+    const own = there?.ev.notes.length && there.pos.tick === at.tick ? there.ev : undefined
+    if (repitch && !own) return
+    const adds = hover.shift && !!own
+    const silent = rest && !repitch && !adds
+    const len = repitch || adds ? own!.dur : { base: dur, dots }
+    // over a note in its place, not beside it
+    const x = (own && geo.items.get(own.notes[0].id)?.x) ?? xOfTick(geo, score, slot.sb, at.tick, slot.len, (q) => evTicks(q, slot.len))
+    const ghost: GhostNote = { x, y: slot.y, gap: slot.sb.gap, pos: slot.pos, page: slot.sb.page, label: (adds ? '+ ' : '') + (silent ? 'Rest' : pitchLabel(slot.p)), midi: silent ? undefined : midiOf(slot.p), ...len }
+    return { ghost, at, adds, p: slot.p, silent, middle: slot.sb.top + 2 * slot.sb.gap }
+  }, [entering, hover, slotAt, score, geo])
+  // the same for all pitches at one place
+  const spot = offer && !offer.adds ? JSON.stringify([offer.at, offer.silent, entering]) : ''
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const gone = useMemo(() => (spot && offer ? S.replacedAt(offer.at, offer.silent ? [] : [offer.p]) : []), [spot, score])
+  const aiming = !!hover?.finger && !!offer
+  useLayoutEffect(() => {
+    // the enlarged copy of the page has the same ids
+    const list = gone.flatMap(({ id, words }) => [id, tabId(id)].flatMap((x) => [...document.querySelectorAll(`[id="${CSS.escape(x)}"]`)].map((el) => [el, words ? ['gone', 'words'] : ['gone']] as const)))
+    for (const [el, names] of list) el.classList.add(...names)
+    return () => list.forEach(([el]) => el.classList.remove('gone', 'words'))
+  }, [gone, art, aiming])
+  const aimed = aiming ? offer.ghost.midi : undefined
+  useEffect(() => {
+    if (aimed !== undefined && offer) player.preview(S.get().score, offer.at.part, [note(offer.p)])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aimed])
+  useEffect(() => {
+    if (!write) return
+    const key = (e: KeyboardEvent) => e.key === 'Shift' && setHover((h) => h && !h.row ? { ...h, shift: e.type === 'keydown' } : h)
+    addEventListener('keydown', key)
+    addEventListener('keyup', key)
+    return () => {
+      removeEventListener('keydown', key)
+      removeEventListener('keyup', key)
+    }
+  }, [write])
 
   const caretBox = useMemo(() => {
     if (!caret || !write) return
@@ -298,7 +436,7 @@ export function ScoreView() {
     <Review />
     {write && <Guide />}
     <div className="scroller" ref={scroller}>
-      <div className={`desk${write ? ' writing' : ''}${flow ? ' flow' : ''}`} onPointerDown={down} onPointerMove={moveP} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => setGhost(undefined)} onDoubleClick={dbl}>
+      <div className={`desk${write ? ' writing' : ''}${flow ? ' flow' : ''}`} onPointerDown={down} onPointerMove={moveP} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => !aim.current && setHover(undefined)} onContextMenu={(e) => aim.current && e.preventDefault()} onDoubleClick={dbl}>
         <div className="stage">
         <div ref={pages} className="pages" />
         <div className="overlay" style={{ transform: `scale(${zoom})` }}>
@@ -306,11 +444,7 @@ export function ScoreView() {
             list.map((b, i) => <div key={kind + i} className={kind} style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />),
           )}
           {caretBox && <div className="caret" style={{ left: caretBox.x - 3, top: caretBox.sb.top - caretBox.sb.gap * 1.5, height: (caretBox.sb.tab?.only ? caretBox.sb.bottom - caretBox.sb.top : caretBox.sb.gap * 4) + caretBox.sb.gap * 3 }} />}
-          {write && ghost && (
-            <div className="ghost" style={{ left: ghost.x, top: ghost.y - ghost.gap / 2, width: ghost.gap * 1.3, height: ghost.gap }}>
-              <span>{ghost.label}</span>
-            </div>
-          )}
+          {offer && <Ghost g={offer.ghost} />}
           <Playhead geo={geo} scroller={scroller} />
           {entry && <EntryField geo={geo} />}
         </div>
@@ -319,6 +453,7 @@ export function ScoreView() {
         {error && <p className="wait bad">The score could not be displayed: {error}</p>}
       </div>
     </div>
+      {aiming && <Lens ghost={offer.ghost} pages={pages} zoom={zoom} finger={hover!.finger!} middle={offer.middle} />}
       {art && isEmpty(score) && !write && !entry && (
         <div className="hint">
           <span className="keys">
@@ -337,26 +472,29 @@ function reveal(el: HTMLElement, y: number, h: number) {
   if (y - pad < top) el.scrollTo({ top: Math.max(0, y - pad), behavior: 'smooth' })
   else if (y + h + pad > top + el.clientHeight) el.scrollTo({ top: y + h + pad - el.clientHeight, behavior: 'smooth' })
 }
-/** Says what a click or a key does while notes are written. */
+/** Chooses what writing does with the notes that are there, and says how it works. */
 function Guide() {
-  const s = useStore((x) => x)
+  const insert = useStore((s) => s.insert)
+  const repitch = useStore((s) => s.repitch)
   return (
-    <div className="guide" role="status">
-      <p>
-        {s.repitch ? (
-          <>
-            <b>New pitches, same rhythm.</b> <span className="keys">Click the notes, or type <kbd>A</kbd>–<kbd>G</kbd>.</span>
-            <span className="touch">Tap the new pitch over each note.</span>
-          </>
-        ) : (
-          <>
-            <b>{s.insert ? 'Inserting notes.' : 'Writing notes.'}</b>{' '}
-            <span className="keys">
-              Choose a length above, then click the staff or type <kbd>A</kbd>–<kbd>G</kbd>, <kbd>R</kbd> for a rest.
-            </span>
-            <span className="touch">Choose a length above, then tap the staff.</span> {s.insert ? 'Later notes move back.' : 'What is there is replaced.'}
-          </>
-        )}
+    <div className="guide" role="group" aria-label="Writing notes">
+      <div className="ways">
+        <Btn className="labelled" tip="New notes replace what is there" aria-label="Replace" on={!insert && !repitch} onClick={() => (repitch ? S.setRepitch(false) : S.setInsert(false))}>
+          <NoteIcon base={4} /> Replace
+        </Btn>
+        <Btn className="labelled" tip="New notes push the later ones back (U)" aria-label="Insert" on={insert} onClick={() => S.setInsert(true)}>
+          <InsertIcon /> Insert
+        </Btn>
+        <Btn className="labelled" tip="New pitches, same rhythm (Q)" aria-label="Pitch only" on={repitch} onClick={() => S.setRepitch(true)}>
+          <RepitchIcon /> Pitch only
+        </Btn>
+      </div>
+      <p role="status">
+        <span className="keys">
+          Click {repitch ? 'the notes' : 'the staff'} or type <kbd>A</kbd>–<kbd>G</kbd>
+          {!repitch && <>, <kbd>R</kbd> for a rest</>}. {repitch ? 'The rhythm stays.' : insert ? 'Later notes move back.' : 'Pale notes are replaced.'}
+        </span>
+        <span className="touch">Tap, or hold and slide to the right pitch.</span>
       </p>
       <Btn className="labelled" tip="Stop writing (Esc)" onClick={() => S.setWrite(false)}>
         Done

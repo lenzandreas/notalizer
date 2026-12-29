@@ -93,6 +93,11 @@ export function staffAt(g: Geometry, x: number, y: number): StaffBox | undefined
   }
   return best && cost < best.gap * 9 ? best : undefined
 }
+/** The same staff in the bar of its line that is nearest to a point */
+export function alongRow(g: Geometry, row: StaffBox, x: number): StaffBox {
+  const off = (s: StaffBox) => Math.max(0, s.x - x, x - s.x - s.w)
+  return g.staves.filter((s) => s.part === row.part && s.staff === row.staff && s.page === row.page && Math.abs(s.top - row.top) < row.gap).reduce((a, b) => (off(b) < off(a) ? b : a), row)
+}
 /** Whether a point is on the tablature rather than on the staff above it */
 export const onTab = (s: StaffBox, y: number) => !!s.tab && (s.tab.only || y - s.top - 4 * s.gap > s.tab.top - y)
 /** The slashes of a bar that shows one for each beat, with their places */

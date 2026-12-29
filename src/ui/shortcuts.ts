@@ -16,6 +16,7 @@ export const HELP: [string, [string, string][]][] = [
     ['Alt + 3', 'Triplet (2–7 for others)'],
     ['Backspace', 'Take back the last note'],
     ['Shift + click', 'Add a note to the chord on the staff'],
+    ['Hold, then slide', 'Choose the pitch with a finger, enlarged'],
     ['U or Insert', 'Push later notes back instead of replacing them'],
     ['Q', 'New pitches, same rhythm'],
   ]],
