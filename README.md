@@ -1,6 +1,6 @@
 # Notalizer
 
-Write, hear and extract lead sheets in the browser: <https://lenzandreas.github.io/notalizer/>. There is no server and no account. Scores are stored in the browser, and recordings, PDFs and scores are never uploaded.
+Write, hear and extract lead sheets in the browser: <https://lenzandreas.github.io/notalizer/>. There is no server and no account. Scores are stored in the browser, the last one is open again after a reload, and recordings, PDFs and scores are never uploaded.
 
 ## What it does
 
@@ -41,7 +41,7 @@ Recording and offline use need `https` or `localhost`. Every change on `main` is
 | --- | --- |
 | `src/model` | Score model, editing operations, chords, rhythm quantisation |
 | `src/io` | File formats |
-| `src/render` | Engraving with Verovio, chord diagrams |
+| `src/render` | Engraving with Verovio, all of a score or only its changed lines; chord diagrams |
 | `src/omr` | Reading PDFs (drawing) and scans (pictures) |
 | `src/transcribe` | From sound to notes and chords |
 | `src/nets` | Running neural networks |

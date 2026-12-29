@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { channelFor } from '../src/audio/offline'
+import { channelFor } from '../src/audio/channels'
 import { fromMidi, toMidi } from '../src/io/midi'
 import { fromMei } from '../src/io/foreign'
 import { toMei } from '../src/io/mei'

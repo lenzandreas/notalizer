@@ -8,10 +8,11 @@ import { articId, diagramStrings, tabId } from '../model/tab'
 import { asPrinted } from '../model/song-print'
 import { voiceWithWords } from '../model/verses'
 import type { Artic, ChordSym, Score } from '../model/types'
-import { TAB_DYN, TAB_HELD, TAB_SLASH, tabsOf, toMei, type Tabs } from '../io/mei'
+import { meiParts, TAB_DYN, TAB_HELD, TAB_SLASH, tabsOf, toMei, type Tabs } from '../io/mei'
 import { once } from '../io/once'
 import { esc } from '../io/xml'
 import { fretDiagram } from './fretdiagram'
+import { blocksIn, cut, signsIn, type Drawing, type Patch } from './sheet'
 import { addStanzas } from './stanzas'
 
 export interface EngraveOptions {
@@ -35,12 +36,13 @@ export const PAPER = { a4: { width: 210, height: 297 }, letter: { width: 216, he
 
 export const toolkit = once(async () => new VerovioToolkit(await createVerovioModule()))
 
-export async function engrave(score: Score, o: EngraveOptions = {}): Promise<Engraving> {
+/** What every way of engraving begins with */
+function prepare(score: Score, o: EngraveOptions) {
   const s = asPrinted(score)
-  const t = await toolkit()
   const paper = PAPER[s.settings.paper]
   const width = o.continuous && o.width ? o.width / 10 : paper.width
   const margin = o.continuous ? 60 : 120
+  const edge = o.continuous ? 60 : 110
   const inline = s.settings.diagrams === 'inline'
   const topList = s.settings.diagrams === 'top' ? usedChords(s, o.parts) : []
   // Verovio's staff is 7.2 mm high in a page measured in 1/10 mm; smaller staves need a larger virtual page
@@ -50,18 +52,44 @@ export async function engrave(score: Score, o: EngraveOptions = {}): Promise<Eng
   const rows = Math.ceil(topList.length / perRow)
   const tabs = tabsOf(s, o.parts)
   const mei = { tabs, parts: o.parts, diagrams: inline, topSpace: rows && rows * TOP_LINES + 1, headWidth: innerWidth / 10 }
-  const common = {
-    scale: 40,
-    svgViewBox: true,
-    svgHtml5: false,
-    lyricSize: 4.2,
-    lyricTopMinMargin: 3,
-    smuflTextFont: 'none',
-    condense: 'none',
-    justifyVertically: false,
+  const layout = {
+    ...COMMON,
+    adjustPageWidth: false,
+    pageWidth: Math.round(width * 10 * k),
+    pageHeight: o.continuous ? 60000 : Math.round(paper.height * 10 * k),
+    pageMarginLeft: Math.round(margin * k),
+    pageMarginRight: Math.round(margin * k),
+    pageMarginTop: Math.round(edge * k),
+    pageMarginBottom: Math.round(edge * k),
+    breaks: 'line',
+    header: 'auto',
+    footer: s.copyright ? 'always' : 'none',
+    adjustPageHeight: !!o.continuous,
+    spacingSystem: 8,
+    spacingStaff: 9,
   } as const
+  return { s, paper, width, inline, topList, k, innerWidth, perRow, tabs, mei, layout }
+}
+const COMMON = {
+  scale: 40,
+  svgViewBox: true,
+  svgHtml5: false,
+  svgFormatRaw: true,
+  lyricSize: 4.2,
+  lyricTopMinMargin: 3,
+  smuflTextFont: 'none',
+  condense: 'none',
+  justifyVertically: false,
+} as const
+
+export async function engrave(score: Score, o: EngraveOptions = {}): Promise<Engraving> {
+  return (await layOut(score, o)).eng
+}
+async function layOut(score: Score, o: EngraveOptions) {
+  const t = await toolkit()
+  const { s, paper, width, inline, topList, k, innerWidth, perRow, tabs, mei, layout } = prepare(score, o)
   // first pass: everything on one line, to learn how wide each measure wants to be
-  t.setOptions({ ...common, breaks: 'none', header: 'none', footer: 'none', adjustPageWidth: true, adjustPageHeight: true, pageMarginLeft: 0, pageMarginRight: 0 })
+  t.setOptions({ ...COMMON, breaks: 'none', header: 'none', footer: 'none', adjustPageWidth: true, adjustPageHeight: true, pageMarginLeft: 0, pageMarginRight: 0 })
   t.loadData(toMei(s, { ...mei, breaks: new Map() }))
   const { widths, indent } = measureWidths(t.renderToSVG(1), s.measures.length)
   // chord names do not push notes apart in Verovio, so bars with several of them get more room
@@ -75,38 +103,131 @@ export async function engrave(score: Score, o: EngraveOptions = {}): Promise<Eng
   })
   const staves = s.parts.reduce((a, p, i) => a + (!o.parts || o.parts.includes(i) ? p.clefs.length : 0), [...tabs.values()].filter((x) => !x.only).length)
   const prefix = 700 + Math.abs(keyAt(s, 0).fifths) * 180
-  const breaks = new Map<number, 'system' | 'page'>(chooseLines(s, widths, innerWidth - indent * 0.6, prefix, staves).map((m) => [m, 'system']))
-  const layout = {
-    ...common,
-    adjustPageWidth: false,
-    pageWidth: Math.round(width * 10 * k),
-    pageHeight: o.continuous ? 60000 : Math.round(paper.height * 10 * k),
-    pageMarginLeft: Math.round(margin * k),
-    pageMarginRight: Math.round(margin * k),
-    pageMarginTop: Math.round((o.continuous ? 60 : 110) * k),
-    pageMarginBottom: Math.round((o.continuous ? 60 : 110) * k),
-    breaks: 'line',
-    header: 'auto',
-    footer: s.copyright ? 'always' : 'none',
-    adjustPageHeight: !!o.continuous,
-    spacingSystem: 8,
-    spacingStaff: 9,
-  } as const
-  t.setOptions(layout)
-  t.loadData(toMei(s, { ...mei, breaks }))
-  let svgs = Array.from({ length: t.getPageCount() }, (_, i) => t.renderToSVG(i + 1))
+  const breaks: Breaks = new Map(chooseLines(s, widths, innerWidth - indent * 0.6, prefix, staves).map((m) => [m, 'system']))
+  const load = (options: object) => {
+    t.setOptions(options)
+    const text = toMei(s, { ...mei, breaks })
+    t.loadData(text)
+    const own = idsIn(text)
+    return Array.from({ length: t.getPageCount() }, (_, i) => steady(t.renderToSVG(i + 1), own, i))
+  }
+  let svgs = load(layout)
   if (!o.continuous && s.measures.some((m, i) => i && m.break === 'page')) {
     const pageInner = (paper.height * 10 - 220) * k * 10
     choosePages(s, svgs, breaks, pageInner, tabs)
-    t.setOptions({ ...layout, breaks: 'encoded' })
-    t.loadData(toMei(s, { ...mei, breaks }))
-    svgs = Array.from({ length: t.getPageCount() }, (_, i) => t.renderToSVG(i + 1))
+    svgs = load({ ...layout, breaks: 'encoded' })
   }
   const finished = svgs.map((svg, i) => finish(finishTabs(svg, s, tabs), s, inline, i === 0 ? topList : [], perRow, innerWidth))
   // a part that is not sung needs no verses
   const singer = voiceWithWords(s)?.part
   const pages = !o.parts || singer === undefined || o.parts.includes(singer) ? addStanzas(finished, s, innerWidth, o.continuous) : finished
-  return { pages, width, height: paper.height, continuous: o.continuous }
+  const eng: Engraving = { pages, width, height: paper.height, continuous: o.continuous }
+  return { eng, breaks }
+}
+type Breaks = Map<number, 'system' | 'page'>
+const idsIn = (mei: string) => new Set([...mei.matchAll(/xml:id="([^"]+)"/g)].map((m) => m[1]))
+/**
+ * Verovio gives everything without an id a new one each time. Only ours are kept, so that what has not changed is
+ * the same text again; signs are called by their code.
+ */
+function steady(svg: string, own: Set<string>, page: number): string {
+  const root = /<svg [^>]*?\bid="([^"]+)"/.exec(svg)![1]
+  return svg
+    .replace(/ id="([^"]+)"/g, (all, id: string) => (id === root ? ` id="nz-page-${page}"` : own.has(id) ? all : id.endsWith(`-${root}`) ? ` id="${id.slice(0, -root.length - 1)}"` : ''))
+    .replace(/ class="(\w+MilestoneEnd) [^"]*"/g, ' class="$1"')
+    .replace(/( class="[^"]*?) id-[^" ]+/g, '$1')
+    .replaceAll(`-${root}"`, '"')
+    .replaceAll(`#${root} `, `#nz-page-${page} `)
+}
+
+/** What the last drawing for the screen was made of */
+interface Memory {
+  /** The options and settings it depends on */
+  key: string
+  open: string
+  bars: string[]
+  breaks: Breaks
+  /** Where the lines stand, by their first bar, and the height of their first staff */
+  lines: Map<number, { page: number; block: number; y: number }>
+}
+let memory: Memory | undefined
+const keyOf = (s: Score, o: EngraveOptions) => JSON.stringify([o, s.settings, s.copyright])
+/** The first bar of a line, and the height of the top line of its first staff */
+const START = /<g [^>]*id="(?:st|tab)-(\d+)-\d+-\d+"[^>]*>\s*<path [^>]*\bd="M-?\d+ (-?\d+)/
+
+/** Engraves the score for the screen. */
+export async function draw(score: Score, o: EngraveOptions): Promise<Drawing> {
+  memory = undefined
+  const { eng, breaks } = await layOut(score, o)
+  const { pages, ...rest } = eng
+  const sheets = pages.map(cut)
+  const lines: Memory['lines'] = new Map()
+  sheets.forEach((q, page) =>
+    q.blocks.forEach((b, block) => {
+      const at = START.exec(b)
+      if (at) lines.set(+at[1], { page, block, y: +at[2] })
+    }),
+  )
+  const { s, mei } = prepare(score, o)
+  const { open, bars } = meiParts(s, { ...mei, breaks })
+  memory = { key: keyOf(s, o), open: open(0), bars, breaks, lines }
+  return { ...rest, sheets }
+}
+/** Bars around a line that are engraved with it, for ties and slurs that come from there or go there */
+const AROUND = 12
+/**
+ * Engraves only the lines with changed bars, as if all lines began and ended where they did before. Returns nothing
+ * when more has changed, or when a line depends on bars far away.
+ */
+export async function redraw(score: Score, o: EngraveOptions): Promise<Patch | undefined> {
+  const old = memory
+  if (!old) return
+  const { s, tabs, mei, inline, layout, perRow, innerWidth } = prepare(score, o)
+  if (old.key !== keyOf(s, o) || old.bars.length !== s.measures.length) return
+  const { open, bars, close } = meiParts(s, { ...mei, breaks: old.breaks })
+  if (open(0) !== old.open) return
+  const starts = [0, ...old.breaks.keys()].sort((a, b) => a - b)
+  const changed = new Set(bars.flatMap((b, m) => (b === old.bars[m] ? [] : [starts.findLast((x) => x <= m)!])))
+  if (!changed.size || changed.size > 2) return
+  const t = await toolkit()
+  const patch: Patch = { lines: [], signs: {} }
+  for (const a of changed) {
+    const at = old.lines.get(a)
+    const end = starts.find((x) => x > a) ?? bars.length
+    const range = at && around(s, o, a, end)
+    if (!range) return
+    const [from, to] = range
+    const text = open(from) + bars.slice(from, to).join('').replace(/^<[sp]b\/>/, '').replaceAll('<pb/>', '<sb/>') + close
+    t.setOptions({ ...layout, header: 'none', footer: 'none', pageHeight: 60000, adjustPageHeight: true })
+    if (!t.loadData(text)) return
+    const svg = finish(finishTabs(steady(t.renderToSVG(1), idsIn(text), 0), s, tabs), s, inline, [], perRow, innerWidth)
+    const line = blocksIn(svg).map(([x, y]) => svg.slice(x, y)).find((b) => Number(START.exec(b)?.[1]) === a)
+    if (!line) return
+    const by = at.y - Number(START.exec(line)![2])
+    patch.lines.push({ page: at.page, block: at.block, svg: by ? line.replace('<g ', `<g transform="translate(0, ${by})" `) : line })
+    Object.assign(patch.signs, signsIn(svg))
+  }
+  memory = { ...old, bars }
+  return patch
+}
+/** The bars to engrave with those from a to b, so that what crosses the ends of the line is whole */
+function around(s: Score, o: EngraveOptions, a: number, b: number): [number, number] | undefined {
+  let [from, to] = [Math.max(0, a - 1), Math.min(s.measures.length, b + 1)]
+  s.parts.forEach((p, i) => {
+    if (!p.spans.length || (o.parts && !o.parts.includes(i))) return
+    const bar = new Map(p.measures.flatMap((pm, m) => pm.staves.flat(2).map((e) => [e.id, m] as const)))
+    for (const sp of p.spans) {
+      const [x, y] = [bar.get(sp.start), bar.get(sp.end)]
+      if (x === undefined || y === undefined || y < a || x >= b) continue
+      from = Math.min(from, x)
+      to = Math.max(to, y + 1)
+    }
+  })
+  // endings are not cut apart
+  const volta = (m: number) => s.measures[m]?.volta?.join()
+  while (from > 0 && volta(from) && volta(from) === volta(from - 1)) from--
+  while (to < s.measures.length && volta(to) && volta(to) === volta(to - 1)) to++
+  return a - from > AROUND || to - b > AROUND ? undefined : [from, to]
 }
 /** The lines of every staff on a page; those of tablature have gaps for the numbers */
 const STAFF = /<g [^>]*id="(st|tab)-(\d+)-(\d+)-\d+"[^>]*>((?:\s*<path [^>]*\/>)+)/g

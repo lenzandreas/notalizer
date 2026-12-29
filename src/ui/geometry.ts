@@ -29,45 +29,67 @@ export interface Geometry {
   /** Boxes by event, note, chord id */
   items: Map<string, Box>
 }
+/** Places in a block of a page (a line of music, the heading), measured from the corner of a page of this width */
+let known = new WeakMap<Element, Geometry & { width: number }>()
+/** Lets everything be measured again, as when the font of the score has arrived. */
+export const forgetPlaces = () => void (known = new WeakMap())
+
 export function measureGeometry(root: HTMLElement, zoom: number): Geometry {
   const o = root.getBoundingClientRect()
+  const staves: StaffBox[] = []
+  const items = new Map<string, Box>()
+  root.querySelectorAll<HTMLElement>('.page').forEach((pg, page) => {
+    const c = pg.getBoundingClientRect()
+    const [left, top, width] = [(c.left - o.left) / zoom, (c.top - o.top) / zoom, Math.round((c.width / zoom) * 10)]
+    for (const block of pg.querySelector('.page-margin')?.children ?? []) {
+      let g = known.get(block)
+      if (!g || g.width !== width) {
+        g = { ...measureBlock(block, c, zoom), width }
+        known.set(block, g)
+      }
+      for (const s of g.staves) staves.push({ ...s, x: s.x + left, top: s.top + top, bottom: s.bottom + top, tab: s.tab && { ...s.tab, top: s.tab.top + top }, page })
+      for (const [id, b] of g.items) items.set(id, { x: b.x + left, y: b.y + top, w: b.w, h: b.h })
+    }
+  })
+  return { staves, items }
+}
+function measureBlock(block: Element, o: DOMRect, zoom: number): Geometry {
   const box = (e: Element): Box => {
     const r = e.getBoundingClientRect()
     return { x: (r.left - o.left) / zoom, y: (r.top - o.top) / zoom, w: r.width / zoom, h: r.height / zoom }
   }
+  const page = 0
   const staves: StaffBox[] = []
   const items = new Map<string, Box>()
-  root.querySelectorAll<HTMLElement>('.page').forEach((pg, page) => {
-    pg.querySelectorAll('g.staff').forEach((g) => {
-      const k = /^st-(\d+)-(\d+)-(\d+)$/.exec(g.id)
-      const lines = [...g.children].filter((c) => c.localName === 'path')
-      if (!k || lines.length < 5) return
-      const a = box(lines[0])
-      const b = box(lines[4])
-      const top = a.y + a.h / 2
-      const bottom = b.y + b.h / 2
-      staves.push({ m: +k[1], part: +k[2], staff: +k[3], x: a.x, w: a.w, top, bottom, gap: (bottom - top) / 4, page })
-    })
-    // tablature belongs to the staff above; its lines have gaps for the numbers
-    pg.querySelectorAll('g.staff[id^="tab-"]').forEach((g) => {
-      const [, m, part] = g.id.split('-').map(Number)
-      const sb = staves.findLast((s) => s.m === m && s.part === part)
-      const paths = [...g.children].filter((c) => c.localName === 'path').map(box)
-      const ys = paths.map((b) => b.y + b.h / 2).sort((a, b) => a - b)
-      const lines = ys.filter((y, i) => !i || y - ys[i - 1] > 1)
-      if (lines.length < 2) return
-      const bottom = lines[lines.length - 1]
-      const tab = { top: lines[0], gap: (bottom - lines[0]) / (lines.length - 1) }
-      if (sb) return void Object.assign(sb, { bottom, tab })
-      const x = Math.min(...paths.map((b) => b.x))
-      // its lines are 1.75 times as far apart as those of a staff
-      staves.push({ m, part, staff: 0, x, w: Math.max(...paths.map((b) => b.x + b.w)) - x, top: tab.top, bottom, gap: tab.gap / 1.75, tab: { ...tab, only: true }, page })
-    })
-    pg.querySelectorAll('g.chord, g.tabGrp, g.rest, g.mRest, g.note, g.harm, g.fret, g.verse').forEach((g) => {
-      if (!g.id) return
-      const head = g.classList.contains('note') ? (g.querySelector('.notehead') ?? g) : g
-      items.set(g.id, box(head))
-    })
+  block.querySelectorAll('g.staff').forEach((g) => {
+    const k = /^st-(\d+)-(\d+)-(\d+)$/.exec(g.id)
+    const lines = [...g.children].filter((c) => c.localName === 'path')
+    if (!k || lines.length < 5) return
+    const a = box(lines[0])
+    const b = box(lines[4])
+    const top = a.y + a.h / 2
+    const bottom = b.y + b.h / 2
+    staves.push({ m: +k[1], part: +k[2], staff: +k[3], x: a.x, w: a.w, top, bottom, gap: (bottom - top) / 4, page })
+  })
+  // tablature belongs to the staff above; its lines have gaps for the numbers
+  block.querySelectorAll('g.staff[id^="tab-"]').forEach((g) => {
+    const [, m, part] = g.id.split('-').map(Number)
+    const sb = staves.findLast((s) => s.m === m && s.part === part)
+    const paths = [...g.children].filter((c) => c.localName === 'path').map(box)
+    const ys = paths.map((b) => b.y + b.h / 2).sort((a, b) => a - b)
+    const lines = ys.filter((y, i) => !i || y - ys[i - 1] > 1)
+    if (lines.length < 2) return
+    const bottom = lines[lines.length - 1]
+    const tab = { top: lines[0], gap: (bottom - lines[0]) / (lines.length - 1) }
+    if (sb) return void Object.assign(sb, { bottom, tab })
+    const x = Math.min(...paths.map((b) => b.x))
+    // its lines are 1.75 times as far apart as those of a staff
+    staves.push({ m, part, staff: 0, x, w: Math.max(...paths.map((b) => b.x + b.w)) - x, top: tab.top, bottom, gap: tab.gap / 1.75, tab: { ...tab, only: true }, page })
+  })
+  block.querySelectorAll('g.chord, g.tabGrp, g.rest, g.mRest, g.note, g.harm, g.fret, g.verse').forEach((g) => {
+    if (!g.id) return
+    const head = g.classList.contains('note') ? (g.querySelector('.notehead') ?? g) : g
+    items.set(g.id, box(head))
   })
   return { staves, items }
 }

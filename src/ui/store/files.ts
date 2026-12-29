@@ -5,30 +5,49 @@ import { DEFAULT_SETTINGS, uid } from '../../model/score'
 import { asSung } from '../../model/song-import'
 import type { Score } from '../../model/types'
 import type { Recording } from '../../transcribe/client'
-import { deleteEntry, deleteOriginal, loadEntry, loadOriginal, saveEntry, saveOriginal, type Entry as Saved, type Original } from '../library'
+import { deleteEntry, deleteOriginal, loadEntry, loadOriginal, loadPicture, saveEntry, saveOriginal, type Entry as Saved, type Original, type Picture } from '../library'
 import { apply, discard, flush, forget, touch } from './history'
-import { keep, set, state, toast, type Dialog } from './state'
+import { lastOpen, rememberOpen, set, state, toast, type Dialog } from './state'
 import { syncLoop } from './transport'
 import { setCompare } from './view'
+import { occupy, openElsewhere } from './windows'
 
 export async function openScore(score: Score, id = uid('s') + Date.now().toString(36), store = true, dialog: Dialog = null) {
   await flush()
   forget()
   player.pause()
-  set({ id, sel: { kind: 'none' }, caret: undefined, entry: undefined, write: false, repitch: false, dialog, playing: false, loop: undefined, viewPart: null, voice: 0, original: undefined, sound: 'score' })
+  set({ id, sel: { kind: 'none' }, caret: undefined, entry: undefined, write: false, repitch: false, dialog, playing: false, loop: undefined, viewPart: null, voice: 0, original: undefined, stored: undefined, sound: 'score' })
   heard = undefined
   player.setSound('score', undefined)
   player.seek(0)
   apply(asSung(score), { kind: 'none' })
   if (store) touch()
-  keep('last', id)
+  rememberOpen(id)
+  occupy(id)
 }
 export async function openEntry(id: string) {
   const e = await loadEntry(id)
   if (!e) return
   await openScore({ ...e.score, settings: { ...DEFAULT_SETTINGS, ...e.score.settings } }, e.id, false)
-  const original = await loadOriginal(id).catch(() => undefined)
-  if (original && state.id === id) set({ original })
+  set({ stored: { score: state.score, updated: e.updated } })
+  // a scan or recording can be large, and the score does not wait for it
+  void loadOriginal(id).then(
+    (original) => original && state.id === id && set({ original }),
+    () => {},
+  )
+}
+/** How the last score looked, until it has been drawn */
+export let picture: Picture | undefined
+/** Opens the score again that was open last. Without one, or when another window has it open, the list is shown. */
+export async function openLast() {
+  const id = lastOpen()
+  if (!id || !state.starting) return
+  try {
+    if (!(await openElsewhere(id))) [picture] = await Promise.all([loadPicture().catch(() => undefined), openEntry(id)])
+  } catch (e) {
+    console.error(e)
+  }
+  set({ starting: false, ...(state.id !== id && { dialog: 'start' }) })
 }
 /** Keeps the file the open score was read from. */
 export async function addOriginal(o: Omit<Original, 'id'>) {

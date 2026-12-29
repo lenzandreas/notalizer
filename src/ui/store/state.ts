@@ -58,6 +58,10 @@ export interface State {
   viewPart: number | null
   /** Long-running file work, shown over the score */
   busy?: { text: string; x: number; cancel?: () => void }
+  /** The last score is being fetched as the app starts */
+  starting: boolean
+  /** The score as it was last saved or opened */
+  stored?: { score: Score; updated: number }
   /** Audio file handed to the song dialog */
   songFile?: File
   /** YouTube link handed to the song dialog */
@@ -90,6 +94,23 @@ export function keep(k: string, v: string | boolean) {
   }
 }
 
+/** The score that was open last: in this window if it is loaded again, otherwise in any */
+export function lastOpen() {
+  try {
+    return sessionStorage.getItem('nz-last') ?? saved('last')
+  } catch {
+    return saved('last')
+  }
+}
+export function rememberOpen(id: string) {
+  keep('last', id)
+  try {
+    sessionStorage.setItem('nz-last', id)
+  } catch {
+    /* private mode */
+  }
+}
+
 export let state: State = {
   id: uid('s'),
   score: newScore({ title: '' }),
@@ -102,7 +123,8 @@ export let state: State = {
   insert: false,
   voice: 0,
   panel: typeof innerWidth === 'number' && innerWidth < 900 ? null : 'edit',
-  dialog: 'start',
+  dialog: lastOpen() ? null : 'start',
+  starting: !!lastOpen(),
   toasts: [],
   zoom: Number(saved('zoom')) || 1,
   dark: saved('dark') ? saved('dark') === '1' : typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches,

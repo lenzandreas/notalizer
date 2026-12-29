@@ -4,7 +4,7 @@ import { player } from '../../audio/player'
 import { findChord, findEvent, graceNote, staffList } from '../../model/score'
 import type { Ev, Score } from '../../model/types'
 import { saveEntry } from '../library'
-import { set, state, toast, type Corner, type Sel } from './state'
+import { rememberOpen, set, state, toast, type Corner, type Sel } from './state'
 import { syncLoop } from './transport'
 
 setAutoFreeze(false)
@@ -30,8 +30,13 @@ export async function flush() {
   dirty = false
   const { id, score } = state
   try {
-    await saveEntry({ id, title: score.title, updated: Date.now(), score })
+    const updated = Date.now()
+    await saveEntry({ id, title: score.title, updated, score })
     failing = false
+    if (state.id === id) {
+      rememberOpen(id)
+      set({ stored: { score, updated } })
+    }
   } catch {
     if (state.id === id) touch(10000)
     if (!failing) toast('Autosave failed. Save the score as a file to keep your work.', true)

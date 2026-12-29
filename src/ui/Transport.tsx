@@ -52,12 +52,11 @@ function Progress() {
   const bar = useRef<HTMLInputElement>(null)
   const text = useRef<HTMLSpanElement>(null)
   const total = useRef<HTMLSpanElement>(null)
+  const playing = useStore((s) => s.playing)
   useEffect(() => {
     player.setScore(score)
-    let raf = 0
     let last = -1
-    const tick = () => {
-      raf = requestAnimationFrame(tick)
+    const show = () => {
       const tl = player.timeline
       const p = player.position()
       if (!tl || !bar.current || !text.current || !total.current || Math.abs(p - last) < 0.03) return
@@ -68,9 +67,24 @@ function Progress() {
       text.current.textContent = `${barName(S.get().score, sl?.m ?? 0)} · ${clock(p)}`
       total.current.textContent = ` / ${clock(tl.duration)}`
     }
-    tick()
-    return () => cancelAnimationFrame(raf)
-  }, [score])
+    let raf = 0
+    const tick = () => {
+      raf = requestAnimationFrame(tick)
+      show()
+    }
+    if (playing) tick()
+    // the times of an edited score can wait until nothing is written for a moment
+    const timer = playing ? 0 : setTimeout(show, 150)
+    player.onMove = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(playing ? tick : show)
+    }
+    return () => {
+      cancelAnimationFrame(raf)
+      clearTimeout(timer)
+      player.onMove = () => {}
+    }
+  }, [score, playing])
   return (
     <div className="progress">
       <input ref={bar} type="range" min={0} step={0.01} defaultValue={0} aria-label="Position" onChange={(e) => player.seek(Number(e.target.value))} />

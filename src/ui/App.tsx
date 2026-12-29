@@ -38,7 +38,7 @@ export function App() {
     addEventListener('keydown', onKey)
     document.addEventListener('visibilitychange', hide)
     addEventListener('pagehide', leave)
-    void takeShared()
+    void S.openLast().then(takeShared)
     return () => {
       removeEventListener('keydown', onKey)
       document.removeEventListener('visibilitychange', hide)

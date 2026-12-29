@@ -2,6 +2,7 @@
 import type { Mark } from '../audio/mark'
 import type { Score } from '../model/types'
 import type { Place } from '../omr/page'
+import type { Drawing } from '../render/sheet'
 
 export interface Entry {
   id: string
@@ -23,11 +24,21 @@ export interface Original {
   /** Recording: to find its exact beginning again. The bars of the score know when they are heard. */
   mark?: Mark
 }
-type Store = 'scores' | 'originals'
-// two databases, so that older versions of the app can still open the scores
+/** How the last score looked, to show it before the engraving engine has started */
+export interface Picture {
+  id: 'last'
+  score: string
+  /** The time of saving of the score that it shows */
+  updated: number
+  /** Width of the lines and the like */
+  look: string
+  drawing: Drawing
+}
+type Store = 'scores' | 'originals' | 'pictures'
+// a database for each, so that older versions of the app can still open the scores
 const open = (store: Store) =>
   new Promise<IDBDatabase>((ok, no) => {
-    const r = indexedDB.open(store === 'scores' ? 'notalizer' : 'notalizer-originals', 1)
+    const r = indexedDB.open(store === 'scores' ? 'notalizer' : `notalizer-${store}`, 1)
     r.onupgradeneeded = () => r.result.createObjectStore(store, { keyPath: 'id' })
     r.onsuccess = () => ok(r.result)
     r.onerror = () => no(r.error)
@@ -55,3 +66,6 @@ export const listEntries = async () => ((await run('scores', 'readonly', (s) => 
 export const saveOriginal = (o: Original) => run('originals', 'readwrite', (s) => s.put(o))
 export const loadOriginal = (id: string) => run('originals', 'readonly', (s) => s.get(id) as IDBRequest<Original | undefined>)
 export const deleteOriginal = (id: string) => run('originals', 'readwrite', (s) => s.delete(id))
+
+export const savePicture = (p: Picture) => run('pictures', 'readwrite', (s) => s.put(p))
+export const loadPicture = () => run('pictures', 'readonly', (s) => s.get('last') as IDBRequest<Picture | undefined>)
