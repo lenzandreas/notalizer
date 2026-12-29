@@ -10,7 +10,7 @@ import { barName, INSTRUMENTS, keyAt, meterAt, newScore, staffList } from '../..
 import { exportAs, openAny, print } from '../actions'
 import { Btn, Field, Modal, Num, pickFile, Seg } from '../bits'
 import { listEntries, type Entry } from '../library'
-import { InstrumentOptions, KeySelect, MeterSelect } from '../panels/choices'
+import { InstrumentOptions, KeySelect, MeterSelect, PickupSelect } from '../panels/choices'
 import { HELP } from '../shortcuts'
 import * as S from '../store'
 import { useStore } from '../store'
@@ -134,9 +134,13 @@ export function NewDialog() {
   const [meter, setMeter] = useState({ beats: 4, unit: 4 })
   const [tempo, setTempo] = useState(100)
   const [bars, setBars] = useState(16)
-  const [pickup, setPickup] = useState(0)
+  const [pickup, setPickup] = useState<number>()
   const create = () => {
-    const s = newScore({ title, composer, meter, fifths: key.fifths, minor: key.minor, tempo, measures: bars + (pickup ? 1 : 0), pickup: pickup || undefined, instruments: [INSTRUMENTS.find((i) => i.name === inst)!] })
+    const s = newScore({
+      title, composer, meter, tempo, pickup, fifths: key.fifths, minor: key.minor,
+      measures: bars + (pickup ? 1 : 0),
+      instruments: [INSTRUMENTS.find((i) => i.name === inst)!],
+    })
     void S.openScore(s).then(() => S.setWrite(true))
   }
   return (
@@ -171,7 +175,7 @@ export function NewDialog() {
           <KeySelect value={key} set={(k) => k && setKey(k)} />
         </Field>
         <Field label="Time">
-          <MeterSelect value={`${meter.beats}/${meter.unit}`} set={(m) => m && (setMeter(m), setPickup(0))} />
+          <MeterSelect value={`${meter.beats}/${meter.unit}`} set={(m) => m && (setMeter(m), setPickup(undefined))} />
         </Field>
         <Field label="Tempo">
           <Num label="Tempo" min={20} max={300} value={tempo} set={setTempo} />
@@ -180,14 +184,7 @@ export function NewDialog() {
           <Num label="Bars" min={1} max={500} value={bars} set={setBars} />
         </Field>
         <Field label="Pickup">
-          <select value={pickup} onChange={(e) => setPickup(Number(e.target.value))}>
-            <option value={0}>None</option>
-            {Array.from({ length: meter.beats - 1 }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={(n * PPQ * 4) / meter.unit}>
-                {n} beat{n > 1 ? 's' : ''}
-              </option>
-            ))}
-          </select>
+          <PickupSelect meter={meter} value={pickup} set={setPickup} />
         </Field>
         <button type="submit" hidden />
       </form>
@@ -201,7 +198,7 @@ export function ExportDialog() {
   const [part, setPart] = useState(viewPart ?? -1)
   const go = (f: Format) => void exportAs(f, part >= 0 && FORMATS.find((x) => x.id === f)!.parts ? [part] : undefined)
   return (
-    <Modal title="Export" close={close}>
+    <Modal title="Export or print" close={close}>
       {score.parts.length > 1 && (
         <Field label="Pages show">
           <select value={part} onChange={(e) => setPart(Number(e.target.value))}>
@@ -214,22 +211,29 @@ export function ExportDialog() {
           </select>
         </Field>
       )}
-      <ul className="formats">
-        {FORMATS.map((f) => (
-          <li key={f.id}>
-            <button type="button" onClick={() => go(f.id)}>
-              <b>{f.name}</b>
-              <span>{f.about}</span>
-            </button>
-          </li>
-        ))}
-        <li>
-          <button type="button" onClick={() => void print()}>
-            <b>Print</b>
-            <span>Straight to a printer.</span>
-          </button>
-        </li>
-      </ul>
+      {(['Pages', 'Notes', 'Sound'] as const).map((group) => (
+        <section key={group}>
+          <h3>{{ Pages: 'To read and print', Notes: 'For other programs', Sound: 'To listen to' }[group]}</h3>
+          <ul className="formats">
+            {group === 'Pages' && (
+              <li>
+                <button type="button" onClick={() => void print()}>
+                  <b>Print</b>
+                  <span>Straight to a printer.</span>
+                </button>
+              </li>
+            )}
+            {FORMATS.filter((f) => f.group === group).map((f) => (
+              <li key={f.id}>
+                <button type="button" onClick={() => go(f.id)}>
+                  <b>{f.name}</b>
+                  <span>{f.about}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </Modal>
   )
 }

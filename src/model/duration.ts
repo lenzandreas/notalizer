@@ -12,6 +12,20 @@ export const isCompound = (m: Meter) => m.unit >= 8 && m.beats % 3 === 0 && m.be
 export const tempoUnit = (m: Meter) => (isCompound(m) ? 1.5 : 1)
 export const beatTicks = (m: Meter) => (isCompound(m) ? (PPQ * 12) / m.unit : (PPQ * 4) / m.unit)
 
+/** Pickups to choose from in a meter, with their names; `now` is among them whatever its length */
+export function pickups(m: Meter, now?: number): { ticks: number; name: string }[] {
+  const unit = (PPQ * 4) / m.unit
+  const step = m.unit <= 4 ? unit / 2 : unit
+  const list = Array.from({ length: Math.ceil(meterTicks(m) / step) - 1 }, (_, i) => (i + 1) * step)
+  if (now && !list.includes(now)) list.push(now)
+  const word = { 8: 'eighth', 16: 'sixteenth' }[m.unit] ?? 'beat'
+  return list.sort((a, b) => a - b).map((ticks) => {
+    const n = ticks / unit
+    const part = { 0: '', 0.25: '¼', 0.5: '½', 0.75: '¾' }[n % 1]
+    return { ticks, name: `${part === undefined ? n.toFixed(2) : `${Math.floor(n) || ''}${part}`} ${word}${n > 1 ? 's' : ''}` }
+  })
+}
+
 /** Length of an event; `full` events need the measure length. */
 export const evTicks = (e: Ev, measureLen: number) =>
   e.full ? measureLen : e.tuplet ? (durTicks(e.dur) * e.tuplet.den) / e.tuplet.num : durTicks(e.dur)

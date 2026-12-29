@@ -138,7 +138,8 @@ export let state: State = {
   canRedo: false,
   viewPart: null,
   piano: false,
-  flow: saved('flow') ? saved('flow') === '1' : typeof innerWidth === 'number' && innerWidth < 700,
+  // from the start only where a page of paper, 794 pixels wide, fits beside the panel, which is open from 900 on
+  flow: saved('flow') ? saved('flow') === '1' : typeof innerWidth === 'number' && innerWidth < (innerWidth < 900 ? 834 : 1150),
   compare: saved('compare') ? saved('compare') === '1' : typeof innerWidth === 'number' && innerWidth >= 900,
   beside: saved('beside') ? saved('beside') === '1' : typeof innerWidth === 'number' && (innerWidth >= 1500 || (innerHeight < 500 && innerWidth > innerHeight)),
 }

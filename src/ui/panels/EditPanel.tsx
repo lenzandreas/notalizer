@@ -86,7 +86,12 @@ export function EditPanel() {
   const barline = score.measures[b].barline
   const next = score.measures[b + 1]?.break
   // what is set below "More", to be seen while that is closed
-  const rare = [info.volta && `${info.volta.join('. ')}. ending`, info.jump && JUMPS.find(([v]) => v === info.jump)![1], barline && `${barline} barline`, next && (next === 'page' ? 'new page' : 'new line')]
+  const rare = [
+    info.volta && `${info.volta.join('. ')}. ending`,
+    info.jump && JUMPS.find(([v]) => v === info.jump)![1],
+    barline && `${barline} barline`,
+    next && (next === 'page' ? 'new page' : 'new line'),
+  ].filter(Boolean)
   return (
     <>
       {score.parts[part]?.percussion && s.write && <DrumPads />}
@@ -209,7 +214,7 @@ export function EditPanel() {
         >
           <ChevronRight />
           More
-          {!more && <small>{rare.filter(Boolean).join(' · ')}</small>}
+          {!more && (rare.length ? <small className="set">{rare.join(' · ')}</small> : <small>Endings, jumps, barlines, breaks</small>)}
         </button>
         {more && (
           <>

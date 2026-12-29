@@ -56,6 +56,33 @@ export function useZoomWheel(ref: RefObject<HTMLElement | null>, zoom: (by: numb
     return () => el?.removeEventListener('wheel', wheel)
   }, [ref])
 }
+/** Marks a bar that is wider than the window with the sides on which there is more of it; the wheel moves it sideways. */
+export function useMoreSides(ref: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = ref.current!
+    const mark = () => {
+      el.toggleAttribute('data-more-left', el.scrollLeft > 1)
+      el.toggleAttribute('data-more-right', el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
+    }
+    const wheel = (e: WheelEvent) => {
+      if (!e.deltaX && !e.ctrlKey) el.scrollLeft += e.deltaY
+    }
+    // buttons come and go, and their font loads later
+    const size = new ResizeObserver(mark)
+    const watch = () => [el, ...el.children].forEach((x) => size.observe(x))
+    const list = new MutationObserver(watch)
+    watch()
+    list.observe(el, { childList: true })
+    el.addEventListener('scroll', mark, { passive: true })
+    el.addEventListener('wheel', wheel, { passive: true })
+    return () => {
+      size.disconnect()
+      list.disconnect()
+      el.removeEventListener('scroll', mark)
+      el.removeEventListener('wheel', wheel)
+    }
+  }, [ref])
+}
 /** Keeps an error in one part of the page from emptying all of it. */
 export class Guard extends Component<{ children: ReactNode }, { error?: unknown }> {
   state: { error?: unknown } = {}
@@ -150,17 +177,37 @@ export function Menu({ tip, face, children, disabled, labelled }: { tip: string;
     const r = el.getBoundingClientRect()
     if (r.right > innerWidth - 8) el.style.left = `${Math.max(8, innerWidth - r.width - 8)}px`
     const off = (e: PointerEvent) => !el.contains(e.target as Node) && !btn.current!.contains(e.target as Node) && setAt(undefined)
+    // the score would take the keys that move in the menu, and change notes with them
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      const inside = el.contains(document.activeElement)
+      if (e.key === 'Escape') {
+        setAt(undefined)
+        btn.current?.focus()
+      } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+        const items = [...el.querySelectorAll<HTMLElement>('button:not(:disabled)')]
+        const i = items.indexOf(document.activeElement as HTMLElement)
+        const to = e.key === 'Home' ? 0 : e.key === 'End' ? -1 : e.key === 'ArrowDown' ? (i + 1) % items.length : Math.max(i, 0) - 1
+        items.at(to)?.focus()
+        e.preventDefault()
+      } else if (!inside || (e.key !== ' ' && e.key !== 'Enter')) {
+        // any other key does what it always does, and the menu gives way
+        if (!['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Enter', ' '].includes(e.key)) setAt(undefined)
+        return
+      }
       e.stopPropagation()
-      setAt(undefined)
-      btn.current?.focus()
     }
+    // it stands where its button was
+    const away = () => setAt(undefined)
+    const bar = btn.current!.parentElement!
     addEventListener('pointerdown', off, true)
     addEventListener('keydown', key, true)
+    addEventListener('resize', away)
+    bar.addEventListener('scroll', away)
     return () => {
       removeEventListener('pointerdown', off, true)
       removeEventListener('keydown', key, true)
+      removeEventListener('resize', away)
+      bar.removeEventListener('scroll', away)
     }
   }, [at])
   return (
