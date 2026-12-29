@@ -38,11 +38,19 @@ test('writes with the keyboard, takes back, and keeps the score', async ({ page 
   await expect(notes(page)).toHaveCount(2)
   await page.getByLabel('Title', { exact: true }).fill('Kept')
   await page.keyboard.press('Enter')
-  await page.keyboard.press('Control+s')
-  await expect(page.getByText('Saved in this browser')).toBeVisible()
   await page.reload()
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Kept')
   await expect(notes(page)).toHaveCount(2)
+})
+
+test('an edit just before leaving is kept', async ({ page }) => {
+  await empty(page)
+  const title = page.getByLabel('Title', { exact: true })
+  for (const name of ['One', 'Two', 'Three']) {
+    await title.fill(name)
+    await page.reload()
+    await expect(title).toHaveValue(name)
+  }
 })
 
 test('the mouse writes what the ghost shows', async ({ page }) => {
