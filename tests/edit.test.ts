@@ -6,9 +6,11 @@ import { midiOf, pitchLabel, spellMidi, transposition } from '../src/model/pitch
 import { clefAt, INSTRUMENTS, instrument, iterVoice, findEvent, meterAt, newScore, note, validate, voiceOf } from '../src/model/score'
 import type { Base, Pitch, Score } from '../src/model/types'
 import { PPQ } from '../src/model/types'
+import { dump } from './helpers'
 
 const L = { part: 0, staff: 0, voice: 0 }
 const P = (step: Pitch['step'], octave = 4, alter = 0): Pitch => ({ step, octave, alter })
+const E_at = (s: Score, m: number, beat: number) => [...iterVoice(s, L, m)].find((x) => x.pos.m === m && x.pos.tick === beat * PPQ)!.ev.id
 const show = (s: Score, m: number, l = L) =>
   voiceOf(s, l, m)
     .map((e) => (e.full ? 'R' : (e.notes.map((n) => pitchLabel(n) + (n.tie ? '~' : '')).join('+') || 'r') + ':' + e.dur.base + '.'.repeat(e.dur.dots) + (e.tuplet ? 't' : '')))
@@ -196,6 +198,28 @@ it('splits durations exactly', () => {
       const ds = splitTicks((a * PPQ) / 4, (l * PPQ) / 4, meter, o)
       expect(ds.reduce((x, d) => x + durTicks(d), 0)).toBe((l * PPQ) / 4)
     }
+})
+
+it('gives many notes a length as if it were done one by one from the back', () => {
+  let r = 4711
+  const rnd = (n: number) => ((r = (r * 1103515245 + 12345) & 0x7fffffff), (r >> 8) % n)
+  for (let k = 0; k < 150; k++) {
+    const s = newScore({ measures: 6 })
+    for (let m = 0; m < 6; m++) for (let b = 0; b < 4; b++) {
+      w(s, m, b, 4, spellMidi(60 + rnd(12), 0))
+      if (!rnd(3)) E.makeTuplet(s, E_at(s, m, b), 3)
+    }
+    const all = [...iterVoice(s, L)].map((x) => x.ev.id)
+    const from = rnd(all.length)
+    const ids = all.slice(from, from + 1 + rnd(12))
+    const dur = { base: ([2, 4, 8, 16] as Base[])[rnd(4)], dots: rnd(2) }
+    const many = produce(s, (d) => E.setDurations(d, ids, () => dur))
+    const single = produce(s, (d) => {
+      for (const id of [...ids].reverse()) if (findEvent(d, id)) E.setDuration(d, id, dur)
+    })
+    expect(dump(many)).toBe(dump(single))
+    expect(validate(many)).toEqual([])
+  }
 })
 
 describe('fuzz', () => {

@@ -171,8 +171,12 @@ export interface Found {
 }
 /** The grace note with this id */
 export const graceNote = (e: Ev, id: string | undefined) => e.graces?.flatMap((g) => g.notes).find((n) => n.id === id)
-/** The event with this id, or the one that has the note or grace note with this id */
-export function findEvent(s: Score, id: string): Found | undefined {
+/** The event with this id, or the one that has the note or grace note with this id. It is quicker if it still is where it was. */
+export function findEvent(s: Score, id: string, was?: Pos): Found | undefined {
+  if (was) {
+    const ev = voiceOf(s, was, was.m)[was.i]
+    if (ev?.id === id) return { ev, pos: was, len: evTicks(ev, measureLen(s, was.m)) }
+  }
   for (let part = 0; part < s.parts.length; part++)
     for (let m = 0; m < s.measures.length; m++) {
       const pm = s.parts[part].measures[m]

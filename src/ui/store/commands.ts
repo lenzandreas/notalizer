@@ -14,10 +14,7 @@ export function setDur(base: Base) {
   if (s.repitch) return
   if (s.write || !hasSel()) return set({ dur: base, dots: 0 })
   const ids = reach().flat()
-  edit((d) => {
-    // from the back, so that lengthening one note does not swallow the next change
-    for (const id of ids.length > 1 ? [...ids].reverse() : ids) if (findEvent(d, id)) E.setDuration(d, id, { base, dots: 0 })
-  })
+  edit((d) => E.setDurations(d, ids, () => ({ base, dots: 0 })))
   set({ dur: base, dots: 0 })
 }
 export function toggleDots(n: number) {
@@ -26,12 +23,7 @@ export function toggleDots(n: number) {
   const dots = s.dots === n ? 0 : n
   if (!s.write && hasSel()) {
     const ids = reach().flat()
-    edit((d) => {
-      for (const id of [...ids].reverse()) {
-        const f = findEvent(d, id)
-        if (f && !f.ev.full) E.setDuration(d, id, { base: f.ev.dur.base, dots })
-      }
-    })
+    edit((d) => E.setDurations(d, ids, (e) => (e.full ? undefined : { base: e.dur.base, dots })))
   }
   set({ dots })
 }

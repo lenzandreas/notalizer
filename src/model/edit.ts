@@ -188,13 +188,24 @@ export function mendTies(s: Score, part: number, staff: number, m: number) {
   s.parts[part].measures[m - 1]?.staves[staff].forEach((_, voice) => cleanTies(s, { part, staff, voice }, m))
 }
 
-export function setDuration(s: Score, id: string, dur: Dur): string {
-  const f = findEvent(s, id)
+export function setDuration(s: Score, id: string, dur: Dur, was?: Pos): string {
+  const f = findEvent(s, id, was)
   if (!f) return id
   const { ev, pos } = f
   const c = contentOf(ev)
   const r = writeAt(s, pos, pos.m, pos.tick, dur, { ...c, notes: c.notes.map((n) => ({ ...n })) }, ev.tuplet, ev.id)
   return r.id
+}
+
+/** Gives many events a new length each; those without one stay. */
+export function setDurations(s: Score, ids: string[], durOf: (e: Ev) => Dur | undefined) {
+  // from the back, so that lengthening one note does not swallow the next change, and those before stay where they were
+  for (const was of findEvents(s, ids).reverse()) {
+    const { id } = was.ev
+    const f = findEvent(s, id, was.pos)
+    const dur = f && durOf(f.ev)
+    if (dur) setDuration(s, id, dur, was.pos)
+  }
 }
 
 /** Turns notes into rests. */
@@ -352,12 +363,8 @@ export function setPitch(s: Score, noteId: string, p: Pitch) {
 }
 
 export function toggleTie(s: Score, ids: string[]) {
-  for (const id of ids) {
-    const f = findEvent(s, id)
-    if (!f) continue
-    const it = iterVoice(s, f.pos, f.pos.m)
-    for (let x = it.next(); !x.done; x = it.next()) if (x.value.ev.id === f.ev.id) break
-    const nx = it.next().value
+  for (const f of findEvents(s, ids)) {
+    const nx = neighbour(s, f.pos, 1)
     if (!nx) continue
     const match = f.ev.notes.filter((n) => nx.ev.notes.some((x: Note) => midiOf(x) === midiOf(n)))
     const on = match.some((n) => !n.tie)
@@ -471,7 +478,7 @@ export function makeTuplet(s: Score, id: string, num: number): string | undefine
 const unitBeat = (s: Score, m: number) => (4 * PPQ) / meterAt(s, m).unit
 
 export function toggleSpan(s: Score, ids: string[], kind: Span['kind']) {
-  const evs = ids.map((i) => findEvent(s, i)).filter((x) => !!x)
+  const evs = findEvents(s, ids)
   if (!evs.length) return
   const p = s.parts[evs[0].pos.part]
   let a = evs[0]
@@ -492,9 +499,7 @@ export function toggleSpan(s: Score, ids: string[], kind: Span['kind']) {
 }
 
 export function setBeam(s: Score, ids: string[], beam: Ev['beam']) {
-  for (const id of ids) {
-    const e = findEvent(s, id)?.ev
-    if (!e) continue
+  for (const { ev: e } of findEvents(s, ids)) {
     if (e.beam === beam || !beam) delete e.beam
     else e.beam = beam
   }

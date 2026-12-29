@@ -648,7 +648,7 @@ function Playhead({ geo, scroller }: { geo: Geometry; scroller: React.RefObject<
       const x = xOfTick(geo, sc, st[0], ((t - sl.t) / sl.dur) * sl.len, sl.len, (q) => evTicks(q, sl.len))
       const y = Math.min(...st.map((s) => s.top)) - st[0].gap * 2
       const h = Math.max(...st.map((s) => s.bottom)) + st[0].gap * 2 - y
-      el.style.cssText = `display:block;left:${x}px;top:${y}px;height:${h}px`
+      el.style.cssText = `display:block;transform:translate(${x}px,${y}px);height:${h}px`
       if (Math.abs(y - row) > 2 && scroller.current) {
         row = y
         reveal(scroller.current, y * S.get().zoom, (h + 60) * S.get().zoom)
