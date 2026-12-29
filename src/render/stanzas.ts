@@ -8,6 +8,11 @@ const FONT = 405
 const LINE = 510
 const GAP = 420
 const INDENT = 560
+/** Least space between columns, and how far the rest of a line that is too long for its column is moved in */
+const BETWEEN = 300
+const HANG = 300
+/** The narrowest column in which lines are broken, about 25 letters */
+const NARROW = 4800
 /** Width of a letter by itself, as a share of its size, rounded up a little */
 const wide = (c: string) => (/[iljtfrI.,;:'’!|()[\]\- ]/.test(c) ? 0.3 : /[mwMW—…]/.test(c) ? 0.8 : /\p{Lu}/u.test(c) ? 0.68 : 0.47)
 const widthOf = (t: string) => [...t].reduce((a, c) => a + wide(c), 0) * FONT
@@ -15,6 +20,8 @@ const widthOf = (t: string) => [...t].reduce((a, c) => a + wide(c), 0) * FONT
 interface Block {
   no?: number
   lines: string[]
+  /** The lines that go on with the one before */
+  hang?: Set<number>
 }
 const heightOf = (list: Block[]) => list.reduce((a, b) => a + b.lines.length * LINE + GAP, 0) - (list.length ? GAP : 0)
 /** Breaks lines that are wider than the column */
@@ -48,6 +55,35 @@ function fill(rest: Block[], columns: number, room: number, fresh: boolean): Blo
   return [[rest[0]]]
 }
 
+/** Verses in columns, and where these begin */
+interface Columns {
+  cols: Block[][]
+  left: number[]
+}
+/** All verses next to each other in a height that is too small for the usual columns, with whole lines if possible */
+function sideBySide(list: Block[], width: number, room: number): Columns | undefined {
+  const whole = [2, 3, 4].map((n) => ({ n, blocks: list }))
+  const broken = [2, 3].flatMap((n) => {
+    const own = width / n - BETWEEN - INDENT
+    if (own < NARROW) return []
+    const blocks = list.map(({ no, lines }): Block => {
+      const hang = new Set<number>()
+      const out: string[] = []
+      for (const l of lines) (widthOf(l) > own ? wrap(l, own - HANG) : [l]).forEach((x, i) => (i && hang.add(out.length), out.push(x)))
+      return { no, lines: out, hang }
+    })
+    return [{ n, blocks }]
+  })
+  for (const { n, blocks } of [...whole, ...broken]) {
+    if (n > list.length) continue
+    const cols = fill(blocks, n, room, false)
+    if (cols.flat().length < blocks.length) continue
+    const widths = cols.map((c) => INDENT + Math.max(...c.flatMap((b) => b.lines.map((l, i) => widthOf(l) + (b.hang?.has(i) ? HANG : 0)))))
+    const space = (width - widths.reduce((a, w) => a + w, 0)) / cols.length
+    if (space >= BETWEEN - 1) return { cols, left: widths.map((_, c) => space * (c + 0.5) + widths.slice(0, c).reduce((a, w) => a + w, 0)) }
+  }
+}
+
 const numbers = (re: RegExp, svg: string) => [...svg.matchAll(re)].reduce((a, m) => Math.max(a, +m[1]), 0)
 /** Lower end of what is on a page */
 function bottomOf(svg: string): number {
@@ -70,15 +106,17 @@ export function addStanzas(pages: string[], s: Score, room: number, continuous?:
   const column = width / columns
   const own = Math.min(longest, column - INDENT)
   let rest: Block[] = list.map((v) => ({ no: v.no, lines: v.lines.flatMap((l) => wrap(l, column - INDENT)) }))
-  const draw = (cols: Block[][], top: number) => {
-    const left = columns === 1 ? Math.max(0, (width - own - INDENT) / 2) : Math.max(0, (column - own - INDENT) / 2)
+  const usual = Array.from({ length: columns }, (_, c) => c * column + Math.max(0, (column - own - INDENT) / 2))
+  const draw = (cols: Block[][], top: number, left = usual) => {
     return `<g class="stanzas">${cols
       .map((col, c) => {
         let y = top / f + FONT * 0.8
         return col
           .map((b) => {
-            const x = Math.round(c * column + left)
-            const text = b.lines.map((l, i) => `<text x="${at(x + INDENT)}" y="${at(y + i * LINE)}" ${font}>${esc(l)}</text>`).join('')
+            const x = Math.round(left[c])
+            const text = b.lines
+              .map((l, i) => `<text x="${at(x + INDENT + (b.hang?.has(i) ? HANG : 0))}" y="${at(y + i * LINE)}" ${font}>${esc(l)}</text>`)
+              .join('')
             const no = b.no ? `<text x="${at(x + INDENT - 130)}" y="${at(y)}" text-anchor="end" ${font}>${b.no}.</text>` : ''
             y += b.lines.length * LINE + GAP
             return no + text
@@ -114,6 +152,10 @@ export function addStanzas(pages: string[], s: Score, room: number, continuous?:
     rest = rest.slice(cols.flat().length)
     return cols
   }
+  // next to each other if that saves a page
+  const here = (end - start) / f
+  const beside = here > LINE && fill(rest, columns, here, false).flat().length < rest.length ? sideBySide(list, width, here) : undefined
+  if (beside) return [...out.slice(0, -1), put(page, draw(beside.cols, start, beside.left))]
   if (end - start > LINE * 2 * f) {
     const cols = step(start, false)
     if (cols[0].length) out[out.length - 1] = put(page, draw(cols, start))
