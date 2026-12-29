@@ -117,7 +117,8 @@ function measure(s: Score, m: number, parts: number[], staffNo: Map<string, numb
   const unitTicks = (PPQ * 4) / meter.unit
   const stamp = (tick: number) => +(tick / unitTicks + 1).toFixed(4)
   let pre = ''
-  const brk = o.breaks ? o.breaks.get(m) : info.break
+  const breakAt = (i: number) => (o.breaks ? o.breaks.get(i) : s.measures[i]?.break)
+  const brk = breakAt(m)
   if (m > 0 && brk) pre += brk === 'page' ? '<pb/>' : '<sb/>'
   if (m > 0 && (info.key || info.meter)) {
     const meterAttr = info.meter ? ` meter.count="${meter.beats}" meter.unit="${meter.unit}"` : ''
@@ -128,8 +129,11 @@ function measure(s: Score, m: number, parts: number[], staffNo: Map<string, numb
     pre += `<scoreDef${meterAttr}>${keyDefs || tabDefs ? `<staffGrp>${keyDefs}${tabDefs}</staffGrp>` : ''}</scoreDef>`
   }
   const next = s.measures[m + 1]
-  const right = info.repeatEnd ? (next?.repeatStart ? 'rptboth' : 'rptend') : next?.repeatStart ? 'rptstart' : info.barline === 'final' ? 'end' : info.barline === 'double' ? 'dbl' : ''
-  const left = info.repeatStart && m === 0 ? ' left="rptstart"' : ''
+  // the sign of a repeat that starts with a line stands there, otherwise it is part of the barline before
+  const starts = next?.repeatStart && !breakAt(m + 1)
+  const plain = info.barline === 'final' ? 'end' : info.barline === 'double' ? 'dbl' : ''
+  const right = info.repeatEnd ? (starts ? 'rptboth' : 'rptend') : starts ? 'rptstart' : plain
+  const left = info.repeatStart && (m === 0 || brk) ? ' left="rptstart"' : ''
 
   const ctl: string[] = []
   const staves: string[] = []
