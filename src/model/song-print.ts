@@ -4,9 +4,9 @@ import { goesOn, read, said } from './song-row'
 import type { Loc, Score } from './types'
 import { versesOf, voiceWithWords } from './verses'
 
-/** Words that are the same as before, from the beginning of a time through on: they are printed once. As event and line. */
-export function hidden(s: Score, l: Loc, list = rollOut(s, l, 0, versesOf(s, l))): Set<string> {
-  const out = new Set<string>()
+/** Words that are the same as before, from the beginning of a time through on: they are printed once. As event and line, with the line that is printed. */
+export function hidden(s: Score, l: Loc, list = rollOut(s, l, 0, versesOf(s, l))): Map<string, number> {
+  const out = new Map<string, number>()
   list.forEach((p, k) => {
     const before = list.slice(0, k).filter((q) => q.start === p.start)
     const ending = (i: number) => s.measures[p.notes[i].pos.m].volta?.join()
@@ -14,12 +14,14 @@ export function hidden(s: Score, l: Loc, list = rollOut(s, l, 0, versesOf(s, l))
       let j = i
       while (j < p.notes.length && ending(j) === ending(i)) j++
       const span = p.notes.slice(i, j)
-      const same = (line: number) => span.every((n) => (n.ev.lyrics?.[line]?.text ?? '') === (n.ev.lyrics?.[p.line]?.text ?? ''))
+      const lineIn = (q: Stretch, ev: string) => q.notes.find((x) => x.ev.id === ev)?.line ?? q.line
+      const same = (q: Stretch) => span.every((n) => (n.ev.lyrics?.[lineIn(q, n.ev.id)]?.text ?? '') === (n.ev.lyrics?.[n.line]?.text ?? ''))
       const again = before.filter((q) => q.notes.some((n) => n.ev.id === span[0].ev.id))
       // an upbeat can stand somewhere else each time
       const lead = !i && !again.length
-      if (!again.some((q) => same(q.line)) && !lead) break
-      if (again.length) for (const n of span) out.add(`${n.ev.id}.${p.line}`)
+      const first = again.find(same)
+      if (!first && !lead) break
+      if (first) for (const n of span) out.set(`${n.ev.id}.${n.line}`, lineIn(first, n.ev.id))
       i = j
     }
   })
@@ -32,15 +34,17 @@ export function asPrinted(s: Score): Score {
   const l = voiceWithWords(s)
   const count = l ? versesOf(s, l) : 0
   if (!l || !s.sung || count < 2) return s
-  const { row, list } = read(s, l)
+  const { row, list, homeless } = read(s, l)
   const under = linesUnder(s, l)
   const twice = hidden(s, l, list)
   // whatever has a line too many is text, and a further round as a whole; another ending has room under its own notes
-  const fresh = (p: Stretch) => p.line >= under && p.notes.some((n) => said(n.ev.lyrics?.[p.line]) && !twice.has(`${n.ev.id}.${p.line}`) && (p.round || !s.measures[n.pos.m].volta))
+  const fresh = (p: Stretch) =>
+    p.line >= under &&
+    p.notes.some((n) => said(n.ev.lyrics?.[n.line]) && !twice.has(`${n.ev.id}.${n.line}`) && (p.round || !s.measures[n.pos.m].volta))
   const rounds = new Set(list.filter((p) => p.round && fresh(p)).map((p) => p.round))
-  const away = new Set(twice)
+  const away = new Set([...twice.keys(), ...homeless])
   // as text, a time through is there as a whole, or not at all if an earlier round has it word for word
-  const words = (p: Stretch) => p.notes.map((n) => `${n.ev.id} ${n.ev.lyrics?.[p.line]?.text ?? ''}`).join('\n')
+  const words = (p: Stretch) => p.notes.map((n) => `${n.ev.id} ${n.ev.lyrics?.[n.line]?.text ?? ''}`).join('\n')
   const known = (p: Stretch) => list.some((q) => q.round < p.round && q.start === p.start && words(q) === words(p))
   const found: { text: string; gap: string; round: number; open: boolean }[] = []
   let [at, gap] = [0, '']
@@ -53,7 +57,7 @@ export function asPrinted(s: Score): Score {
       gap += row.breaks.get(from + i) ?? ''
       const x = row.cells[from + i]
       if (!below || from + i >= row.lost || !said(x)) return
-      away.add(`${n.ev.id}.${p.line}`)
+      away.add(`${n.ev.id}.${n.line}`)
       if (again) return
       found.push({ text: x.text.trim(), gap, round: p.round, open: goesOn(x) })
       gap = ''

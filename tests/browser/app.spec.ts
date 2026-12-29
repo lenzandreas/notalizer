@@ -112,6 +112,20 @@ test('a double click opens the word under a note', async ({ page }) => {
   await expect(page.locator('.overlay .entry input')).toHaveValue('grace!')
 })
 
+test('words changed on the score change in the text, and pasted ones stay as they are', async ({ page }) => {
+  await example(page)
+  await page.keyboard.press('Shift+L')
+  const field = page.getByRole('textbox', { name: 'Lyrics' })
+  await expect(field).toHaveValue(/grace!/)
+  await page.locator('.pages g.verse', { hasText: 'grace' }).dblclick()
+  await page.locator('.overlay .entry input').fill('peace')
+  await page.keyboard.press('Enter')
+  await expect(field).toHaveValue(/peace/)
+  await field.fill('one two three\nfour five six seven\neight nine ten eleven twelve')
+  await field.blur()
+  await expect(field).not.toHaveValue(/_/)
+})
+
 test('plays, and the line moves over the notes', async ({ page }) => {
   await example(page)
   await page.getByRole('button', { name: 'Play', exact: true }).click()

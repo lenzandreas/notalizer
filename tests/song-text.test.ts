@@ -55,8 +55,11 @@ const C = 'la le li lo\nda de do'
 const SONG = `[Verse 1]\n${V1}\n\n[Verse 2]\n${V2}\n\n[Chorus]\n${C}`
 
 describe('the text of a song', () => {
-  it('shows a syllable or a sign for every note, by the melody', () => {
+  it('puts one syllable on each note, and signs only if someone asks for them', () => {
     const s = put(grace(), GRACE, true)
+    expect(text(s)).toBe('A-ma-zing grace, how sweet the sound,\nThat saved a wretch like me!')
+    expect(row(s)).toBe('A ma zing grace, how sweet the sound, That saved a wretch like me! _ _')
+    refit(s, l, way)
     expect(text(s)).toBe('A-ma-zing _ grace, how sweet the sound,\nThat saved a _ wretch like me!')
     expect(row(s)).toBe('A ma zing _ grace, how sweet the sound, That saved a _ wretch like me!')
   })
@@ -91,6 +94,7 @@ describe('the text of a song', () => {
   })
   it('has signs and syllables that can be set by hand', () => {
     const s = put(grace(), GRACE, true)
+    refit(s, l, way)
     expect(row(put(s, text(s).replace('_ grace', 'grace')))).toBe('A ma zing grace, how sweet the sound, That saved a _ wretch like me! _')
     expect(row(put(s, text(s).replace('A-ma-zing _', 'A-_-ma-zing')))).toBe('A _ ma zing grace, how sweet the sound, That saved a _ wretch like me!')
     const whole = put(s, text(s).replace('A-ma-zing', 'Amazing').replace('_ ', '_ _ _ '))
@@ -120,6 +124,8 @@ describe('the text of a song', () => {
   it('lets two vowels share a note where a language does so', () => {
     const s = structuredClone(tune(1))
     writeText(s, l, 'bella amore', { lang: 'it', other: 'en', pasted: true })
+    expect(text(s)).toBe('bel-la a-mo-re')
+    refit(s, l, { lang: 'it', other: 'en' })
     expect(text(s)).toBe('bel-la‿a-mo-re')
   })
   it('ends and joins words that lose a syllable', () => {
@@ -130,11 +136,11 @@ describe('the text of a song', () => {
     expect(text(s)).toBe('won-der-land day')
   })
   it('lets a word go on in the next line', () => {
-    const s = put(houses(), 'da da du do na ne ni to-\nnight, dear', true)
-    expect(text(s)).toBe('da da du do na ne ni to-\nnight, dear')
+    const s = put(houses(), 'da da du do na ne ni to-\nnight, so', true)
+    expect(text(s)).toBe('da da du do na ne ni to-\nnight, so')
     expect(singable(s, l)[8].ev.lyrics![0]!.syl).toBe('end')
     const more = text(put(s, `${text(s)} me`))
-    expect(more).toContain('to-\nnight, dear me')
+    expect(more).toContain('to-\nnight, so me')
   })
   it('is read from the notes if there is none', () => {
     const s = put(houses(), SONG, true)
@@ -145,14 +151,41 @@ describe('the text of a song', () => {
     expect([0, 1].map((v) => row(put(s, text(s)), v))).toEqual([0, 1].map((v) => row(s, v)))
   })
   it('shows red signs for a repeat without words, which take the words later', () => {
-    const s = put(houses(), `${V1}\n\n${C}`, true)
+    const s = put(houses(), `${V1}\n\n_ _ _ _ _ _ _ _ _ _\n\n${C}`, true)
     expect([text(s), red(s)]).toEqual([`${V1}\n\n_ _ _ _ _ _ _ _ _ _\n\n${C}`, ['_ _ _ _ _ _ _ _ _ _']])
     const t = put(s, text(s).replace(/_[_ ]*_/, V2))
     expect([text(t), red(t), row(t, 1)]).toEqual([`${V1}\n\n${V2}\n\n${C}`, [], 'ba be bi bo ca ce ci co _ _ fa fe _ _ _ _ _ _ _'])
-    // typed one after the other, the chorus stays where it is
-    const u = put(s, text(s).replace(/_(?=[_ ]*_)/, 'ba _'))
-    expect([row(u, 0, 4), row(u, 1, 0, 0)]).toEqual([C.replace('\n', ' '), 'ba _ _ _'])
+    // typed or pasted in front of the signs, the chorus stays where it is
+    for (const words of ['ba', 'ba be bi']) {
+      const u = put(s, text(s).replace(/_(?=[_ ]*_)/, `${words} _`), words !== 'ba')
+      expect([row(u, 0, 4), row(u, 1, 0, 0)]).toEqual([C.replace('\n', ' '), `${words} _ _ _`.slice(0, words === 'ba' ? 8 : 10)])
+    }
     expect(openText(put(houses(), V1, true), l)).toMatchObject({ text: V1, red: [], open: 10 })
+  })
+  describe('that does not suit the repeats', () => {
+    it('stays as it is, and is red where a part begins within a line', () => {
+      const few = put(houses(), SONG.replace('na ne', 'na'), true)
+      expect([text(few), red(few)]).toEqual([SONG.replace('na ne', 'na'), ['ba', 'la']])
+      expect(openText(few, l).off).toEqual({ word: 'ba', by: -1 })
+      const many = put(houses(), SONG.replace('na ne', 'na nu nu ne'), true)
+      expect([text(many), red(many)]).toEqual([SONG.replace('na ne', 'na nu nu ne'), ['sa so', 'fa fe', 'de do']])
+      expect(openText(many, l).off).toEqual({ word: 'sa', by: 2 })
+      expect([red(put(few, SONG)), openText(put(few, SONG), l).off]).toEqual([[], undefined])
+    })
+    it('has no signs for a repeat without words, but shows the heading of another part', () => {
+      const t = `[Verse 1]\n${V1}\n\n[Chorus]\n${C}`
+      const s = put(houses(), t, true)
+      expect([text(s), red(s)]).toEqual([t, ['[Chorus]']])
+      expect(openText(s, l)).toMatchObject({ off: { says: 'Chorus', plays: 'Verse' }, ending: 3 })
+    })
+    it('says nothing about a text in one line, or lines that end elsewhere', () => {
+      expect(red(put(houses(), SONG.replace(/\[.*?\]\n/g, '').replace(/\s+/g, ' ').replace('na ne', 'na'), true))).toEqual([])
+      expect(red(put(houses(), SONG.replace('di do', 'di\ndo'), true))).toEqual([])
+    })
+    it('is red at the end if only a few words go into the next round', () => {
+      const s = put(tune(2), 'a b c d\ne f g h i', true)
+      expect([red(s), openText(s, l).off]).toEqual([['i'], { word: 'i', by: 1 }])
+    })
   })
   it('starts the melody again when there are more words, and prints what has no line as text', () => {
     const s = put(tune(1), 'a b c d\n\ne f g h\n\ni j k l\n\nm n\no p', true)

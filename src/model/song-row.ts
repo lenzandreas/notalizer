@@ -113,7 +113,7 @@ function moved(old: Row, cells: Cell[]): Map<number, string> {
   }
   return out
 }
-export const notesIn = (list: Stretch[]): { n: Slot; line: number }[] => list.flatMap((p) => p.notes.map((n) => ({ n, line: p.line })))
+export const notesIn = (list: Stretch[]): { n: Slot; line: number }[] => list.flatMap((p) => p.notes.map((n) => ({ n, line: n.line })))
 /** Repeats that have no words although the song goes on after them, as ranges of cells */
 export function emptyRepeats(list: Stretch[], cells: Cell[]): [number, number][] {
   let at = 0
@@ -152,21 +152,35 @@ function owns(s: Score, l: Loc): boolean {
   const o = voiceWithWords(s)
   return !o || (o.part === l.part && o.staff === l.staff && o.voice === l.voice)
 }
-export function read(s: Score, l: Loc): { row: Row; list: Stretch[] } {
+/**
+ * `homeless` are words on lines with which their note is not sung any more, as after a change of repeats, where another word
+ * is sung. As event and line; in the text they are among the words without a note.
+ */
+export function read(s: Score, l: Loc): { row: Row; list: Stretch[]; homeless: string[] } {
   const list = rollOut(s, l, 0, versesOf(s, l))
   const notes = notesIn(list)
   const lines = new Map<string, Set<number>>()
   for (const { n, line } of notes) lines.set(n.ev.id, (lines.get(n.ev.id) ?? new Set()).add(line))
   // words on a line that is never sung there, as the only one under a second ending
-  const stray = ({ ev }: Slot) => (ev.lyrics?.some((x, v) => said(x) && lines.get(ev.id)!.has(v)) ? undefined : ev.lyrics?.find(said))
-  const cells = notes.map(({ n, line }): Cell => [n.ev.lyrics?.[line], stray(n)].find(said) ?? null)
+  const strays = new Map<string, number[]>()
+  for (const { n } of notes) strays.set(n.ev.id, (n.ev.lyrics ?? []).flatMap((x, v) => (said(x) && !lines.get(n.ev.id)!.has(v) ? [v] : [])))
+  const cells = notes.map(({ n, line }): Cell => {
+    const own = n.ev.lyrics?.[line]
+    if (said(own) || n.ev.lyrics?.some((x, v) => said(x) && lines.get(n.ev.id)!.has(v))) return said(own) ? own : null
+    // the first time that the note is sung
+    const v = strays.get(n.ev.id)!.shift()
+    return v === undefined ? null : n.ev.lyrics![v]
+  })
+  const events = new Map(notes.map(({ n }) => [n.ev.id, n.ev]))
+  const left = [...strays].flatMap(([ev, at]) => at.map((v) => ({ key: `${ev}.${v}`, word: { ...events.get(ev)!.lyrics![v]!, syl: 'single' as const } })))
   cells.length = cells.findLastIndex(said) + 1
   const old = s.words && owns(s, l) ? parse(s.words) : undefined
   const breaks = !old ? decorated(s, list, cells) : cells.length ? moved(old, cells) : new Map(old.breaks)
   // notes were lost without which there is nothing to go by
   const rest = old ? (cells.length ? old.cells.slice(old.lost) : old.cells) : []
-  if (rest.length && cells.length) for (const [i, gap] of old!.breaks) if (i >= old!.lost) breaks.set(i - old!.lost + cells.length, gap)
-  return { row: { cells: [...cells, ...rest], breaks, lost: cells.length }, list }
+  const from = cells.length + left.length
+  if (rest.length && cells.length) for (const [i, gap] of old!.breaks) if (i >= old!.lost) breaks.set(i - old!.lost + from, gap)
+  return { row: { cells: [...cells, ...left.map((x) => x.word), ...rest], breaks, lost: cells.length }, list, homeless: left.map((x) => x.key) }
 }
 /** The text for files, with a mark where words have no note */
 export function textToKeep(s: Score): string {
@@ -175,31 +189,52 @@ export function textToKeep(s: Score): string {
 }
 /* ---- to the notes ---- */
 
+/** The row without some of its cells; decoration stays in front of what follows */
+export function without({ cells, breaks }: Row, gone: (i: number) => boolean): Row {
+  const to: number[] = []
+  const out = cells.filter((_, i) => {
+    to.push(i - (i ? cells.slice(0, i).filter((_x, k) => gone(k)).length : 0))
+    return !gone(i)
+  })
+  const moved = new Map<number, string>()
+  for (const [i, gap] of breaks) {
+    const at = to[i] ?? out.length
+    if (gap.length > (moved.get(at)?.length ?? 0)) moved.set(at, gap)
+  }
+  return { cells: out, breaks: moved, lost: out.length }
+}
 /** Puts the cells on the notes, one after the other, and keeps the text */
-export function save(s: Score, l: Loc, { cells, breaks }: Row): void {
+export function save(s: Score, l: Loc, row: Row): void {
+  const { cells, breaks } = row
+  const mine = owns(s, l)
   const end = cells.findLastIndex(said) + 1
   const list = rollOut(s, l, end, 0)
   const notes = notesIn(list)
   const lost = Math.min(end, notes.length)
   const want = new Map<string, Cell[]>()
   notes.forEach(({ n, line }, i) => {
-    const row = want.get(n.ev.id) ?? []
-    while (row.length <= line) row.push(null)
-    if (i < lost && said(cells[i])) row[line] = cells[i]
-    want.set(n.ev.id, row)
+    const words = want.get(n.ev.id) ?? []
+    while (words.length <= line) words.push(null)
+    if (i < lost && said(cells[i])) words[line] = cells[i]
+    want.set(n.ev.id, words)
   })
   for (const { n } of notes) {
-    const row = want.get(n.ev.id)!
-    row.length = row.findLastIndex(Boolean) + 1
-    if (JSON.stringify(row) === JSON.stringify(n.ev.lyrics ?? [])) continue
-    if (row.length) n.ev.lyrics = row
+    const words = want.get(n.ev.id)!
+    words.length = words.findLastIndex(Boolean) + 1
+    if (JSON.stringify(words) === JSON.stringify(n.ev.lyrics ?? [])) continue
+    if (words.length) n.ev.lyrics = words
     else delete n.ev.lyrics
   }
+  // a tied note that has lost its word is no note to sing any more, and the others can lead into other parts without it
+  const now = new Set(notesIn(rollOut(s, l, 0, 0)).map((x) => x.n.ev.id))
+  if (notes.some((x) => !now.has(x.n.ev.id))) return save(s, l, without(row, (i) => !!notes[i] && !now.has(notes[i].n.ev.id)))
   // signs at the end say nothing
   const tail = [...breaks].filter(([i]) => i >= end).map(([, gap]) => gap)
   const kept = new Map([...breaks].filter(([i]) => i < end))
   if (tail.length) kept.set(end, tail.reduce((a, b) => (b.length > a.length ? b : a)))
-  s.words = render({ cells: cells.slice(0, end), breaks: kept, lost }, LOST).text || undefined
+  // another voice keeps its text
+  if (owns(s, l)) s.words = render({ cells: cells.slice(0, end), breaks: kept, lost }, LOST).text || undefined
+  else if (mine) delete s.words
   s.sung = true
   delete s.verses
 }
