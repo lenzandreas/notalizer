@@ -35,42 +35,63 @@ export interface Picture {
   drawing: Drawing
 }
 type Store = 'scores' | 'originals' | 'pictures'
-/** Open databases. They stay open because a page that is being left has no time to open one before it saves. */
-const opened: Partial<Record<Store, IDBDatabase>> = {}
 // a database for each, so that older versions of the app can still open the scores
 const open = (store: Store) =>
   new Promise<IDBDatabase>((ok, no) => {
     const r = indexedDB.open(store === 'scores' ? 'notalizer' : `notalizer-${store}`, 1)
     r.onupgradeneeded = () => r.result.createObjectStore(store, { keyPath: 'id' })
-    r.onsuccess = () => {
-      const db = r.result
-      const drop = () => {
-        db.close()
-        if (opened[store] === db) delete opened[store]
-      }
-      // another window wants to change or delete it, or the browser has closed it
-      db.onversionchange = db.onclose = drop
-      // two may have been opened at the same time
-      if (opened[store]) db.close()
-      ok((opened[store] ??= db))
-    }
+    r.onsuccess = () => ok(r.result)
     r.onerror = () => no(r.error)
   })
-/** With an open database the work is handed to the browser at once, before this returns. */
 async function run<T>(store: Store, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = opened[store] ?? (await open(store))
+  const db = await open(store)
   return new Promise<T>((ok, no) => {
     const tx = db.transaction(store, mode)
     const r = fn(tx.objectStore(store))
-    tx.oncomplete = () => ok(r.result)
-    tx.onerror = tx.onabort = () => no(tx.error)
-    if (mode === 'readwrite') tx.commit()
+    tx.oncomplete = () => {
+      db.close()
+      ok(r.result)
+    }
+    tx.onerror = tx.onabort = () => {
+      db.close()
+      no(tx.error)
+    }
   })
 }
 export const saveEntry = (e: Entry) => run('scores', 'readwrite', (s) => s.put(e))
 export const loadEntry = (id: string) => run('scores', 'readonly', (s) => s.get(id) as IDBRequest<Entry | undefined>)
 export const deleteEntry = (id: string) => run('scores', 'readwrite', (s) => s.delete(id))
 export const listEntries = async () => ((await run('scores', 'readonly', (s) => s.getAll())) as Entry[]).sort((a, b) => b.updated - a.updated)
+
+const LEFT = 'nz-left-'
+/** Keeps a score of a page that is being left. The database would not finish in time, this store does. */
+export function leaveBehind(e: Entry) {
+  try {
+    localStorage.setItem(LEFT + e.id, JSON.stringify(e))
+  } catch {
+    /* private mode, or too large */
+  }
+}
+export function forgetLeft(id: string) {
+  try {
+    localStorage.removeItem(LEFT + id)
+  } catch {
+    /* private mode */
+  }
+}
+/** Takes the scores that were left behind into the database, unless it has newer ones. */
+export async function recoverLeft() {
+  try {
+    for (const key of Object.keys(localStorage).filter((k) => k.startsWith(LEFT))) {
+      const e = JSON.parse(localStorage.getItem(key)!) as Entry
+      const now = await loadEntry(e.id)
+      if (!now || now.updated < e.updated) await saveEntry(e)
+      localStorage.removeItem(key)
+    }
+  } catch (e) {
+    console.error(e)
+  }
+}
 
 export const saveOriginal = (o: Original) => run('originals', 'readwrite', (s) => s.put(o))
 export const loadOriginal = (id: string) => run('originals', 'readonly', (s) => s.get(id) as IDBRequest<Original | undefined>)

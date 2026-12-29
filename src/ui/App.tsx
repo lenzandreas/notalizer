@@ -35,15 +35,14 @@ export function App() {
   }, [title])
   useEffect(() => {
     const hide = () => document.visibilityState === 'hidden' && void S.flush()
-    const leave = () => void S.flush()
     addEventListener('keydown', onKey)
     document.addEventListener('visibilitychange', hide)
-    addEventListener('pagehide', leave)
+    addEventListener('pagehide', S.leave)
     void S.openLast().then(takeShared)
     return () => {
       removeEventListener('keydown', onKey)
       document.removeEventListener('visibilitychange', hide)
-      removeEventListener('pagehide', leave)
+      removeEventListener('pagehide', S.leave)
     }
   }, [])
   const D = dialog && DIALOGS[dialog]

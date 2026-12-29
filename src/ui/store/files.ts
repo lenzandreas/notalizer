@@ -5,7 +5,8 @@ import { DEFAULT_SETTINGS, uid } from '../../model/score'
 import { asSung } from '../../model/song-import'
 import type { Score } from '../../model/types'
 import type { Recording } from '../../transcribe/client'
-import { deleteEntry, deleteOriginal, loadEntry, loadOriginal, loadPicture, saveEntry, saveOriginal, type Entry as Saved, type Original, type Picture } from '../library'
+import { deleteEntry, deleteOriginal, forgetLeft, loadEntry, loadOriginal, loadPicture, recoverLeft, saveEntry, saveOriginal } from '../library'
+import type { Entry as Saved, Original, Picture } from '../library'
 import { apply, discard, flush, forget, touch } from './history'
 import { lastOpen, rememberOpen, set, state, toast, type Dialog } from './state'
 import { syncLoop } from './transport'
@@ -40,6 +41,7 @@ export async function openEntry(id: string) {
 export let picture: Picture | undefined
 /** Opens the score again that was open last. Without one, or when another window has it open, the list is shown. */
 export async function openLast() {
+  await recoverLeft()
   const id = lastOpen()
   if (!id || !state.starting) return
   try {
@@ -121,6 +123,7 @@ export async function dropOriginal() {
 export async function removeEntry(e: Saved): Promise<() => Promise<void>> {
   if (e.id === state.id) discard()
   const original = await loadOriginal(e.id).catch(() => undefined)
+  forgetLeft(e.id)
   await deleteEntry(e.id)
   if (original) await deleteOriginal(e.id).catch(() => {})
   return async () => {
