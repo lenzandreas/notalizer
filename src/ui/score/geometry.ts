@@ -1,7 +1,7 @@
 /** Where things are on the engraved pages, in CSS pixels relative to the pages container (unzoomed). */
-import { measureLen } from '../model/score'
-import { slashAt, slashBeats, slashId } from '../model/slash'
-import type { Score } from '../model/types'
+import { measureLen } from '../../model/score'
+import { slashAt, slashBeats, slashId } from '../../model/slash'
+import type { Score } from '../../model/types'
 
 export interface Box {
   x: number
@@ -152,4 +152,30 @@ export function xOfTick(g: Geometry, s: Score, sb: StaffBox, tick: number, len: 
     }
   }
   return a[1] + ((tick - a[0]) / (b[0] - a[0] || 1)) * (b[1] - a[1])
+}
+
+/** Scrolls so that a place is in view. */
+export function reveal(el: HTMLElement, y: number, h: number) {
+  const top = el.scrollTop
+  const pad = Math.min(90, el.clientHeight / 4)
+  if (y - pad < top) el.scrollTo({ top: Math.max(0, y - pad), behavior: 'smooth' })
+  else if (y + h + pad > top + el.clientHeight) el.scrollTo({ top: y + h + pad - el.clientHeight, behavior: 'smooth' })
+}
+
+/** One rectangle per system for a range of measures. */
+export function systemRuns(g: Geometry, a: number, b: number) {
+  const rows = new Map<number, { x: number; y: number; r: number; bottom: number }>()
+  const list = g.staves.filter((s) => s.m >= a && s.m <= b)
+  const topOf = (m: number) => list.filter((s) => s.m === m)
+  for (let m = a; m <= b; m++) {
+    const st = topOf(m)
+    if (!st.length) continue
+    const y = Math.min(...st.map((s) => s.top))
+    const bottom = Math.max(...st.map((s) => s.bottom))
+    const key = Math.round(y / 4)
+    const e = [...rows.entries()].find(([k]) => Math.abs(k - key) < 3)?.[1]
+    if (e) e.r = Math.max(e.r, st[0].x + st[0].w)
+    else rows.set(key, { x: st[0].x, y, r: st[0].x + st[0].w, bottom })
+  }
+  return [...rows.values()].map((r) => ({ x: r.x, y: r.y - 6, w: r.r - r.x, h: r.bottom - r.y + 12 }))
 }

@@ -1,6 +1,6 @@
 /** The note that a click or a finger would write, and the enlarged view of it while a finger is on the staff. */
 import { useLayoutEffect, useRef, type RefObject } from 'react'
-import type { Base } from '../model/types'
+import type { Base } from '../../model/types'
 
 export interface GhostNote {
   x: number
