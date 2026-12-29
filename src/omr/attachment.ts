@@ -1,3 +1,4 @@
+/** Finds the score that our own PDFs carry. */
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 
 /** The score our own exports carry with them. */

@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+/** The worker behind pack.ts. */
 import type { Recording } from '../transcribe/client'
 import { resample } from '../transcribe/dsp'
 import { mp3 } from './mp3'

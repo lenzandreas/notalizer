@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+/** The worker with Verovio in it. */
 import { draw, engrave, redraw, toolkit, type EngraveOptions } from './engrave'
 import type { Score } from '../model/types'
 

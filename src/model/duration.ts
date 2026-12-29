@@ -1,3 +1,4 @@
+/** Note values and ticks, and how a stretch of time is split into readable notes. */
 import { PPQ, type Base, type Dur, type Ev, type Meter } from './types'
 
 export const BASES: Base[] = [1, 2, 4, 8, 16, 32, 64]

@@ -1,3 +1,4 @@
+/** Small helpers for reading XML. */
 export const parseXml = (text: string): Document => {
   const doc = new DOMParser().parseFromString(text.replace(/^\uFEFF/, ''), 'application/xml')
   if (doc.getElementsByTagName('parsererror').length) throw new Error('The file is not valid XML.')

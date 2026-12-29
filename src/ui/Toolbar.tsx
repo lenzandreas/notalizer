@@ -1,3 +1,4 @@
+/** The bar at the top, and the one below it for writing notes. */
 import { AudioLines, ChevronDown, CircleHelp, Disc3, Download, FileImage, Menu as MenuIcon, Mic, Moon, PanelRight, Pencil, PianoIcon, Redo2, Sun, TypeOutline, Undo2 } from 'lucide-react'
 import * as E from '../model/edit'
 import { DYNAMICS, type Artic, type Base } from '../model/types'

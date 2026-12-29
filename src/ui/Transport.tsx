@@ -1,3 +1,4 @@
+/** The bar for playing, with speed, loop, metronome and zoom. */
 import { Minus, Pause, Play, Plus, Repeat, SkipBack, Timer, LoaderCircle, WrapText } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { player } from '../audio/player'

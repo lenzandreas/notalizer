@@ -1,3 +1,4 @@
+/** Sends engraving jobs to the worker. */
 import type { Score } from '../model/types'
 import type { EngraveOptions, Engraving } from './engrave'
 import type { Drawing, Patch } from './sheet'

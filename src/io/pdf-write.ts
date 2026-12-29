@@ -1,3 +1,4 @@
+/** PDF export: the engraved pages with their fonts, and the score itself attached. */
 import { jsPDF } from 'jspdf'
 import { AFRelationship, PDFDict, PDFDocument, PDFName, PDFString } from 'pdf-lib'
 import { svg2pdf } from 'svg2pdf.js'

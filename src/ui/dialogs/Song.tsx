@@ -1,3 +1,4 @@
+/** Dialog for getting a lead sheet from a recording or a YouTube video. */
 import { CircleStop, Disc, FileAudio, FileVideo, Mic } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AUDIO_TYPES } from '../../io/files'

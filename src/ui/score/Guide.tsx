@@ -1,9 +1,9 @@
+/** Chooses what writing does with the notes that are there, and says how it works. */
 import { InsertIcon, NoteIcon, RepitchIcon } from '../icons'
 import * as S from '../store'
 import { useStore } from '../store'
 import { Btn } from '../bits'
 
-/** Chooses what writing does with the notes that are there, and says how it works. */
 export function Guide() {
   const insert = useStore((s) => s.insert)
   const repitch = useStore((s) => s.repitch)

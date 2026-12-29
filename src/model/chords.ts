@@ -1,3 +1,4 @@
+/** Chord symbols: reading and naming them, their notes, and how to play them on strings. */
 import { mod, nameOf, pcOf, spellPc, transposeName } from './pitch'
 import type { ChordSym, Step, Voicing } from './types'
 

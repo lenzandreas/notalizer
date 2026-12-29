@@ -1,3 +1,4 @@
+/** Edit panel: what can be done with the selected notes or bars. */
 import { ArrowDown, ArrowUp, ChevronRight, ClipboardPaste, Copy, CopyPlus, Eraser, Scissors, Trash2, UnfoldHorizontal, X } from 'lucide-react'
 import { useState } from 'react'
 import * as E from '../../model/edit'

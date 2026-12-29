@@ -1,3 +1,4 @@
+/** What several places of the interface start: open, attach, export, print. */
 import { exportScore, isAudio, openFile, type Format, type Opened } from '../io/files'
 import { unlessCancelled } from '../io/cancel'
 import { alike } from './places'

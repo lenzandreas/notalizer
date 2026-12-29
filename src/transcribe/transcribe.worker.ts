@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+/** The worker that runs the networks and the analysis of a recording. */
 import * as tf from '@tensorflow/tfjs-core'
 import { loadGraphModel, type GraphModel } from '@tensorflow/tfjs-converter'
 import { setWasmPaths } from '@tensorflow/tfjs-backend-wasm'

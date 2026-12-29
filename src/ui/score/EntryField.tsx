@@ -1,3 +1,4 @@
+/** Text field on the score for chord names and lyrics. */
 import { useLayoutEffect, useRef, useState } from 'react'
 import { chordLabel } from '../../model/chords'
 import { evTicks } from '../../model/duration'
@@ -12,7 +13,6 @@ import { useStore } from '../store'
 import { Btn } from '../bits'
 import { InsertIcon } from '../icons'
 
-/** Text field on the score for chord names and lyrics. */
 export function EntryField({ geo }: { geo: Geometry }) {
   const entry = useStore((s) => s.entry)!
   const score = useStore((s) => s.score)

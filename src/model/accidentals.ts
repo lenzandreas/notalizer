@@ -1,3 +1,4 @@
+/** Which notes need a printed accidental. */
 import { evTicks } from './duration'
 import { keyAlter, writtenFifths } from './pitch'
 import { keyAt, measureLen } from './score'

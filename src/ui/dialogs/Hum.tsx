@@ -1,3 +1,4 @@
+/** Dialog for singing or humming a melody. */
 import { CircleStop, Mic, Play } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { microphone, Recorder } from '../../audio/record'

@@ -1,3 +1,4 @@
+/** Making scores and parts, and finding things in them: events by id, meter, key and clef at a bar. */
 import { durTicks, evTicks, meterTicks } from './duration'
 import type { ClefName, Dur, Ev, Loc, MeasureInfo, Meter, Note, Part, PartMeasure, Pitch, Score, ScoreSettings } from './types'
 

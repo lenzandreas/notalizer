@@ -1,3 +1,4 @@
+/** Chooses where the lines of the score break. */
 import type { Score } from '../model/types'
 
 /**

@@ -1,3 +1,4 @@
+/** Sends recordings to the worker that turns them into notes. */
 import type { RawNote } from '../model/quantize'
 import type { Score } from '../model/types'
 import type { HumOptions, TranscribeOptions } from './transcribe'
