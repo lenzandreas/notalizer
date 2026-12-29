@@ -65,6 +65,38 @@ describe('sizes', () => {
   })
 })
 
+describe('verses after the music', () => {
+  /** Verses of seven lines each, the third of them as given; the page has room for ten or eleven lines */
+  const after = (third: string[], bars = 24): Score => ({
+    ...song(bars, 1),
+    verses: third.map((x, v) => Array.from({ length: 7 }, (_, i) => (i === 2 ? x : `we wander home ${v}${i}`)).join('\n')),
+  })
+  const texts = (page: string) =>
+    [...page.split('class="stanzas"')[1].matchAll(/<text x="(\d+)" y="(\d+)"[^>]*>([^<]*)</g)].map(([, x, y, t]) => ({ x: +x, y: +y, t }))
+  const isNumber = (x: { t: string }) => /^\d\.$/.test(x.t)
+  const columns = (page: string) => new Set(texts(page).filter(isNumber).map((x) => x.x)).size
+  const long = 'and we will wander through the valley and sing until the morning'
+  test.each([
+    ['lines of different length share the page', [long, 'short'], 2, 14],
+    ['three short verses', ['one', 'two', 'three'], 3, 21],
+    ['lines that are too long are broken', [long, long], 2, 16],
+  ])('stand next to each other where that saves a page: %s', async (_, third, n, lines) => {
+    const s = after(third)
+    const { pages } = await engrave(s)
+    expect(pages.length).toBe(1)
+    expect(columns(pages[0])).toBe(n)
+    expect(lowest(pages[0])).toBeLessThan(0.97)
+    const said = texts(pages[0]).filter((x) => !isNumber(x))
+    expect(said.length).toBe(lines)
+    expect(said.map((x) => x.t).join(' ')).toBe(s.verses!.join(' ').replaceAll('\n', ' '))
+  })
+  test('stay below each other where there is room', async () => {
+    const { pages } = await engrave(after([long, long], 12))
+    expect(pages.length).toBe(1)
+    expect(columns(pages[0])).toBe(1)
+  })
+})
+
 describe('fitting on pages', () => {
   test('takes the largest sizes that fit', async () => {
     const s = song(48, 1)
