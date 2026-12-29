@@ -19,15 +19,15 @@ export interface GhostNote {
 }
 const FLAGS: Partial<Record<Base, number>> = { 8: 1, 16: 2, 32: 3, 64: 4 }
 
-/** Drawn like the note it will be, measured in staff spaces */
-export function Ghost({ g }: { g: GhostNote }) {
+/** Drawn like the note it will be, measured in staff spaces; one that is `written` waits for the engraver */
+export function Ghost({ g, written }: { g: GhostNote; written?: boolean }) {
   const rest = g.midi === undefined
   const up = g.pos < 0
   const open = g.base <= 2
   // ledger lines above and below the staff
   const lines = Array.from({ length: Math.max(0, Math.floor((Math.abs(g.pos) - 4) / 2)) }, (_, i) => ((Math.abs(g.pos) - 6 - 2 * i) / 2) * Math.sign(g.pos))
   return (
-    <div className="ghost" style={{ left: g.x, top: g.y, fontSize: g.gap }}>
+    <div className={written ? 'ghost written' : 'ghost'} style={{ left: g.x, top: g.y, fontSize: g.gap }}>
       {!rest && (
         <svg viewBox="-1 -4 4 8" aria-hidden>
           {lines.map((y) => (

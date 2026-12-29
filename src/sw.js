@@ -10,7 +10,14 @@ self.addEventListener('install', (e) => {
   e.waitUntil(
     (async () => {
       const app = await caches.open(APP)
-      await app.addAll(['./', ...FILES.filter((f) => f !== 'index.html')].map((f) => new Request(f, { cache: 'no-cache' })))
+      await Promise.all(
+        ['./', ...FILES.filter((f) => f !== 'index.html')].map(async (f) => {
+          // the name of an asset changes with its content, so what an older version has stored can be used again
+          const old = f.startsWith('assets/') && (await caches.match(f, { ignoreVary: true }))
+          if (old) await app.put(f, old)
+          else await app.add(new Request(f, { cache: f.startsWith('assets/') ? 'default' : 'no-cache' }))
+        }),
+      )
       const data = await caches.open(DATA)
       for (const f of ['sounds/notalizer.sf3', 'sounds/spessasynth_processor.min.js', 'fonts/NotalizerText-Regular.ttf', 'fonts/NotalizerText-Bold.ttf', 'fonts/NotalizerText-Italic.ttf']) if (!(await data.match(f))) await data.add(f)
       await self.skipWaiting()

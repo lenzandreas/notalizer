@@ -2,22 +2,7 @@
 import { SoundBankLoader, SpessaSynthProcessor } from 'spessasynth_core'
 import { buildTimeline, WHEEL, wheelValue, type Timeline } from '../model/timeline'
 import type { Score } from '../model/types'
-
-export const CHORD_CHANNEL = 15
-/** MIDI channel of a part: drums on 9, chords on 15, the rest in between. */
-export function channelOf(s: Score, part: number): number {
-  if (part < 0) return CHORD_CHANNEL
-  if (s.parts[part].percussion) return 9
-  const k = s.parts.slice(0, part).filter((p) => !p.percussion).length % 14
-  return k >= 9 ? k + 1 : k
-}
-/** The channel on which a note is played */
-export const channelFor = (s: Score, n: { part: number; spoken?: true }) => (n.spoken ? 9 : channelOf(s, n.part))
-export const audible = (s: Score, part: number) => {
-  if (part < 0) return true
-  const solo = s.parts.some((p) => p.solo)
-  return solo ? !!s.parts[part].solo : !s.parts[part].mute
-}
+import { audible, channelFor, channelOf, CHORD_CHANNEL } from './channels'
 
 export async function renderAudio(s: Score, bank: ArrayBuffer, rate = 44100, progress: (x: number) => void = () => {}, tl: Timeline = buildTimeline(s)): Promise<[Float32Array, Float32Array]> {
   const synth = new SpessaSynthProcessor(rate, { eventsEnabled: false })

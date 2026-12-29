@@ -1,4 +1,4 @@
-import { WorkletSynthesizer } from 'spessasynth_lib'
+import type { WorkletSynthesizer } from 'spessasynth_lib'
 import { once } from '../io/once'
 import { chordMidi, transposeChord, type ChordName } from '../model/chords'
 import { beatTicks, meterTicks } from '../model/duration'
@@ -7,7 +7,7 @@ import { buildTimeline, soundOf, WHEEL, wheelValue, type Timeline } from '../mod
 import { tabKind } from '../model/tab'
 import type { Note, Score } from '../model/types'
 import type { Recording } from '../transcribe/client'
-import { audible, channelFor, channelOf, CHORD_CHANNEL } from './offline'
+import { audible, channelFor, channelOf, CHORD_CHANNEL } from './channels'
 import { Tape } from './tape'
 
 export const BASE = import.meta.env.BASE_URL
@@ -54,7 +54,8 @@ export class Player {
   private synth?: WorkletSynthesizer
   private timer = 0
   private score?: Score
-  private tl?: Timeline
+  /** Made when it is needed: while notes are written, most are never played */
+  private made?: Timeline
   private programs = ''
   private limit?: AudioNode
   private recording?: Recording
@@ -71,9 +72,14 @@ export class Player {
   opts: PlayOptions = { speed: 1, metronome: false, countIn: 0, trainer: 0 }
   onEnd: () => void = () => {}
   onSpeed: (s: number) => void = () => {}
+  /** Called when the position has changed other than by playing on */
+  onMove: () => void = () => {}
 
   get timeline() {
     return this.tl
+  }
+  private get tl() {
+    return (this.made ??= this.score && this.timed(this.score))
   }
   /** Must be called from a user gesture the first time. */
   async ready(progress?: (x: number) => void): Promise<void> {
@@ -82,7 +88,7 @@ export class Player {
     return this.load(this.ctx, progress)
   }
   private load = once(async (c: AudioContext, progress?: (x: number) => void) => {
-    const [data] = await Promise.all([soundBank(progress), c.audioWorklet.addModule(BASE + 'sounds/spessasynth_processor.min.js')])
+    const [{ WorkletSynthesizer }, data] = await Promise.all([import('spessasynth_lib'), soundBank(progress), c.audioWorklet.addModule(BASE + 'sounds/spessasynth_processor.min.js')])
     const s = new WorkletSynthesizer(c)
     // the synthesiser is quiet by default; the limiter only catches rare peaks
     const gain = new GainNode(c, { gain: 2.6 })
@@ -98,10 +104,10 @@ export class Player {
     if (this.score === s) return
     const pos = this.position()
     this.score = s
-    this.tl = this.timed(s)
+    this.made = undefined
     if (this.playing) {
       this.silence()
-      this.anchor(Math.min(pos, this.tl.duration))
+      this.anchor(Math.min(pos, this.tl!.duration))
     }
     this.mix()
   }
@@ -110,14 +116,16 @@ export class Player {
   }
   /** Changes what is heard, and goes on at the same place. */
   setSound(sound: Sound, recording: Recording | undefined) {
+    // the times as they have been, to find the place again
+    const { score, tl } = this
     if (recording !== this.recording) this.tape = undefined
     this.recording = recording
     this.sound = recording ? sound : 'score'
-    const { score, tl } = this
+    this.made = undefined
     if (!score || !tl) return
     const pos = this.position()
     const i = tl.slots.findLastIndex((s) => s.t <= pos)
-    const now = (this.tl = this.timed(score))
+    const now = this.tl!
     const at = i < 0 ? 0 : Math.min(now.duration, now.slots[i].t + ((pos - tl.slots[i].t) / tl.slots[i].dur) * now.slots[i].dur)
     // the store sets the loop anew, as its times have changed
     this.opts.loop = undefined
@@ -245,6 +253,7 @@ export class Player {
     this.playing = false
     clearInterval(this.timer)
     this.silence()
+    this.onMove()
   }
   seek(t: number) {
     if (this.playing) {
@@ -252,6 +261,7 @@ export class Player {
       this.stopAt = Infinity
       this.anchor(t, this.now() + 0.03)
     } else this.origin = t
+    this.onMove()
   }
   setOptions(o: Partial<PlayOptions>) {
     if (this.playing && (o.speed !== undefined || 'loop' in o)) {

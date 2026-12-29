@@ -75,7 +75,7 @@ export function toggleLoop() {
 export function onKey(e: KeyboardEvent) {
   const s = S.get()
   const t = e.target as HTMLElement
-  if (e.defaultPrevented || s.dialog || s.busy || t.closest('input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable]')) return
+  if (e.defaultPrevented || s.starting || s.dialog || s.busy || t.closest('input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable]')) return
   const mod = e.ctrlKey || e.metaKey
   const k = e.key
   const low = k.toLowerCase()

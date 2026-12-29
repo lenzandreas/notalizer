@@ -3,7 +3,7 @@ import { capoChord, chordLabel } from '../model/chords'
 import { beatTicks, evTicks, isCompound } from '../model/duration'
 import { accidentals } from '../model/accidentals'
 import { drumOf, midiOf, writtenFifths } from '../model/pitch'
-import { keyAt, measureLen, measureOffset, meterAt } from '../model/score'
+import { clefAt, keyAt, measureLen, measureOffset, meterAt } from '../model/score'
 import { numbered, printedLines } from '../model/passes'
 import { asPrinted } from '../model/song-print'
 import { drawn } from '../model/slash'
@@ -50,7 +50,18 @@ export function tabsOf(s: Score, parts?: number[]): Tabs {
 export const staffId = (m: number, part: number, staff: number) => `st-${m}-${part}-${staff}`
 export const tabStaffId = (m: number, part: number) => `tab-${m}-${part}-0`
 
+export interface MeiParts {
+  /** What stands before the bars when the music begins with one of them */
+  open: (from: number) => string
+  /** The bars, with the breaks before them */
+  bars: string[]
+  close: string
+}
 export function toMei(score: Score, o: MeiOptions = {}): string {
+  const { open, bars, close } = meiParts(score, o)
+  return open(0) + bars.join('') + close
+}
+export function meiParts(score: Score, o: MeiOptions = {}): MeiParts {
   const s = drawn(asPrinted(score))
   const parts = s.parts.map((p, i) => ({ p, i })).filter((x) => !o.parts || o.parts.includes(x.i))
   const tabs = o.tabs ?? tabsOf(score, o.parts)
@@ -61,13 +72,11 @@ export function toMei(score: Score, o: MeiOptions = {}): string {
     // tablature alone stands in the place of the notes
     if (tabs.has(i)) staffNo.set(`${i}.tab`, tabs.get(i)!.only ? n : ++n)
   })
-  const key0 = keyAt(s, 0).fifths
-  const meter0 = meterAt(s, 0)
   const multi = parts.length > 1
-  const defs = parts.map(({ p, i }) => {
+  const defs = (from: number) => parts.map(({ p, i }) => {
     const label = multi || p.clefs.length > 1 ? `<label>${esc(p.name)}</label><labelAbbr>${esc(p.abbr)}</labelAbbr>` : ''
-    const fifths = p.percussion ? 0 : writtenFifths(key0, p.transpose)
-    const d = p.clefs.map((c, st) => `<staffDef n="${staffNo.get(`${i}.${st}`)}" lines="5" key.sig="${sig(fifths)}">${p.clefs.length > 1 || tabs.has(i) ? '' : label}<clef ${CLEF[p.measures[0].clefs?.[st] ?? c]}/></staffDef>`).join('')
+    const fifths = p.percussion ? 0 : writtenFifths(keyAt(s, from).fifths, p.transpose)
+    const d = p.clefs.map((_, st) => `<staffDef n="${staffNo.get(`${i}.${st}`)}" lines="5" key.sig="${sig(fifths)}">${p.clefs.length > 1 || tabs.has(i) ? '' : label}<clef ${CLEF[clefAt(p, from, st)]}/></staffDef>`).join('')
     const tab = tabs.get(i)
     const tabDef = tab && `<staffDef n="${staffNo.get(`${i}.tab`)}" lines="${tab.open.length}" notationtype="tab.guitar">${tab.only ? label : ''}<clef shape="TAB" line="5"/>${tab.only ? '' : NO_METER}</staffDef>`
     if (tab) return tab.only ? tabDef : `<staffGrp symbol="${multi ? 'line' : 'bracket'}" bar.thru="true">${label}${d}${tabDef}</staffGrp>`
@@ -90,8 +99,9 @@ export function toMei(score: Score, o: MeiOptions = {}): string {
         printedLines(s, { part: i, staff, voice }).forEach((x, id) => sung.lines.set(id, x))
       }
     })
-  const body = s.measures.map((_, m) => measure(s, m, parts.map((x) => x.i), staffNo, tabs, o, sung)).join('')
-  return `<?xml version="1.0" encoding="UTF-8"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><meiHead><fileDesc><titleStmt><title>${esc(s.title)}</title></titleStmt><pubStmt/></fileDesc></meiHead><music><body><mdiv><score><scoreDef meter.count="${meter0.beats}" meter.unit="${meter0.unit}">${head}<staffGrp ${multi ? 'symbol="bracket" bar.thru="false"' : ''}>${defs.join('')}</staffGrp></scoreDef><section>${body}</section></score></mdiv></body></music></mei>`
+  const bars = s.measures.map((_, m) => measure(s, m, parts.map((x) => x.i), staffNo, tabs, o, sung))
+  const open = (from: number) => `<?xml version="1.0" encoding="UTF-8"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><meiHead><fileDesc><titleStmt><title>${esc(s.title)}</title></titleStmt><pubStmt/></fileDesc></meiHead><music><body><mdiv><score><scoreDef meter.count="${meterAt(s, from).beats}" meter.unit="${meterAt(s, from).unit}">${head}<staffGrp ${multi ? 'symbol="bracket" bar.thru="false"' : ''}>${defs(from).join('')}</staffGrp></scoreDef><section>`
+  return { open, bars, close: '</section></score></mdiv></body></music></mei>' }
 }
 
 /** Size of text in percent. It grows with the distance of the lines, which is wider in tablature. */

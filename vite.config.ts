@@ -2,6 +2,8 @@
 import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
+import path from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { defineConfig, type Plugin } from 'vite'
 
 // language data for reading text in scans, under the fixed names Tesseract asks for
@@ -27,10 +29,37 @@ const offline = (): Plugin => ({
   },
 })
 
+/**
+ * Verovio's module carries its program as text, which browsers would decode and compile again at every start. As a file
+ * of its own they compile it while it loads, and keep the result.
+ */
+const verovio = (): Plugin => ({
+  name: 'verovio',
+  transform(code, id) {
+    if (process.env.VITEST || !/verovio-module\.mjs$/.test(id.split('?')[0])) return
+    const swap = (from: string | RegExp, to: string) => {
+      const next = code.replace(from, () => to)
+      if (next === code) throw new Error('Verovio is built in another way now: see vite.config.ts')
+      code = next
+    }
+    const text = /binaryDecode\(('(?:[^'\\]|\\[\s\S])*')\)/.exec(code)
+    if (!text) throw new Error('Verovio is built in another way now: see vite.config.ts')
+    const file = path.resolve('node_modules/.cache/notalizer/verovio.wasm')
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, Buffer.from(runInNewContext(text[1]) as string, 'latin1'))
+    swap(text[0], '')
+    swap('wasmBinaryFile??=findWasmBinary();', '')
+    swap('await instantiateAsync(0,wasmBinaryFile,info)', 'await start(info)')
+    // servers that do not know the type of the file cannot stream it
+    const start = 'const start=(info)=>WebAssembly.instantiateStreaming(fetch(program),info).catch(async()=>WebAssembly.instantiate(await(await fetch(program)).arrayBuffer(),info));'
+    return { code: `import program from ${JSON.stringify(`${file}?url`)};${start}${code}`, map: null }
+  },
+})
+
 export default defineConfig({
   base: './',
-  plugins: [react(), offline()],
-  worker: { format: 'es' },
+  plugins: [react(), verovio(), offline()],
+  worker: { format: 'es', plugins: () => [verovio()] },
   build: { target: 'es2022', chunkSizeWarningLimit: 9000 },
   optimizeDeps: { exclude: ['verovio'], include: ['tesseract.js', '@coderline/alphatab/core', 'jspdf', 'pdf-lib', 'svg2pdf.js', 'pdfjs-dist'] },
   test: { environment: 'jsdom', include: ['tests/**/*.test.ts'], testTimeout: 60000 },

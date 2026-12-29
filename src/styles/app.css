@@ -201,6 +201,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 @keyframes blink { from { opacity: 1; } to { opacity: 0.35; } }
 .overlay .playhead { width: 2px; margin-left: 4px; background: #d4491fb0; border-radius: 1px; }
 .ghost { position: absolute; width: 0; height: 0; color: #d4491f; }
+.ghost.written { color: #0b7285; }
 .ghost svg { overflow: visible; position: absolute; left: -1em; top: -4em; width: 4em; height: 8em; fill: none; stroke: currentColor; stroke-linecap: round; }
 .ghost span { position: absolute; left: 9px; bottom: calc(1em + 2px); font: 600 11px 'Figtree Variable', sans-serif; white-space: nowrap; color: #fff; background: #1b2528d0; padding: 1px 5px; border-radius: 4px; }
 .ghost span.below { bottom: auto; top: calc(1em + 2px); }

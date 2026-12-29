@@ -3,9 +3,9 @@ import { player } from '../../audio/player'
 import { set, state, toast, type State } from './state'
 
 export function syncLoop() {
-  const tl = player.timeline
   const l = state.loop
-  if (!l || !tl) return player.setOptions({ loop: undefined })
+  const tl = l && player.timeline
+  if (!tl) return player.setOptions({ loop: undefined })
   const a = tl.slots.find((s) => s.m === l[0])
   const b = tl.slots.find((s) => s.m === l[1] && s.t >= (a?.t ?? 0))
   player.setOptions({ loop: a && b ? [a.t, b.t + b.dur] : undefined })

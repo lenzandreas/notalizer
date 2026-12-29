@@ -1,5 +1,6 @@
 import type { Score } from '../model/types'
 import type { EngraveOptions, Engraving } from './engrave'
+import type { Drawing, Patch } from './sheet'
 
 let worker: Worker | undefined
 let next = 1
@@ -11,7 +12,8 @@ function drop(reason: string) {
   for (const w of waiting.values()) w.no(new Error(reason))
   waiting.clear()
 }
-function send<T>(msg: object): Promise<T> {
+/** Starts the engraving engine, so that it is ready when it is needed. */
+export function warmUp() {
   if (!worker) {
     worker = new Worker(new URL('./engrave.worker.ts', import.meta.url), { type: 'module' })
     worker.onmessage = (e: MessageEvent<{ id: number; result?: never; error?: string; broken?: boolean }>) => {
@@ -23,6 +25,9 @@ function send<T>(msg: object): Promise<T> {
     }
     worker.onerror = (e) => drop(e.message || 'The engraving engine failed to start.')
   }
+}
+function send<T>(msg: object): Promise<T> {
+  warmUp()
   const id = next++
   return new Promise<T>((ok, no) => {
     waiting.set(id, { ok: ok as never, no })
@@ -30,4 +35,6 @@ function send<T>(msg: object): Promise<T> {
   })
 }
 export const engraveAsync = (score: Score, options: EngraveOptions = {}) => send<Engraving>({ score, options })
+/** For the screen: all of the score, or only its changed lines where that is possible */
+export const drawAsync = (score: Score, options: EngraveOptions, screen: 'all' | 'changes') => send<Drawing | Patch>({ score, options, screen })
 export const textToMei = (abc: string) => send<string>({ abc })
