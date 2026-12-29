@@ -4,7 +4,7 @@ import { clockOf, setClock } from './heard'
 import { CLEF_MID, diaOf, keyAlter, midiOf, pitchFromDia, spellMidi, transposeName, transposePitch, transposition, writtenFifths } from './pitch'
 import { clefAt, emptyMeasure, findChord, findEvent, findEvents, fullRest, graceNote, iterVoice, keyAt, measureLen, measureOffset, meterAt, neighbour, newPart, note, rest, tempoAt, uid, voiceOf, type Instrument, type Pos } from './score'
 import { putSlash, setSlashMap, slashMap } from './slash'
-import { PPQ, type Artic, type Base, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Loc, type Meter, type Note, type Part, type PartMeasure, type Pitch, type Score, type Span, type Syllable, type Tuplet } from './types'
+import { PPQ, type Artic, type Base, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Loc, type Meter, type Note, type Part, type PartMeasure, type Pitch, type Score, type Span, type Tuplet } from './types'
 
 /** The finest notes that are written */
 const FINE = PPQ / 16
@@ -501,16 +501,6 @@ export function setBeam(s: Score, ids: string[], beam: Ev['beam']) {
 }
 
 // ---------- lyrics & chords ----------
-export function setLyric(s: Score, evId: string, verse: number, syl: Syllable | null) {
-  const e = findEvent(s, evId)?.ev
-  if (!e) return
-  const ly = [...(e.lyrics ?? [])]
-  while (ly.length <= verse) ly.push(null)
-  ly[verse] = syl
-  while (ly.length && !ly[ly.length - 1]) ly.pop()
-  if (ly.length) e.lyrics = ly
-  else delete e.lyrics
-}
 export function putChord(s: Score, part: number, m: number, tick: number, c: Omit<ChordSym, 'id' | 'tick'> | null): string | undefined {
   const pm = s.parts[part].measures[m]
   const old = pm.chords.find((x) => x.tick === tick)

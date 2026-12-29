@@ -1,7 +1,7 @@
 import { chordLabel } from '../src/model/chords'
 import { clearEvents, makeTuplet, putChord, setAlter, toggleSpan, writeAt } from '../src/model/edit'
-import { instrument, newScore, note } from '../src/model/score'
-import type { Ev, Score } from '../src/model/types'
+import { findEvent, instrument, newScore, note } from '../src/model/score'
+import type { Ev, Score, Syllable } from '../src/model/types'
 import { PPQ } from '../src/model/types'
 import { amazingGrace } from '../src/model/demos'
 import { parseChord } from '../src/model/chords'
@@ -77,3 +77,14 @@ export function richScore(): Score {
 export const sung = (lines: string[], lang?: Lang): Sung[] => breaths(lines.map((x) => toSyllables(x, lang).filter((y) => y !== null)))
 /** A melody of one part */
 export const WHOLE: PartOf[] = [{ at: 0, cost: 0, end: 0 }]
+/** Puts a syllable under a note, or takes it away */
+export function setLyric(s: Score, evId: string, verse: number, syl: Syllable | null) {
+  const e = findEvent(s, evId)?.ev
+  if (!e) return
+  const ly = [...(e.lyrics ?? [])]
+  while (ly.length <= verse) ly.push(null)
+  ly[verse] = syl
+  while (ly.length && !ly[ly.length - 1]) ly.pop()
+  if (ly.length) e.lyrics = ly
+  else delete e.lyrics
+}
