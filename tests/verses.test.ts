@@ -13,7 +13,7 @@ import type { Loc, Score } from '../src/model/types'
 import { asSung } from '../src/model/song-import'
 import { asPrinted } from '../src/model/song-print'
 import { openText, writeText } from '../src/model/song-text'
-import { nextSung, versesOf } from '../src/model/verses'
+import { furtherVerses, nextSung, versesOf } from '../src/model/verses'
 import { engrave } from '../src/render/engrave'
 
 const l: Loc = { part: 0, staff: 0, voice: 0 }
@@ -122,5 +122,64 @@ describe('many verses', () => {
       expect(Math.max(...[...p.matchAll(/ y="(\d+)"/g)].map((m) => +m[1]))).toBeLessThan(+high - 2000)
     }
     expect((await engrave(s, { continuous: true, width: 1500 })).pages).toHaveLength(1)
+  })
+})
+describe('verses after the music', () => {
+  /** A repeat with the same words and two endings, as in Der Katzentatzentanz */
+  const cat = () => {
+    const s = tinyScore({ title: 'T', meter: { beats: 2, unit: 4 }, voices: ['D4:8 D4:8 G4:8 G4:8 | A4:8 F4:8 A4:8 C5:8 | G4:4 G4:8 G4:8 | B4:8 G4:8 B4:8 G4:8 | C5:4 G4:8 G4:8 | B4:8 G4:8 E4:8 D4:8 | C4:2'] })
+    Object.assign(s.measures[1], { repeatStart: true })
+    Object.assign(s.measures[3], { volta: [1] })
+    Object.assign(s.measures[4], { volta: [1], repeatEnd: 2 })
+    Object.assign(s.measures[5], { volta: [2] })
+    Object.assign(s.measures[6], { volta: [2] })
+    return s
+  }
+  const line = (who: string, how: string) => `Mit dem ${who} tanz ich nicht, ist mir viel zu ${how}`
+  const verse = (a: string, who: string, how: string) => `${a} ${line(who, how)}\n${line(who, how)}`
+  const song = `${verse('Tat-ze', 'I-gel', 'sta-che-lig')}\n\n${verse('Pfo-te', 'Hams-ter', 'pum-me-lig')}`
+  const labels = (s: Score) => [...toMei(s).matchAll(/<label>([^<]*)<\/label><syl[^>]*>([^<]*)/g)].map((x) => `${x[1]} ${x[2]}`)
+  const after = (s: Score) => furtherVerses(asPrinted(s)).map((v) => `${v.no}. ${v.lines.join(' / ')}`)
+  it('have a line that is sung twice both times, and are counted without repeats that have the same words', () => {
+    const want = [`2. Pfote ${line('Hamster', 'pummelig')} / ${line('Hamster', 'pummelig')}`]
+    for (const n of [1, 2]) {
+      const s = cat()
+      paste(s, song, n)
+      expect([after(s), labels(s)]).toEqual([want, []])
+      // another ending stays under its notes
+      expect(under(asPrinted(s), 1, 5)).toBe('viel zu sta che lig')
+      for (const back of [fromMusicXml(toMusicXml(s)), fromMuseScore(toMuseScore(s))]) expect(after(asSung(back))).toEqual(want)
+    }
+    const s = cat()
+    paste(s, song, 4)
+    expect([after(s), labels(s)]).toEqual([[], ['1. Tat', '2. Pfo', '1. I', '2. Hams']])
+  })
+  it('are counted on from verses in a repeat', () => {
+    const s = houses()
+    paste(s, [V1, V2, C, V1.replaceAll('b', 'h'), V2.replaceAll('d', 'j'), C].join('\n\n'), 2)
+    expect(after(s).map((x) => x.slice(0, 5))).toEqual(['3. ha', '4. ja'])
+    expect(labels(s)).toEqual(['1. ba', '2. da'])
+  })
+  it('need not have the chorus again, nor as many syllables', () => {
+    const tune = () => {
+      const s = tinyScore({ title: 'T', voices: [`${four} | G4:4 A4:4 G4:2 | ${four} | D4:4 E4:4 C4:2 | A4:2 B4:4 A4:4 | C5:2 G4:2 | ${four}`] })
+      s.measures[4].section = 'Chorus'
+      return s
+    }
+    const v = (x: string) => `${x}a ${x}e ${x}i ${x}o ${x}u ${x}y ${x}a,\n${x}e ${x}i ${x}o ${x}a ${x}u ${x}e ${x}y.`
+    const chorus = 'la le li lo lu,\nla le li lo.'
+    const want = ['d', 'f'].map((x, i) => `${i + 2}. ${v(x).replace('\n', ' / ')}`)
+    const [full, less] = [[v('b'), chorus, v('d'), chorus, v('f'), chorus].join('\n\n'), [v('b'), chorus, v('d'), v('f')].join('\n\n')]
+    const s = tune()
+    paste(s, full, 1)
+    expect(after(s)).toEqual(want)
+    // left out by hand, so that the words run on across the end of the melody
+    writeText(s, l, less, { other: 'en' })
+    expect(after(s)).toEqual(want)
+    const other = tune()
+    paste(other, less, 1)
+    expect(after(other)).toEqual(want)
+    paste(other, less.replace('de di do da', 'da'), 1)
+    expect(after(other)).toEqual([want[0].replace('de di do da', 'da'), want[1]])
   })
 })

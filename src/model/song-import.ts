@@ -54,13 +54,17 @@ function fillRepeats(s: Score, at: Loc, lines: number): void {
 }
 /** Verses after the music and words that had no note begin with the next time through; how they are split stays as it was. */
 function addRest(s: Score, at: Loc): void {
-  const typed = parse(s.words?.replaceAll(LOST, '') ?? s.verses?.join('\n\n') ?? '', s.words ? undefined : () => languageOf(s.verses!.join('\n')) ?? 'en')
   s.words &&= s.words.replaceAll(LOST, '')
   const { row } = read(s, at)
-  const partner = common(typed.cells.map(shown), row.cells.map(shown))
+  const letters = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+  const sung = letters(row.cells.filter(said).map(shown).join(''))
+  // a verse can stand under the notes and after the music, but one that only shares words with another is new
+  const verses = s.verses?.filter((v) => !sung.includes(letters(v))) ?? []
+  const typed = parse(s.words ?? verses.join('\n\n'), s.words ? undefined : () => languageOf(verses.join('\n')) ?? 'en')
+  const partner = s.words ? common(typed.cells.map(shown), row.cells.map(shown)) : []
   const there = new Set(partner)
   // the text can have another order than the melody
-  const others = row.cells.filter((_, j) => partner[j] < 0).map(shown)
+  const others = s.words ? row.cells.filter((_, j) => partner[j] < 0).map(shown) : []
   const once = notesIn(rollOut(s, at, 0, 0)).length
   const first = once ? Math.ceil(row.cells.length / once) * once : 0
   const cells = [...row.cells]

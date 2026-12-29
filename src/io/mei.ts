@@ -90,12 +90,12 @@ export function meiParts(score: Score, o: MeiOptions = {}): MeiParts {
   const titleSize = Math.round(Math.max(90, Math.min(190, (190 * room) / (40 * Math.max(1, s.title.length)))))
   const stacked = !!words && !!s.composer && (words.length + s.composer.length + 3) * 20 > room
   const head = `<pgHead>${cell('center', 'top', `${esc(s.title)}${s.subtitle ? `<lb/><rend fontsize="60%">${esc(s.subtitle)}</rend>` : ''}`, `${titleSize}%`)}${cell('left', 'middle', esc(words) + (stacked ? `<lb/>${esc(s.composer)}` : ''))}${cell('right', 'middle', stacked ? '' : esc(s.composer))}${spacer}</pgHead>${s.copyright ? `<pgFoot>${cell('center', 'bottom', esc(s.copyright), '80%')}</pgFoot>` : ''}`
-  const sung: Words = { numbers: new Set(), lines: new Map() }
+  const sung: Words = { numbers: new Map(), lines: new Map() }
   for (const { p, i } of parts)
     p.clefs.forEach((_, staff) => {
       for (const voice of [0, 1]) {
         if (!p.measures.some((pm) => pm.staves[staff][voice]?.some((e) => (e.lyrics?.length ?? 0) > 1))) continue
-        numbered(s, { part: i, staff, voice }).forEach((x) => sung.numbers.add(x))
+        numbered(s, { part: i, staff, voice }).forEach((no, x) => sung.numbers.set(x, no))
         printedLines(s, { part: i, staff, voice }).forEach((x, id) => sung.lines.set(id, x))
       }
     })
@@ -286,7 +286,7 @@ function signs(e: Ev, ctl: string[], staff: number, tab = false) {
 }
 /** Which words have the number of their verse, and the lines they are printed on */
 interface Words {
-  numbers: Set<string>
+  numbers: Map<string, number>
   lines: Map<string, number[]>
 }
 /** Verses are counted from 0 */
@@ -295,8 +295,9 @@ const verses = (e: Ev, words: Words, tab = false) =>
   (e.lyrics ?? [])
     .map((l, i) => {
       if (!l) return ''
+      const no = words.numbers.get(`${e.id}.${i}`)
       const wp = l.syl === 'begin' ? ' wordpos="i" con="d"' : l.syl === 'middle' ? ' wordpos="m" con="d"' : l.syl === 'end' ? ' wordpos="t"' : ''
-      return `<verse xml:id="${verseId(e.id, i)}" n="${(words.lines.get(e.id)?.[i] ?? i) + 1}">${words.numbers.has(`${e.id}.${i}`) ? `<label>${small(`${i + 1}.`, tab)}</label>` : ''}<syl${wp}>${small(esc(l.text), tab)}</syl></verse>`
+      return `<verse xml:id="${verseId(e.id, i)}" n="${(words.lines.get(e.id)?.[i] ?? i) + 1}">${no ? `<label>${small(`${no}.`, tab)}</label>` : ''}<syl${wp}>${small(esc(l.text), tab)}</syl></verse>`
     })
     .join('')
 function event(e: Ev, accs: Set<string>, look: Look, stem: string, ctl: string[], staff: number, words: Words): string {
