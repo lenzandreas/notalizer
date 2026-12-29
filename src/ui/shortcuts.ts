@@ -1,195 +1,154 @@
-import * as E from '../model/edit'
+/**
+ * All keys of the app in one table: what the help dialog says about them, and what they do. Buttons name their key with
+ * `keys="Ctrl+Z"`, which must be one of the table. Keys while words are typed are in `score/EntryField` and `panels/LyricsPanel`.
+ */
+import { respell, toggleTie } from '../model/edit'
 import type { Base, Step } from '../model/types'
 import { openLyrics, print } from './actions'
 import * as S from './store'
 
-/** Shown in the help dialog. */
-export const HELP: [string, [string, string][]][] = [
-  ['Writing notes', [
-    ['N', 'Start or stop writing'],
-    ['A – G', 'Write a note'],
-    ['Shift + A – G', 'Add a note to the chord'],
-    ['0 or R', 'Write a rest'],
-    ['1 – 6', 'Whole, half, quarter, 8th, 16th, 32nd'],
-    ['.', 'Dotted'],
-    ['+  −  =', 'Sharp, flat, natural'],
-    ['Alt + 3', 'Triplet (2–7 for others)'],
-    ['Backspace', 'Take back the last note'],
-    ['Shift + click', 'Add a note to the chord on the staff'],
-    ['Hold, then slide', 'Choose the pitch with a finger, enlarged'],
-    ['U or Insert', 'Push later notes back instead of replacing them'],
-    ['Q', 'New pitches, same rhythm'],
-  ]],
-  ['Changing notes', [
-    ['↑ ↓', 'By a semitone'],
-    ['Alt + ↑ ↓', 'By a step in the key'],
-    ['Ctrl + ↑ ↓', 'By an octave'],
-    ['T', 'Tie'],
-    ['S', 'Slur'],
-    ['J', 'Other spelling (F♯ / G♭)'],
-    ['Y', 'Spoken notes, with an x, or sung again'],
-    ['/', 'Grace note; then name it with A – G'],
-    ['< >', 'Crescendo, diminuendo'],
-    ['Delete', 'Clear'],
-  ]],
-  ['Moving and selecting', [
-    ['← →', 'Previous or next note'],
-    ['Ctrl + ← →', 'Previous or next bar'],
-    ['Shift + ← →', 'Extend the selection'],
-    ['Page ↑ ↓', 'Staff above or below'],
-    ['Click in a bar', 'Select the bar'],
-    ['Drag, Shift + click', 'Select several bars and staves'],
-    ['Shift + Page ↑ ↓', 'Extend to the staff above or below'],
-    ['Ctrl + A', 'Select the whole staff, then everything'],
-    ['V', 'Next marked bar'],
-    ['Shift + V', 'Bar is right, on to the next'],
-    ['O', 'Show the scan, or hear the recording it was read from'],
-    ['Esc', 'Stop writing, clear the selection'],
-  ]],
-  ['Chords, words, playback', [
-    ['K', 'Chord symbol at the selection'],
-    ['H', 'Slashes instead of the notes, then with their rhythm, then the notes again'],
-    ['I', 'Tablature below the staff, then alone, then none'],
-    ['X', 'Tablature: play the note on another string'],
-    ['W', 'Tablature: hammer-on or pull-off, slide, bends, none'],
-    ['L', 'Lyrics from the selected note'],
-    ['Insert', 'While typing lyrics: push later words back'],
-    ['Shift + L', 'All the lyrics as a text'],
-    ['Space', 'Play or pause'],
-    ['Shift + Space', 'Play from the start'],
-    ['P', 'Loop the selected bars'],
-    ['M', 'Metronome'],
-    ['Ctrl + Z / Y', 'Undo, redo'],
-    ['Ctrl + C / X / V', 'Copy, cut, paste'],
-    ['Ctrl + D', 'Repeat the selection'],
-    ['Ctrl + P', 'Print'],
-  ]],
-]
-const BASE_KEYS: Record<string, Base> = { 1: 1, 2: 2, 3: 4, 4: 8, 5: 16, 6: 32 }
+/** What a key does; `false` leaves it to the browser. `at` is where the keyboard is. */
+type Run = (s: S.State, at: HTMLElement) => false | void | Promise<void>
+/**
+ * One line of the help and the keys it is about. Keys are named as in `KeyboardEvent.key`, letters in capitals; one that
+ * is not listed with Shift does the same with Shift.
+ */
+const line = <K extends string>(shown: string, help: string, press: Record<K, Run>) => ({ shown, help, press })
+/** Something in the help that is not a key */
+const hint = (shown: string, help: string) => line(shown, help, {} as Record<never, Run>)
+
+const letters = [...'ABCDEFG'] as Step[]
+const each = <T, K extends string>(list: T[], key: (x: T) => K, run: (x: T) => Run) =>
+  Object.fromEntries(list.map((x) => [key(x), run(x)])) as Record<K, Run>
+const length = (base: Base): Run => () => S.setDur(base)
+const step = (by: 1 | -1, more: boolean, bar = false): Run => (_, at) => (at.closest('input[type=range], input[type=radio]') && !bar ? false : S.step(by, more, bar))
+const move = (dir: 1 | -1, how: 'semi' | 'dia'): Run => (s) => (S.hasSel(s) ? S.move(dir, how) : false)
+const insert: Run = (s) => (s.write ? S.setInsert(!s.insert) : false)
+const play = (fromStart: boolean): Run => (_, at) => {
+  if (at.closest('button, input, summary, a') && at.closest('.modal, .panel')) return false
+  if (fromStart) S.stop()
+  void S.togglePlay()
+}
 
 export function toggleLoop() {
   const s = S.get()
   if (s.loop) return S.practice({ loop: undefined })
   S.practice({ loop: S.hasSel(s) ? S.selMeasures() : [0, s.score.measures.length - 1] })
 }
+
+const writing = [
+  line('N', 'Start or stop writing', { N: (s) => S.setWrite(!s.write) }),
+  line('A – G', 'Write a note', each(letters, (x) => x, (x) => () => S.typeLetter(x, false))),
+  line('Shift + A – G', 'Add a note to the chord', each(letters, (x) => `Shift+${x}` as const, (x) => () => S.typeLetter(x, true))),
+  line('0 or R', 'Write a rest', { R: () => S.typeRest(), 0: () => S.typeRest() }),
+  line('1 – 6', 'Whole, half, quarter, 8th, 16th, 32nd', { 1: length(1), 2: length(2), 3: length(4), 4: length(8), 5: length(16), 6: length(32) }),
+  line('.', 'Dotted', { '.': () => S.toggleDots(1) }),
+  line('+  −  =', 'Sharp, flat, natural', { '+': () => S.alter(1), '#': () => S.alter(1), '-': () => S.alter(-1), '=': () => S.alter(0) }),
+  line('Alt + 3', 'Triplet (2–7 for others)', each([2, 3, 4, 5, 6, 7] as const, (n) => `Alt+${n}` as const, (n) => () => S.tuplet(n))),
+  line('Backspace', 'Take back the last note', { Backspace: () => S.backspace() }),
+  hint('Shift + click', 'Add a note to the chord on the staff'),
+  hint('Hold, then slide', 'Choose the pitch with a finger, enlarged'),
+  line('U or Insert', 'Push later notes back instead of replacing them', { U: insert, Insert: insert }),
+  line('Q', 'New pitches, same rhythm', { Q: (s) => (s.repitch ? S.setWrite(false) : S.setRepitch(true)) }),
+] as const
+const changing = [
+  line('↑ ↓', 'By a semitone', { ArrowUp: move(1, 'semi'), ArrowDown: move(-1, 'semi') }),
+  line('Alt + ↑ ↓', 'By a step in the key', { 'Alt+ArrowUp': move(1, 'dia'), 'Alt+ArrowDown': move(-1, 'dia') }),
+  line('Ctrl + ↑ ↓', 'By an octave', { 'Ctrl+ArrowUp': () => S.move(1, 'octave'), 'Ctrl+ArrowDown': () => S.move(-1, 'octave') }),
+  line('T', 'Tie', { T: () => S.command((d, ids) => toggleTie(d, ids)) }),
+  line('S', 'Slur', { S: () => S.span('slur') }),
+  line('J', 'Other spelling (F♯ / G♭)', { J: () => S.command((d, ids, n) => respell(d, ids, n)) }),
+  line('Y', 'Spoken notes, with an x, or sung again', { Y: () => S.speak() }),
+  line('/', 'Grace note; then name it with A – G', { '/': () => S.grace() }),
+  line('< >', 'Crescendo, diminuendo', { '<': () => S.span('cresc'), '>': () => S.span('dim') }),
+  line('Delete', 'Clear', { Delete: () => S.remove() }),
+] as const
+const moving = [
+  line('← →', 'Previous or next note', { ArrowLeft: step(-1, false), ArrowRight: step(1, false) }),
+  line('Ctrl + ← →', 'Previous or next bar', { 'Ctrl+ArrowLeft': step(-1, false, true), 'Ctrl+ArrowRight': step(1, false, true) }),
+  line('Shift + ← →', 'Extend the selection', {
+    'Shift+ArrowLeft': step(-1, true),
+    'Shift+ArrowRight': step(1, true),
+    'Ctrl+Shift+ArrowLeft': step(-1, true, true),
+    'Ctrl+Shift+ArrowRight': step(1, true, true),
+  }),
+  line('Page ↑ ↓', 'Staff above or below', { PageUp: () => S.stepStaff(-1, false), PageDown: () => S.stepStaff(1, false) }),
+  hint('Click in a bar', 'Select the bar'),
+  hint('Drag, Shift + click', 'Select several bars and staves'),
+  line('Shift + Page ↑ ↓', 'Extend to the staff above or below', {
+    'Shift+PageUp': () => S.stepStaff(-1, true),
+    'Shift+PageDown': () => S.stepStaff(1, true),
+  }),
+  line('Ctrl + A', 'Select the whole staff, then everything', { 'Ctrl+A': () => S.selectAll() }),
+  line('V', 'Next marked bar', { V: () => S.nextMarked() }),
+  line('Shift + V', 'Bar is right, on to the next', { 'Shift+V': () => S.settle() }),
+  line('O', 'Show the scan, or hear the recording it was read from', { O: () => S.toggleOriginal() }),
+  line('Esc', 'Stop writing, clear the selection', {
+    Escape: (s) => {
+      if (s.write) S.setWrite(false)
+      else S.set({ sel: { kind: 'none' }, entry: undefined })
+      // the browser may leave the full screen with it
+      return false
+    },
+  }),
+] as const
+const rest = [
+  line('K', 'Chord symbol at the selection', { K: () => S.startChord() }),
+  line('H', 'Slashes instead of the notes, then with their rhythm, then the notes again', { H: () => S.nextSlashes() }),
+  line('I', 'Tablature below the staff, then alone, then none', { I: () => S.toggleTab() }),
+  line('X', 'Tablature: play the note on another string', { X: () => S.nextString(1), 'Shift+X': () => S.nextString(-1) }),
+  line('W', 'Tablature: hammer-on or pull-off, slide, bends, none', { W: () => S.nextPlay() }),
+  line('L', 'Lyrics from the selected note', { L: () => S.startLyrics() }),
+  hint('Insert', 'While typing lyrics: push later words back'),
+  line('Shift + L', 'All the lyrics as a text', { 'Shift+L': () => openLyrics() }),
+  line('Space', 'Play or pause', { Space: play(false) }),
+  line('Shift + Space', 'Play from the start', { 'Shift+Space': play(true) }),
+  line('P', 'Loop the selected bars', { P: () => toggleLoop() }),
+  line('M', 'Metronome', { M: (s) => S.practice({ metronome: !s.metronome }) }),
+  line('Ctrl + Z / Y', 'Undo, redo', { 'Ctrl+Z': () => S.undo(), 'Ctrl+Shift+Z': () => S.redo(), 'Ctrl+Y': () => S.redo() }),
+  line('Ctrl + C / X / V', 'Copy, cut, paste', {
+    'Ctrl+C': () => (getSelection()?.toString() ? false : S.copy()),
+    'Ctrl+X': () => S.copy(true),
+    'Ctrl+V': () => S.paste(),
+  }),
+  line('Ctrl + D', 'Repeat the selection', { 'Ctrl+D': () => S.duplicate() }),
+  line('Ctrl + P', 'Print', { 'Ctrl+P': () => print() }),
+] as const
+/** Keys the help does not mention */
+const quiet = line('', '', {
+  '?': () => S.set({ dialog: 'help' }),
+  Home: (s) => S.setCaret({ part: 0, staff: 0, voice: s.voice, m: 0, tick: 0 }),
+  'Ctrl+S': () => S.flush().then(() => S.toast('Saved in this browser. Use Export for a file.')),
+  'Ctrl++': (s) => S.setZoom(s.zoom * 1.15),
+  'Ctrl+=': (s) => S.setZoom(s.zoom * 1.15),
+  'Ctrl+-': (s) => S.setZoom(s.zoom / 1.15),
+  'Ctrl+0': () => S.setZoom(1),
+})
+
+/** Shown in the help dialog. */
+export const HELP = [
+  { name: 'Writing notes', lines: writing },
+  { name: 'Changing notes', lines: changing },
+  { name: 'Moving and selecting', lines: moving },
+  { name: 'Chords, words, playback', lines: rest },
+] as const
+type KeysOf<L> = L extends { press: infer P } ? keyof P & (string | number) : never
+/** A key of the table, such as `T` or `Ctrl+Z` */
+export type Keys = `${KeysOf<(typeof HELP)[number]['lines'][number] | typeof quiet>}`
+
+const TABLE = new Map<string, Run>([...HELP.flatMap((x) => [...x.lines]), quiet].flatMap((l) => Object.entries<Run>(l.press)))
+
+/** Where keys write text */
+const TYPING = 'input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable]'
+
 export function onKey(e: KeyboardEvent) {
   const s = S.get()
-  const t = e.target as HTMLElement
-  if (e.defaultPrevented || s.starting || s.dialog || s.busy || t.closest('input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable]')) return
-  const mod = e.ctrlKey || e.metaKey
-  const k = e.key
-  const low = k.toLowerCase()
-  const done = () => e.preventDefault()
-  if (mod && !e.altKey) {
-    if (low === 'z') return done(), e.shiftKey ? S.redo() : S.undo()
-    if (low === 'y') return done(), S.redo()
-    if (low === 'c' && !getSelection()?.toString()) return done(), S.copy()
-    if (low === 'x') return done(), S.copy(true)
-    if (low === 'v') return done(), S.paste()
-    if (low === 'd') return done(), S.duplicate()
-    if (low === 'a') return done(), S.selectAll()
-    if (low === 'p') return done(), void print()
-    if (low === 's') return done(), void S.flush().then(() => S.toast('Saved in this browser. Use Export for a file.'))
-    if (k === 'ArrowUp' || k === 'ArrowDown') return done(), S.move(k === 'ArrowUp' ? 1 : -1, 'octave')
-    if (k === 'ArrowLeft' || k === 'ArrowRight') return done(), S.step(k === 'ArrowRight' ? 1 : -1, e.shiftKey, true)
-    if (k === '+' || k === '=') return done(), S.setZoom(s.zoom * 1.15)
-    if (k === '-') return done(), S.setZoom(s.zoom / 1.15)
-    if (k === '0') return done(), S.setZoom(1)
-    return
-  }
-  // Alt+digit: tuplet; use the code because Alt changes the character on some layouts
-  if (e.altKey && /^Digit[2-7]$/.test(e.code)) return done(), S.tuplet(Number(e.code[5]))
-  if (k === 'ArrowUp' || k === 'ArrowDown') {
-    if (!S.hasSel(s)) return
-    return done(), S.move(k === 'ArrowUp' ? 1 : -1, e.altKey ? 'dia' : 'semi')
-  }
-  if (e.altKey) return
-  const onButton = !!t.closest('button, input, summary, a')
-  switch (k) {
-    case ' ':
-      if (onButton && t.closest('.modal, .panel')) return
-      done()
-      if (e.shiftKey) S.stop()
-      return void S.togglePlay()
-    case 'ArrowLeft':
-    case 'ArrowRight':
-      if (t.closest('input[type=range], input[type=radio]')) return
-      return done(), S.step(k === 'ArrowRight' ? 1 : -1, e.shiftKey)
-    case 'PageUp':
-    case 'PageDown':
-      return done(), S.stepStaff(k === 'PageDown' ? 1 : -1, e.shiftKey)
-    case 'Home':
-      return done(), S.setCaret({ part: 0, staff: 0, voice: s.voice, m: 0, tick: 0 })
-    case 'Escape':
-      if (s.write) return S.setWrite(false)
-      return S.set({ sel: { kind: 'none' }, entry: undefined })
-    case 'Backspace':
-      return done(), S.backspace()
-    case 'Insert':
-      if (s.write) S.setInsert(!s.insert)
-      return
-    case 'Delete':
-      return done(), S.remove()
-    case '.':
-      return done(), S.toggleDots(1)
-    case '+':
-    case '#':
-      return S.alter(1)
-    case '-':
-      return S.alter(-1)
-    case '=':
-      return S.alter(0)
-    case '<':
-      return S.span('cresc')
-    case '>':
-      return S.span('dim')
-    case '/':
-      return done(), S.grace()
-    case '?':
-      return done(), S.set({ dialog: 'help' })
-    case '0':
-      return S.typeRest()
-  }
-  if (BASE_KEYS[k]) return S.setDur(BASE_KEYS[k])
-  // physical Shift + letter arrives as upper case
-  if (/^[a-g]$/.test(low) && k.length === 1) return done(), S.typeLetter(k.toUpperCase() as Step, e.shiftKey)
-  switch (low) {
-    case 'n':
-      return S.setWrite(!s.write)
-    case 'r':
-      return S.typeRest()
-    case 't':
-      return S.command((d, ids) => E.toggleTie(d, ids))
-    case 's':
-      return S.span('slur')
-    case 'q':
-      return s.repitch ? S.setWrite(false) : S.setRepitch(true)
-    case 'v':
-      return e.shiftKey ? S.settle() : S.nextMarked()
-    case 'o':
-      return S.toggleOriginal()
-    case 'h':
-      return S.nextSlashes()
-    case 'i':
-      return S.toggleTab()
-    case 'w':
-      return S.nextPlay()
-    case 'x':
-      return S.nextString(e.shiftKey ? -1 : 1)
-    case 'u':
-      if (s.write) S.setInsert(!s.insert)
-      return
-    case 'j':
-      return S.command((d, ids, n) => E.respell(d, ids, n))
-    case 'y':
-      return S.speak()
-    case 'k':
-      return done(), S.startChord()
-    case 'l':
-      return done(), e.shiftKey ? openLyrics() : S.startLyrics()
-    case 'm':
-      return S.practice({ metronome: !s.metronome })
-    case 'p':
-      return toggleLoop()
-  }
+  const at = e.target as HTMLElement
+  if (e.defaultPrevented || s.starting || s.dialog || s.busy || at.closest(TYPING)) return
+  let key = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key
+  // by its place, because Alt changes the character on some layouts; digits of the number pad write characters with Alt
+  if (e.altKey) key = /^Digit(\d)$/.exec(e.code)?.[1] ?? (key.length === 1 ? '' : key)
+  const mod = e.altKey ? 'Alt+' : e.ctrlKey || e.metaKey ? 'Ctrl+' : ''
+  const run = (e.shiftKey && TABLE.get(`${mod}Shift+${key}`)) || TABLE.get(mod + key)
+  if (run && run(s, at) !== false) e.preventDefault()
 }

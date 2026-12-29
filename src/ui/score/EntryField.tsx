@@ -154,7 +154,7 @@ export function EntryField({ geo }: { geo: Geometry }) {
           <small>Not a chord name I know</small>
         ) : entry.kind === 'lyric' ? (
           <>
-            <Btn className="labelled" on={insert} tip="New words push the later ones back instead of replacing them (Insert)" onClick={() => S.setInsert(!insert)}>
+            <Btn className="labelled" on={insert} tip="New words push the later ones back instead of replacing them" keys="Insert" onClick={() => S.setInsert(!insert)}>
               <InsertIcon /> Insert
             </Btn>
             <small>Verse {entry.verse + 1}</small>

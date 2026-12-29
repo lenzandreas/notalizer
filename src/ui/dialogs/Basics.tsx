@@ -237,16 +237,16 @@ export function HelpDialog() {
   return (
     <Modal title="Keyboard shortcuts" close={close} wide>
       <div className="help">
-        {HELP.map(([name, rows]) => (
+        {HELP.map(({ name, lines }) => (
           <section key={name}>
             <h3>{name}</h3>
             <dl>
-              {rows.map(([k, t]) => (
-                <div key={k}>
+              {lines.map(({ shown, help }) => (
+                <div key={shown}>
                   <dt>
-                    <kbd>{k}</kbd>
+                    <kbd>{shown}</kbd>
                   </dt>
-                  <dd>{t}</dd>
+                  <dd>{help}</dd>
                 </div>
               ))}
             </dl>
