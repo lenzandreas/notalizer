@@ -120,6 +120,8 @@ progress::-moz-progress-bar { background: var(--accent); }
 .menu button { display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 7px 10px; border-radius: 6px; text-align: left; }
 .menu button:hover { background: var(--hover); }
 .menu button[aria-pressed='true'] { background: var(--wash); color: var(--accent); font-weight: 600; }
+.menu button:disabled { opacity: 0.38; cursor: default; background: none; }
+.menu svg { width: 20px; height: 20px; flex: none; }
 .menu .dyns { display: grid; grid-template-columns: repeat(4, 1fr); border-block: 1px solid var(--line); margin: 4px 0; padding: 4px 0; }
 .menu .dyns button { justify-content: center; padding: 4px; }
 .transport { display: flex; align-items: center; gap: 4px; background: var(--bar); border-top: 1px solid var(--line); padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); }
@@ -160,6 +162,10 @@ progress::-moz-progress-bar { background: var(--accent); }
 /* what a click does while notes are written */
 .guide { display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 14px; background: color-mix(in oklab, var(--warm), var(--bar) 86%); border-bottom: 1px solid var(--line); font-size: 13px; }
 .guide p { flex: 1; min-width: 0; }
+.guide .ways { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius); background: color-mix(in oklab, var(--warm), var(--bar) 74%); }
+.guide .ways .btn { height: 30px; border: 0; background: none; }
+.guide .ways .btn svg { width: 17px; height: 17px; }
+.guide .ways .btn[aria-pressed='true'] { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px #0002; }
 .guide .labelled { flex: none; border-color: var(--line); background: var(--raised); }
 .review .labelled { border-color: var(--line); background: var(--raised); }
 /* the scroll bar always has its place, as for the original above: the lines are fitted to the width, and if it came and went with their height, they would be set again forever */
@@ -177,11 +183,15 @@ progress::-moz-progress-bar { background: var(--accent); }
 .page g.sel.fret path { fill: none; }
 .page g.sel.fret circle[fill='none'] { fill: none; stroke: #0b7285; }
 .page g.sel .slur path { stroke: none; }
+.page .gone > :not(.verse, .syl) { opacity: 0.28; }
+.page .gone.words > * { opacity: 0.28; }
 .page .lit, .page .lit * { color: #d4491f; fill: #d4491f; }
 .page g.dir path[fill='none'] { fill: none; }
 .page g.note, .page g.rest, .page g.mRest, .page g.harm, .page g.fret, .page g.verse, .page g.stanzas { cursor: pointer; }
 .page g.rest, .page g.mRest, .page g.harm, .page g.verse { pointer-events: bounding-box; }
 .desk.writing, .desk.writing .page * { cursor: crosshair; }
+/* a finger would lose the note it began on as soon as that is drawn anew, and the page would scroll */
+.desk.writing .page g.system, .desk.writing .page g.system * { pointer-events: none; }
 .overlay { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; }
 .overlay > * { position: absolute; }
 .overlay .mark { background: #e8a50030; border-top: 3px solid #d08c00; border-radius: 2px; }
@@ -190,8 +200,15 @@ progress::-moz-progress-bar { background: var(--accent); }
 .overlay .caret { width: 3px; border-radius: 2px; background: #d4491f; animation: blink 1.1s steps(2, jump-none) infinite; }
 @keyframes blink { from { opacity: 1; } to { opacity: 0.35; } }
 .overlay .playhead { width: 2px; margin-left: 4px; background: #d4491fb0; border-radius: 1px; }
-.overlay .ghost { border-radius: 50%; background: #d4491f99; rotate: -18deg; }
-.overlay .ghost span { position: absolute; left: 160%; top: -120%; rotate: 18deg; font: 600 11px 'Figtree Variable', sans-serif; color: #fff; background: #1b2528d0; padding: 1px 5px; border-radius: 4px; }
+.ghost { position: absolute; width: 0; height: 0; color: #d4491f; }
+.ghost svg { overflow: visible; position: absolute; left: -1em; top: -4em; width: 4em; height: 8em; fill: none; stroke: currentColor; stroke-linecap: round; }
+.ghost span { position: absolute; left: 9px; bottom: calc(1em + 2px); font: 600 11px 'Figtree Variable', sans-serif; white-space: nowrap; color: #fff; background: #1b2528d0; padding: 1px 5px; border-radius: 4px; }
+.ghost span.below { bottom: auto; top: calc(1em + 2px); }
+.ghost span:empty { display: none; }
+.lens { position: fixed; z-index: 25; overflow: hidden; background: #fff; border: 2px solid #d4491f; border-radius: 14px; box-shadow: var(--shadow); pointer-events: none; }
+.lens > div { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.lens .page { box-shadow: none; }
+.lens b { position: absolute; right: 8px; top: 6px; font-size: 20px; line-height: 1.2; color: #fff; background: #d4491f; padding: 2px 9px; border-radius: 7px; }
 .entry { pointer-events: auto; z-index: 5; }
 .entry input { font-family: 'Notalizer Text', serif; background: #fff; color: #000; border: 2px solid #0d6470; border-radius: 4px; padding: 0 3px; min-height: 0; line-height: 1.25; outline: 0; }
 .entry input.bad { border-color: #a62a17; }
@@ -356,6 +373,11 @@ progress::-moz-progress-bar { background: var(--accent); }
 }
 @media (max-width: 560px) {
   .roomy { display: none !important; }
+  .guide { flex-wrap: wrap; gap: 2px 8px; padding: 4px 8px; }
+  .guide .ways { flex: 1; }
+  .guide .ways .btn { flex: 1; height: 36px; padding: 0 4px; }
+  .guide .ways .btn svg { display: none; }
+  .guide p { order: 1; flex: 1 0 100%; }
   .review .why { display: none; }
   .topbar { padding-inline: 4px; }
   .topbar .title { min-width: 60px; flex: 1; field-sizing: fixed; }
