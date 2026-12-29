@@ -1,3 +1,4 @@
+/** Dialogs: start, new score, export, help, transpose. */
 import { AudioLines, FilePlus2, FolderOpen, Mic, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { FORMATS, SCORE_TYPES, type Format } from '../../io/files'

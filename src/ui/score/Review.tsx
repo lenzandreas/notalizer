@@ -1,10 +1,10 @@
+/** Leads from one marked bar to the next. */
 import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { barNumber } from '../../model/score'
 import * as S from '../store'
 import { useStore } from '../store'
 import { Btn } from '../bits'
 
-/** Leads from one marked bar to the next. */
 export function Review() {
   const s = useStore((x) => x)
   const list = S.marked(s.score)

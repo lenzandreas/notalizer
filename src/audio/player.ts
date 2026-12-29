@@ -1,3 +1,4 @@
+/** Plays the score with the synthesizer, and the recording it came from: `player` is the only one. */
 import type { WorkletSynthesizer } from 'spessasynth_lib'
 import { once } from '../io/once'
 import { chordMidi, transposeChord, type ChordName } from '../model/chords'

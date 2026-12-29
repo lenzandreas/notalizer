@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+/** The worker behind export.ts: plays the score into memory and packs it. */
 import type { Score } from '../model/types'
 import { mp3 } from './mp3'
 import { renderAudio } from './offline'

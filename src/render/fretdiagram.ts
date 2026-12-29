@@ -1,3 +1,4 @@
+/** Chord diagrams as SVG. */
 import { barreOf } from '../model/chords'
 import type { Voicing } from '../model/types'
 

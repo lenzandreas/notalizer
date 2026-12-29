@@ -1,3 +1,4 @@
+/** Icons for music. */
 import type { Base } from '../model/types'
 
 const Svg = ({ children, label }: { children: React.ReactNode; label?: string }) => (

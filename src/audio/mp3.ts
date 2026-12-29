@@ -1,3 +1,4 @@
+/** Packs samples as MP3. */
 import { Mp3Encoder } from '@breezystack/lamejs'
 
 /** MP3 of one or two channels */

@@ -1,3 +1,4 @@
+/** Names of pitches, their place in the staff, keys and transposition. */
 import type { ClefName, Pitch, Step } from './types'
 
 export const STEPS: Step[] = ['C', 'D', 'E', 'F', 'G', 'A', 'B']

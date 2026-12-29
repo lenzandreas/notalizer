@@ -1,3 +1,4 @@
+/** MusicXML → score. The importers for MuseScore, Guitar Pro, MEI and ABC come through here too. */
 import { qualityByXml, qualityOf, QUALITIES } from '../model/chords'
 import { evTicks, exactDur, meterTicks, splitTicks, tempoUnit } from '../model/duration'
 import { DRUMS, midiOf } from '../model/pitch'

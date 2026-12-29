@@ -1,3 +1,5 @@
+/** The score: parts → measures → staves → voices → events (`Ev`) with their notes. Plain data, all times in ticks. */
+
 /** Ticks per quarter note. Divisible by 2^5, 3^2, 5 and 7 so common tuplets stay exact integers. */
 export const PPQ = 10080
 

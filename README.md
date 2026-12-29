@@ -47,8 +47,10 @@ Recording and offline use need `https` or `localhost`. Every change on `main` is
 | `src/transcribe` | From sound to notes and chords |
 | `src/nets` | Running neural networks |
 | `src/audio` | Playback, recording, sound export |
-| `src/ui` | Interface; `store` holds the state and its commands |
+| `src/ui` | Interface; `store` holds the state and its commands, `score` shows the score |
 | `scripts` | Build fonts, sounds and credits in `public` |
 | `tests` | Tests, and [accuracy measurements](tests/README.md) |
+
+[`CLAUDE.md`](CLAUDE.md) explains how the code works and what to change for what, for people and for AI.
 
 Third-party works and their licences are listed in [`public/credits.txt`](public/credits.txt).

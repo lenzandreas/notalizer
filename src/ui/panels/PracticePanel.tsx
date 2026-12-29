@@ -1,3 +1,4 @@
+/** Practice panel: speed, loop, sounds, the original recording. */
 import { Disc3, Trash2, Gauge } from 'lucide-react'
 import { barNumber, tempoAt } from '../../model/score'
 import { Btn, Field, Num, Seg, size, Switch } from '../bits'

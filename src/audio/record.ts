@@ -1,3 +1,4 @@
+/** Sound from the microphone, from a tab or from a file, as mono samples. */
 import type { Recording } from '../transcribe/client'
 
 const WORKLET = `registerProcessor('grab', class extends AudioWorkletProcessor {

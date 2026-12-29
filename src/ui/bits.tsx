@@ -1,3 +1,4 @@
+/** Small parts of the interface that are used everywhere: buttons, menus, fields, dialogs. */
 import { Component, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type RefObject } from 'react'
 import { X } from 'lucide-react'
 import type { Keys } from './shortcuts'

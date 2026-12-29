@@ -1,3 +1,4 @@
+/** The example songs. */
 import { tinyScore } from './tiny'
 import { PPQ, type Score } from './types'
 

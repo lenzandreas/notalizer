@@ -1,3 +1,4 @@
+/** Moving line and highlighted notes during playback. */
 import { useEffect, useRef, type RefObject } from 'react'
 import { player } from '../../audio/player'
 import { evTicks } from '../../model/duration'
@@ -6,7 +7,6 @@ import * as S from '../store'
 import { useStore } from '../store'
 import { reveal, xOfTick, type Geometry, type StaffBox } from './geometry'
 
-/** Moving line and highlighted notes during playback. */
 export function Playhead({ geo, scroller }: { geo: Geometry; scroller: RefObject<HTMLDivElement | null> }) {
   const playing = useStore((s) => s.playing)
   const line = useRef<HTMLDivElement>(null)

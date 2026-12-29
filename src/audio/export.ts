@@ -1,3 +1,4 @@
+/** MP3 and WAV files of a score, made in a worker. */
 import type { Score } from '../model/types'
 import type { AudioJob } from './export.worker'
 import { soundBank } from './player'

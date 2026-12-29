@@ -1,3 +1,4 @@
+/** Lyrics panel: all the words in one text field, see model/song-row.ts. */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { singable } from '../../model/lyrics'

@@ -1,3 +1,4 @@
+/** MIDI files, both ways. */
 import { tempoUnit } from '../model/duration'
 import { buildScore, type RawNote } from '../model/quantize'
 import { meterAt } from '../model/score'

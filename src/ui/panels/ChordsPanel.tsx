@@ -1,3 +1,4 @@
+/** Chords panel, and the editor for one chord symbol. */
 import { Trash2, Volume2 } from 'lucide-react'
 import { player } from '../../audio/player'
 import { capoChord, chordLabel, parseChord, QUALITIES, voicingFor, voicings } from '../../model/chords'

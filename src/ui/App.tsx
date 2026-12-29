@@ -1,3 +1,4 @@
+/** The whole window: bars, panel, score, dialogs, messages, and files dropped on it. */
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { openAny } from './actions'
 import { Guard } from './bits'

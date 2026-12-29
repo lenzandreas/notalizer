@@ -1,3 +1,4 @@
+/** Touch piano: writes notes at the caret (sounding pitch). */
 import { useEffect, useRef } from 'react'
 import * as E from '../model/edit'
 import { midiOf, spellMidi } from '../model/pitch'
@@ -10,7 +11,6 @@ const HIGH = 96
 const KEYS = Array.from({ length: HIGH - LOW + 1 }, (_, i) => LOW + i)
 const WHITE = KEYS.filter((k) => !BLACK.has(k % 12))
 
-/** Touch piano: writes notes at the caret (sounding pitch). */
 export function Piano() {
   const sel = useStore((s) => s.sel)
   const score = useStore((s) => s.score)

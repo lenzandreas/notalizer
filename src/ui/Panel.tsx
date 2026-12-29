@@ -1,3 +1,4 @@
+/** The panel at the side with its tabs. */
 import { Guitar, Headphones, ListMusic, SlidersHorizontal, SquarePen, TypeOutline, X } from 'lucide-react'
 import { Btn } from './bits'
 import * as S from './store'

@@ -1,3 +1,4 @@
+/** Parts panel: instruments, volume, tablature. */
 import { ArrowUpToLine, Trash2, Volume2, VolumeX, Eye } from 'lucide-react'
 import * as E from '../../model/edit'
 import { INSTRUMENTS } from '../../model/score'

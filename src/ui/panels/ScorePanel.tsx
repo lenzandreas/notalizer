@@ -1,3 +1,4 @@
+/** Score panel: titles and how the score looks and sounds. */
 import { FileImage } from 'lucide-react'
 import { beatTicks, meterTicks } from '../../model/duration'
 import * as E from '../../model/edit'
