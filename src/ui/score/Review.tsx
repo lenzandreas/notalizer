@@ -29,10 +29,10 @@ export function Review() {
       <Btn tip="Marked bar before" onClick={() => S.nextMarked(-1)}>
         <ChevronLeft />
       </Btn>
-      <Btn tip="Next marked bar (V)" onClick={() => S.nextMarked()}>
+      <Btn tip="Next marked bar" keys="V" onClick={() => S.nextMarked()}>
         <ChevronRight />
       </Btn>
-      <Btn className="labelled" tip="Take the mark away and go to the next bar (Shift+V)" disabled={at < 0} onClick={() => S.settle(m)}>
+      <Btn className="labelled" tip="Take the mark away and go to the next bar" keys="Shift+V" disabled={at < 0} onClick={() => S.settle(m)}>
         <Check />
         Looks right
       </Btn>

@@ -2,7 +2,8 @@ import { AudioLines, ChevronDown, CircleHelp, Disc3, Download, FileImage, Menu a
 import * as E from '../model/edit'
 import { DYNAMICS, type Artic, type Base } from '../model/types'
 import { openLyrics } from './actions'
-import { Btn, Menu } from './bits'
+import { Btn, Kbd, Menu } from './bits'
+import type { Keys } from './shortcuts'
 import { AccidentalIcon, DotIcon, GraceIcon, HairpinIcon, NoteIcon, RestIcon, SlurIcon, SpokenIcon, TieIcon, TripletIcon, VoicesIcon } from './icons'
 import * as S from './store'
 import { useStore } from './store'
@@ -16,14 +17,14 @@ export function TopBar() {
         <span className="wide-only">Scores</span>
       </Btn>
       <input className="title" aria-label="Title" placeholder="Untitled" value={s.score.title} onChange={(e) => S.edit((d) => void (d.title = e.target.value), { key: 'title' })} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
-      <Btn tip="Undo (Ctrl+Z)" disabled={!s.canUndo} onClick={S.undo}>
+      <Btn tip="Undo" keys="Ctrl+Z" disabled={!s.canUndo} onClick={S.undo}>
         <Undo2 />
       </Btn>
-      <Btn tip="Redo (Ctrl+Y)" disabled={!s.canRedo} onClick={S.redo}>
+      <Btn tip="Redo" keys="Ctrl+Y" disabled={!s.canRedo} onClick={S.redo}>
         <Redo2 />
       </Btn>
       {s.original && (
-        <Btn tip={s.original.places ? 'Compare with the original (O)' : 'Hear the original recording (O)'} className="labelled" on={s.original.places ? s.compare : s.sound !== 'score'} onClick={S.toggleOriginal}>
+        <Btn tip={s.original.places ? 'Compare with the original' : 'Hear the original recording'} keys="O" className="labelled" on={s.original.places ? s.compare : s.sound !== 'score'} onClick={S.toggleOriginal}>
           {s.original.places ? <FileImage /> : <Disc3 />}
           <span className="wide-only">Original</span>
         </Btn>
@@ -41,7 +42,7 @@ export function TopBar() {
         <Download />
         <span className="wide-only">Export</span>
       </Btn>
-      <Btn tip="Keyboard shortcuts (?)" className="roomy" onClick={() => S.set({ dialog: 'help' })}>
+      <Btn tip="Keyboard shortcuts" keys="?" className="roomy" onClick={() => S.set({ dialog: 'help' })}>
         <CircleHelp />
       </Btn>
       <Btn tip={s.dark ? 'Light surroundings' : 'Dark surroundings'} className="roomy" onClick={() => S.setDark(!s.dark)}>
@@ -54,13 +55,13 @@ export function TopBar() {
   )
 }
 
-const DURS: [Base, string][] = [
-  [1, 'Whole note (1)'],
-  [2, 'Half note (2)'],
-  [4, 'Quarter note (3)'],
-  [8, 'Eighth note (4)'],
-  [16, 'Sixteenth note (5)'],
-  [32, 'Thirty-second note (6)'],
+const DURS: [Base, string, Keys][] = [
+  [1, 'Whole note', '1'],
+  [2, 'Half note', '2'],
+  [4, 'Quarter note', '3'],
+  [8, 'Eighth note', '4'],
+  [16, 'Sixteenth note', '5'],
+  [32, 'Thirty-second note', '6'],
 ]
 const ARTICS: [Artic, string][] = [
   ['stacc', 'Staccato'],
@@ -78,7 +79,7 @@ export function NoteBar() {
   const none = !S.hasSel(s)
   return (
     <div className="notebar" role="toolbar" aria-label="Notes">
-      <Btn tip="Write notes (N)" className="pen labelled" on={s.write} onClick={() => S.setWrite(!s.write)}>
+      <Btn tip="Write notes" keys="N" className="pen labelled" on={s.write} onClick={() => S.setWrite(!s.write)}>
         <Pencil />
         <span>Write notes</span>
       </Btn>
@@ -86,25 +87,25 @@ export function NoteBar() {
         <PianoIcon />
       </Btn>
       <i />
-      {DURS.map(([b, tip]) => (
-        <Btn key={b} tip={tip} disabled={s.repitch} on={s.dur === b && !s.repitch} onClick={() => S.setDur(b)}>
+      {DURS.map(([b, tip, keys]) => (
+        <Btn key={b} tip={tip} keys={keys} disabled={s.repitch} on={s.dur === b && !s.repitch} onClick={() => S.setDur(b)}>
           <NoteIcon base={b} />
         </Btn>
       ))}
-      <Btn tip="Dotted (.)" disabled={s.repitch} on={s.dots === 1 && !s.repitch} onClick={() => S.toggleDots(1)}>
+      <Btn tip="Dotted" keys="." disabled={s.repitch} on={s.dots === 1 && !s.repitch} onClick={() => S.toggleDots(1)}>
         <DotIcon n={1} />
       </Btn>
-      <Btn tip="Rest (R)" on={s.write && s.rest} onClick={() => (s.write && !s.repitch ? S.set({ rest: !s.rest }) : S.typeRest())}>
+      <Btn tip="Rest" keys="R" on={s.write && s.rest} onClick={() => (s.write && !s.repitch ? S.set({ rest: !s.rest }) : S.typeRest())}>
         <RestIcon />
       </Btn>
       <i />
-      {([[-1, 'Flat (−)'], [0, 'Natural (=)'], [1, 'Sharp (+)']] as const).map(([a, tip]) => (
-        <Btn key={a} tip={tip} disabled={none && !s.write} on={alt === a && (a !== 0 || s.write)} onClick={() => S.alter(a)}>
+      {([[-1, 'Flat', '-'], [0, 'Natural', '='], [1, 'Sharp', '+']] as const).map(([a, tip, keys]) => (
+        <Btn key={a} tip={tip} keys={keys} disabled={none && !s.write} on={alt === a && (a !== 0 || s.write)} onClick={() => S.alter(a)}>
           <AccidentalIcon alter={a} />
         </Btn>
       ))}
       <i />
-      <Btn tip="Tie to the next note (T)" disabled={none} on={!!ev?.notes.some((n) => n.tie)} onClick={() => S.command((d, ids) => E.toggleTie(d, ids))}>
+      <Btn tip="Tie to the next note" keys="T" disabled={none} on={!!ev?.notes.some((n) => n.tie)} onClick={() => S.command((d, ids) => E.toggleTie(d, ids))}>
         <TieIcon />
       </Btn>
       <i />
@@ -119,16 +120,16 @@ export function NoteBar() {
         }
       >
         <button type="button" disabled={s.repitch || (s.sel.kind !== 'ev' && !s.write)} aria-pressed={!!ev?.tuplet} onClick={() => S.tuplet(3)}>
-          <TripletIcon /> Triplet <kbd>Alt 3</kbd>
+          <TripletIcon /> Triplet <Kbd keys="Alt+3" />
         </button>
         <button type="button" disabled={none} onClick={() => S.span('slur')}>
-          <SlurIcon /> Slur over the selection <kbd>S</kbd>
+          <SlurIcon /> Slur over the selection <Kbd keys="S" />
         </button>
         <button type="button" disabled={s.sel.kind !== 'ev' || !ev?.notes.length} aria-pressed={!!ev?.graces?.length && s.sel.kind === 'ev'} onClick={S.grace}>
-          <GraceIcon /> Grace note before the note <kbd>/</kbd>
+          <GraceIcon /> Grace note before the note <Kbd keys="/" />
         </button>
         <button type="button" disabled={none} aria-pressed={!!ev?.notes.some((n) => n.spoken)} onClick={S.speak}>
-          <SpokenIcon /> Spoken, not sung <kbd>Y</kbd>
+          <SpokenIcon /> Spoken, not sung <Kbd keys="Y" />
         </button>
         <button type="button" aria-pressed={s.voice === 1} onClick={() => switchVoice(s.voice ? 0 : 1)}>
           <VoicesIcon /> Second voice on the same staff
@@ -165,7 +166,7 @@ export function NoteBar() {
         </Btn>
       )}
       <i />
-      <Btn tip="Chord symbol (K)" className="labelled" onClick={S.startChord}>
+      <Btn tip="Chord symbol" keys="K" className="labelled" onClick={S.startChord}>
         <b>Am7</b>
         <span>Chord</span>
       </Btn>
@@ -181,10 +182,10 @@ export function NoteBar() {
         }
       >
         <button type="button" onClick={() => openLyrics()}>
-          All the words as a text <kbd>Shift L</kbd>
+          All the words as a text <Kbd keys="Shift+L" />
         </button>
         <button type="button" onClick={() => S.startLyrics()}>
-          Type note by note <kbd>L</kbd>
+          Type note by note <Kbd keys="L" />
         </button>
       </Menu>
     </div>

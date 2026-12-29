@@ -1,13 +1,31 @@
 import { Component, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode, type RefObject } from 'react'
 import { X } from 'lucide-react'
+import type { Keys } from './shortcuts'
 
 /** Seconds as minutes and seconds */
 export const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 /** Size of a file */
 export const size = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} kB` : `${(n / 1e6).toFixed(1)} MB`)
 
-export function Btn({ on, tip, className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean; tip?: string }) {
-  return <button type="button" className={`btn ${className}`} aria-pressed={on} title={tip} aria-label={tip && typeof p.children !== 'string' ? tip.replace(/ \(.*\)$/, '') : undefined} {...p} />
+const SHOWN: Partial<Record<Keys, string>> = {
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  'Ctrl+ArrowUp': 'Ctrl+↑',
+  'Ctrl+ArrowDown': 'Ctrl+↓',
+  '-': '−',
+  'Ctrl+-': 'Ctrl −',
+  'Ctrl++': 'Ctrl +',
+  Escape: 'Esc',
+}
+/** A key as people read it */
+export const keyName = (keys: Keys) => SHOWN[keys] ?? keys
+export const Kbd = ({ keys }: { keys: Keys }) => <kbd>{keyName(keys).replace('+', ' ')}</kbd>
+
+type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean; tip?: string; keys?: Keys }
+/** A button; `tip` is its tooltip and its name, `keys` the key that does the same. */
+export function Btn({ on, tip, keys, className = '', ...p }: BtnProps) {
+  const name = tip && typeof p.children !== 'string' ? tip.replace(/ \(.*\)$/, '') : undefined
+  return <button type="button" className={`btn ${className}`} aria-pressed={on} title={keys ? `${tip} (${keyName(keys)})` : tip} aria-label={name} {...p} />
 }
 /** Whether the window is like this now, as in the style sheet */
 export function useMedia(query: string): boolean {

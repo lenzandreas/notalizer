@@ -155,7 +155,7 @@ export function Original() {
               <Trash2 size={17} /> Remove the original from this browser ({size(file.data.byteLength)})
             </button>
           </Menu>
-          <Btn tip="Hide the original (O)" onClick={() => S.setCompare(false)}>
+          <Btn tip="Hide the original" keys="O" onClick={() => S.setCompare(false)}>
             <X />
           </Btn>
         </header>

@@ -6,7 +6,7 @@ import { DRUMS, midiOf, pitchLabel } from '../../model/pitch'
 import { landings, placesOf, stringNames, tabOf } from '../../model/tab'
 import type { Ev, Loc, Note, Play } from '../../model/types'
 import { versesOf } from '../../model/verses'
-import { Btn, Row, Switch } from '../bits'
+import { Btn, keyName, Row, Switch } from '../bits'
 import * as S from '../store'
 import { useStore } from '../store'
 
@@ -45,7 +45,7 @@ export function Graces({ ev, chosen }: { ev: Ev; chosen?: string }) {
             {g.notes.map(pitchLabel).join(' ')}
           </Btn>
         ))}
-        <Btn tip="Add a grace note (/)" onClick={S.grace}>
+        <Btn tip="Add a grace note" keys="/" onClick={S.grace}>
           <Plus />
         </Btn>
         {list.some((g) => g.notes.some((n) => n.id === chosen)) && (
@@ -82,7 +82,7 @@ export function Strings({ notes, part }: { notes: Note[]; part: number }) {
           <div key={n.id} className="line wrap">
             {notes.length > 1 && <small>{pitchLabel(n)}</small>}
             {places.map((p) => (
-              <Btn key={p.string} className="labelled" tip={`String ${p.string}, ${p.fret ? `fret ${p.fret}` : 'open'} (X for the next)`} on={now?.string === p.string} onClick={() => S.putString(n.id, p.string)}>
+              <Btn key={p.string} className="labelled" tip={`String ${p.string}, ${p.fret ? `fret ${p.fret}` : 'open'} (${keyName('X')} for the next)`} on={now?.string === p.string} onClick={() => S.putString(n.id, p.string)}>
                 <small>{names[names.length - p.string]}</small> {p.fret}
               </Btn>
             ))}
@@ -111,7 +111,7 @@ export function Playing({ notes, part }: { notes: Note[]; part: number }) {
         if (tab.held.has(n.id)) return <small key={n.id}>The sign goes to the note where the tie starts.</small>
         const to = next.get(n.id)
         const sign = (play: Play, label: string, tip: string) => (
-          <Btn key={play} className="labelled" tip={`${tip} (W for the next sign)`} on={n.play === play} disabled={!to && typeof play !== 'number'} onClick={() => S.putPlay(n.id, n.play === play ? undefined : play)}>
+          <Btn key={play} className="labelled" tip={`${tip} (${keyName('W')} for the next sign)`} on={n.play === play} disabled={!to && typeof play !== 'number'} onClick={() => S.putPlay(n.id, n.play === play ? undefined : play)}>
             {label}
           </Btn>
         )

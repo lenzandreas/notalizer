@@ -93,31 +93,31 @@ export function EditPanel() {
         <section className="edit">
           <div className="line head">
             <h3>{slash === 'beats' ? 'Slashes' : ids.length > 1 ? `${ids.length} selected` : slash && f.ev.notes.length ? 'Slash' : spoken ? 'Spoken note' : f.ev.notes.length ? f.ev.notes.map(pitchLabel).join(' ') : 'Rest'}</h3>
-            <Btn tip="Copy (Ctrl+C)" onClick={() => S.copy()}>
+            <Btn tip="Copy" keys="Ctrl+C" onClick={() => S.copy()}>
               <Copy />
             </Btn>
-            <Btn tip="Cut (Ctrl+X)" onClick={() => S.copy(true)}>
+            <Btn tip="Cut" keys="Ctrl+X" onClick={() => S.copy(true)}>
               <Scissors />
             </Btn>
-            <Btn tip="Paste here (Ctrl+V)" onClick={S.paste}>
+            <Btn tip="Paste here" keys="Ctrl+V" onClick={S.paste}>
               <ClipboardPaste />
             </Btn>
-            <Btn tip="Turn into rests (Delete)" onClick={S.remove}>
+            <Btn tip="Turn into rests" keys="Delete" onClick={S.remove}>
               <Eraser />
             </Btn>
           </div>
           {!slash && (
             <>
               <Row label="Octave">
-                <Btn tip="Octave up (Ctrl+↑)" onClick={() => S.move(1, 'octave')}>
+                <Btn tip="Octave up" keys="Ctrl+ArrowUp" onClick={() => S.move(1, 'octave')}>
                   <ArrowUp />
                 </Btn>
-                <Btn tip="Octave down (Ctrl+↓)" onClick={() => S.move(-1, 'octave')}>
+                <Btn tip="Octave down" keys="Ctrl+ArrowDown" onClick={() => S.move(-1, 'octave')}>
                   <ArrowDown />
                 </Btn>
               </Row>
               {(!spoken || ids.length > 1) && <Row label="Spelling">
-                <Btn className="labelled" tip="Same sound, other note name (J)" aria-label="Same sound, other note name" onClick={() => S.command((d, i, n) => E.respell(d, i, n))}>
+                <Btn className="labelled" tip="Same sound, other note name" keys="J" aria-label="Same sound, other note name" onClick={() => S.command((d, i, n) => E.respell(d, i, n))}>
                   F♯ ⇄ G♭
                 </Btn>
               </Row>}

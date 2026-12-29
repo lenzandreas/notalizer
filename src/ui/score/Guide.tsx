@@ -13,10 +13,10 @@ export function Guide() {
         <Btn className="labelled" tip="New notes replace what is there" aria-label="Replace" on={!insert && !repitch} onClick={() => (repitch ? S.setRepitch(false) : S.setInsert(false))}>
           <NoteIcon base={4} /> Replace
         </Btn>
-        <Btn className="labelled" tip="New notes push the later ones back (U)" aria-label="Insert" on={insert} onClick={() => S.setInsert(true)}>
+        <Btn className="labelled" tip="New notes push the later ones back" keys="U" aria-label="Insert" on={insert} onClick={() => S.setInsert(true)}>
           <InsertIcon /> Insert
         </Btn>
-        <Btn className="labelled" tip="New pitches, same rhythm (Q)" aria-label="Pitch only" on={repitch} onClick={() => S.setRepitch(true)}>
+        <Btn className="labelled" tip="New pitches, same rhythm" keys="Q" aria-label="Pitch only" on={repitch} onClick={() => S.setRepitch(true)}>
           <RepitchIcon /> Pitch only
         </Btn>
       </div>
@@ -27,7 +27,7 @@ export function Guide() {
         </span>
         <span className="touch">Tap, or hold and slide to the right pitch.</span>
       </p>
-      <Btn className="labelled" tip="Stop writing (Esc)" onClick={() => S.setWrite(false)}>
+      <Btn className="labelled" tip="Stop writing" keys="Escape" onClick={() => S.setWrite(false)}>
         Done
       </Btn>
     </div>
