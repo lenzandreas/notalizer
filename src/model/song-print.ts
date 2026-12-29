@@ -35,36 +35,47 @@ export function asPrinted(s: Score): Score {
   const { row, list } = read(s, l)
   const under = linesUnder(s, l)
   const twice = hidden(s, l, list)
-  // whatever has a line too many is text, and a further round as a whole
-  const fresh = (p: Stretch) => p.line >= under && p.notes.some((n) => said(n.ev.lyrics?.[p.line]) && !twice.has(`${n.ev.id}.${p.line}`))
+  // whatever has a line too many is text, and a further round as a whole; another ending has room under its own notes
+  const fresh = (p: Stretch) => p.line >= under && p.notes.some((n) => said(n.ev.lyrics?.[p.line]) && !twice.has(`${n.ev.id}.${p.line}`) && (p.round || !s.measures[n.pos.m].volta))
   const rounds = new Set(list.filter((p) => p.round && fresh(p)).map((p) => p.round))
   const away = new Set(twice)
-  const verses: string[] = []
-  let [at, gap, open, last] = [0, '', false, -1]
+  // as text, a time through is there as a whole, or not at all if an earlier round has it word for word
+  const words = (p: Stretch) => p.notes.map((n) => `${n.ev.id} ${n.ev.lyrics?.[p.line]?.text ?? ''}`).join('\n')
+  const known = (p: Stretch) => list.some((q) => q.round < p.round && q.start === p.start && words(q) === words(p))
+  const found: { text: string; gap: string; round: number; open: boolean }[] = []
+  let [at, gap] = [0, '']
   for (const p of list) {
     const from = at
     at += p.notes.length
     const below = rounds.has(p.round) || fresh(p)
+    const again = below && known(p)
     p.notes.forEach((n, i) => {
       gap += row.breaks.get(from + i) ?? ''
       const x = row.cells[from + i]
-      if (!below || from + i >= row.lost || !said(x) || twice.has(`${n.ev.id}.${p.line}`)) return
+      if (!below || from + i >= row.lost || !said(x)) return
       away.add(`${n.ev.id}.${p.line}`)
-      // an empty line begins a new verse, and so does the melody
-      if (last !== p.round || /\n[^]*\n/.test(gap)) verses.push(x.text.trim())
-      else verses[verses.length - 1] += (gap.includes('\n') ? '\n' : open ? '' : ' ') + x.text.trim()
-      open = goesOn(x)
-      last = p.round
+      if (again) return
+      found.push({ text: x.text.trim(), gap, round: p.round, open: goesOn(x) })
       gap = ''
     })
   }
+  // empty lines part the verses. Without any it is the melody, but not in the middle of a line.
+  const empty = (x: string) => /\n[^]*\n/.test(x)
+  const [anyEmpty, anyLine] = [empty, (x: string) => x.includes('\n')].map((is) => found.some((x, i) => i && is(x.gap)))
+  const verses: string[] = []
+  found.forEach((x, i) => {
+    const before = found[i - 1]
+    const parts = anyEmpty ? empty(x.gap) : x.round !== before?.round && (!anyLine || x.gap.includes('\n'))
+    if (!before || parts) verses.push(x.text)
+    else verses[verses.length - 1] += (x.gap.includes('\n') ? '\n' : before.open ? '' : ' ') + x.text
+  })
   const { part, staff, voice } = l
   const p = s.parts[part]
   const measures = p.measures.map((pm) => {
     if (!pm.staves[staff][voice]?.some((e) => (e.lyrics?.length ?? 0) > 1)) return pm
     const events = pm.staves[staff][voice].map((e) => {
       if (!e.lyrics) return e
-      const lyrics = e.lyrics.slice(0, under).map((x, v) => (away.has(`${e.id}.${v}`) ? null : x))
+      const lyrics = e.lyrics.map((x, v) => (away.has(`${e.id}.${v}`) ? null : x))
       while (lyrics.length && !lyrics[lyrics.length - 1]) lyrics.pop()
       return { ...e, lyrics: lyrics.length ? lyrics : undefined }
     })

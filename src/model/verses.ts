@@ -1,5 +1,5 @@
 /** Songs with several verses: which note comes next, and which verses stand after the music. */
-import { rollOut } from './passes'
+import { rollOut, versesUnder } from './passes'
 import { iterVoice } from './score'
 import type { Loc, Score } from './types'
 
@@ -36,6 +36,6 @@ export const lineAt = (s: Score, m: number): number => (s.measures[m].volta?.[0]
 /** The verses after the music with their numbers */
 export function furtherVerses(s: Score): { no: number; lines: string[] }[] {
   const l = s.verses?.length ? voiceWithWords(s) : undefined
-  const before = l ? versesOf(s, l) : 0
+  const before = l ? versesUnder(s, l) : 0
   return (s.verses ?? []).map((v, i) => ({ no: before + i + 1, lines: v.split('\n').filter((x) => x.trim()) })).filter((v) => v.lines.length)
 }

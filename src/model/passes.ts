@@ -161,21 +161,27 @@ const notesOf = (list: Pass[], start: number, line: number): Slot[] => {
   const same = list.filter((p) => p.start === start)
   return (same.find((p) => p.line === line) ?? same[same.length - 1])?.notes ?? []
 }
-/** The verses that need a number, as event and line: where at least two lines of words begin together */
-export function numbered(s: Score, l: Loc): Set<string> {
-  const out = new Set<string>()
+/** Where the lines of words begin that stand below each other, for each part of the song that has some, and of which verse they are */
+function beginnings(s: Score, l: Loc): { n: Slot; line: number; no: number }[][] {
   const list = passes(s, l)
-  for (const start of new Set(list.map((p) => p.start))) {
-    const first: string[] = []
+  return [...new Set(list.map((p) => p.start))].map((start) => {
     const same = list.filter((p) => p.start === start)
     const lines = Math.max(...same.flatMap((p) => p.notes.map((n) => n.ev.lyrics?.length ?? 0)))
-    for (let v = 0; v < lines; v++) {
-      const n = notesOf(same, start, v).find((x) => !s.measures[x.pos.m].volta && x.ev.lyrics?.[v]?.text)
-      if (n) first.push(`${n.ev.id}.${v}`)
-      // some files have the number in the text
-      if (n && /^\W*\d/.test(n.ev.lyrics![v]!.text)) return new Set()
-    }
-    if (first.length > 1) first.forEach((x) => out.add(x))
-  }
-  return out
+    const all = Array.from({ length: lines }, (_, line) => line).flatMap((line) => {
+      const n = notesOf(same, start, line).find((x) => !s.measures[x.pos.m].volta && x.ev.lyrics?.[line]?.text)
+      return n ? [{ n, line }] : []
+    })
+    // a repeat with the same words is no verse of its own, also when it has another ending
+    const verses = Math.max(1, ...all.map((x) => (x.line % same.length) + 1))
+    return all.map((x) => ({ ...x, no: Math.floor(x.line / same.length) * verses + (x.line % same.length) + 1 }))
+  })
+}
+/** How many verses stand under the notes */
+export const versesUnder = (s: Score, l: Loc): number => Math.max(1, ...beginnings(s, l).flatMap((x) => x.map((y) => y.no)))
+/** The numbers of the verses that need one, by event and line: where at least two lines of words begin together */
+export function numbered(s: Score, l: Loc): Map<string, number> {
+  const all = beginnings(s, l)
+  // some files have the number in the text
+  if (all.flat().some(({ n, line }) => /^\W*\d/.test(n.ev.lyrics![line]!.text))) return new Map()
+  return new Map(all.flatMap((x) => (x.length > 1 ? x.map(({ n, line, no }): [string, number] => [`${n.ev.id}.${line}`, no]) : [])))
 }
