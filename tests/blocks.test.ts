@@ -6,7 +6,7 @@ import * as E from '../src/model/edit'
 import { midiOf, pitchLabel, spellMidi } from '../src/model/pitch'
 import { findEvent, instrument, iterVoice, newScore, note, staffList, validate, voiceOf } from '../src/model/score'
 import { PPQ, type Base, type Pitch, type Score } from '../src/model/types'
-import { dump, richScore } from './helpers'
+import { dump, richScore, setLyric } from './helpers'
 
 const P = (step: Pitch['step'], octave = 4, alter = 0): Pitch => ({ step, octave, alter })
 const L = (part = 0, staff = 0, voice = 0) => ({ part, staff, voice })
@@ -102,7 +102,7 @@ describe('new pitches in the same rhythm', () => {
     const s = newScore({ measures: 2 })
     const first = w(s, L(), 0, 0, 4, P('C'), 1)
     w(s, L(), 0, 3, 2, P('E'))
-    E.setLyric(s, first, 0, { text: 'la', syl: 'single' })
+    setLyric(s, first, 0, { text: 'la', syl: 'single' })
     E.toggleArtic(s, [first], 'acc')
     let r = E.repitch(s, first, [P('G')])!
     expect(r).toMatchObject({ m: 0, tick: 1.5 * PPQ })

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fromMusicXml } from '../src/io/musicxml-read'
 import { toMusicXml } from '../src/io/musicxml-write'
-import { setLyric } from '../src/model/edit'
 import { singable } from '../src/model/lyrics'
 import { passes, printedLines, rollOut } from '../src/model/passes'
 import { validate } from '../src/model/score'
@@ -11,6 +10,7 @@ import { openText, putAt, refit, shiftWords, wordAt, writeText } from '../src/mo
 import { tinyScore } from '../src/model/tiny'
 import type { Loc, Score } from '../src/model/types'
 import { versesOf } from '../src/model/verses'
+import { setLyric } from './helpers'
 
 const l: Loc = { part: 0, staff: 0, voice: 0 }
 const way = { other: 'en' as const }

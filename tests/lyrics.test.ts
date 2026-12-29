@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { setLyric } from '../src/model/edit'
 import { cleanWords, fitWords, isDecoration, singable, toSyllables, wordsAt } from '../src/model/lyrics'
 import { shiftWords } from '../src/model/song-text'
 import { validate } from '../src/model/score'
 import { languageOf, syllables, type Lang } from '../src/model/syllables'
 import { tinyScore } from '../src/model/tiny'
 import type { Score } from '../src/model/types'
-import { sung, WHOLE } from './helpers'
+import { setLyric, sung, WHOLE } from './helpers'
 
 const loc = { part: 0, staff: 0, voice: 0 }
 const under = (s: Score, verse = 0) => singable(s, loc).map(({ ev }) => ev.lyrics?.[verse]?.text ?? '_').join(' ')
