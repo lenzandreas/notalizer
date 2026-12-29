@@ -3,7 +3,7 @@ import { produce, setAutoFreeze } from 'immer'
 import { player } from '../../audio/player'
 import { findChord, findEvent, graceNote, staffList } from '../../model/score'
 import type { Ev, Score } from '../../model/types'
-import { saveEntry } from '../library'
+import { forgetLeft, leaveBehind, saveEntry } from '../library'
 import { rememberOpen, set, state, toast, type Corner, type Sel } from './state'
 import { syncLoop } from './transport'
 
@@ -14,6 +14,8 @@ let future: { score: Score; sel: Sel }[] = []
 let lastKey = ''
 let lastAt = 0
 let dirty = false
+/** Changes are on their way to the library */
+let saving = false
 let saveTimer = 0
 
 /** Whether the last attempt to save failed, which is said only once */
@@ -28,11 +30,13 @@ export function touch(wait = 600) {
 export async function flush() {
   if (!dirty) return
   dirty = false
+  saving = true
   const { id, score } = state
   try {
     const updated = Date.now()
     await saveEntry({ id, title: score.title, updated, score })
     failing = false
+    if (!dirty) forgetLeft(id)
     if (state.id === id) {
       rememberOpen(id)
       set({ stored: { score, updated } })
@@ -41,7 +45,17 @@ export async function flush() {
     if (state.id === id) touch(10000)
     if (!failing) toast('Autosave failed. Save the score as a file to keep your work.', true)
     failing = true
+  } finally {
+    saving = false
   }
+}
+/** Keeps pending changes when the page is left, which does not wait for the library. */
+export function leave() {
+  if (!dirty && !saving) return
+  const { id, score } = state
+  leaveBehind({ id, title: score.title, updated: Date.now(), score })
+  rememberOpen(id)
+  void flush()
 }
 /**
  * Applies an edit as one undo step. Edits with the same non-empty `key` in quick succession are merged.
@@ -112,5 +126,5 @@ export function forget() {
 }
 /** Gives up changes that are not saved yet. */
 export function discard() {
-  dirty = false
+  dirty = saving = false
 }
