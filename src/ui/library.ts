@@ -35,27 +35,36 @@ export interface Picture {
   drawing: Drawing
 }
 type Store = 'scores' | 'originals' | 'pictures'
+/** Open databases. They stay open because a page that is being left has no time to open one before it saves. */
+const opened: Partial<Record<Store, IDBDatabase>> = {}
 // a database for each, so that older versions of the app can still open the scores
 const open = (store: Store) =>
   new Promise<IDBDatabase>((ok, no) => {
     const r = indexedDB.open(store === 'scores' ? 'notalizer' : `notalizer-${store}`, 1)
     r.onupgradeneeded = () => r.result.createObjectStore(store, { keyPath: 'id' })
-    r.onsuccess = () => ok(r.result)
+    r.onsuccess = () => {
+      const db = r.result
+      const drop = () => {
+        db.close()
+        if (opened[store] === db) delete opened[store]
+      }
+      // another window wants to change or delete it, or the browser has closed it
+      db.onversionchange = db.onclose = drop
+      // two may have been opened at the same time
+      if (opened[store]) db.close()
+      ok((opened[store] ??= db))
+    }
     r.onerror = () => no(r.error)
   })
+/** With an open database the work is handed to the browser at once, before this returns. */
 async function run<T>(store: Store, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await open(store)
+  const db = opened[store] ?? (await open(store))
   return new Promise<T>((ok, no) => {
     const tx = db.transaction(store, mode)
     const r = fn(tx.objectStore(store))
-    tx.oncomplete = () => {
-      db.close()
-      ok(r.result)
-    }
-    tx.onerror = tx.onabort = () => {
-      db.close()
-      no(tx.error)
-    }
+    tx.oncomplete = () => ok(r.result)
+    tx.onerror = tx.onabort = () => no(tx.error)
+    if (mode === 'readwrite') tx.commit()
   })
 }
 export const saveEntry = (e: Entry) => run('scores', 'readwrite', (s) => s.put(e))
