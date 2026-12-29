@@ -94,6 +94,7 @@ input[type='range'] { width: 100%; min-width: 0; margin: 0; }
 .seg input:focus-visible + span { outline: 2px solid var(--accent); }
 .line { display: flex; align-items: center; gap: 4px; }
 .line.wrap { flex-wrap: wrap; }
+.slide output { flex: 0 0 46px; text-align: right; font-size: 13px; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { rotate: 1turn; } }
 progress { width: 100%; height: 6px; appearance: none; border: 0; border-radius: 3px; background: var(--hover); overflow: hidden; }

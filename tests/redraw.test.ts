@@ -98,6 +98,7 @@ test('everything is drawn when the lines may be others', async () => {
   await draw(s, {})
   expect(await redraw(copy(s, (d) => E.appendMeasures(d, 1)), {})).toBeUndefined()
   expect(await redraw(copy(s, (d) => void (d.settings.staffSize = 90)), {})).toBeUndefined()
+  expect(await redraw(copy(s, (d) => void (d.settings.lyricsSize = 90)), {})).toBeUndefined()
   expect(await redraw(copy(s, (d) => void (d.title = 'Other')), {})).toBeUndefined()
   expect(await redraw(copy(s, (d) => E.addPart(d, instrument('Flute'))), {})).toBeUndefined()
   expect(await redraw(copy(s, (d) => E.movePitch(d, [last(d, 0), last(d, 10), last(d, 20)], undefined, 1, 'semi')), {})).toBeUndefined()

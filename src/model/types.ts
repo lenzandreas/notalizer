@@ -153,6 +153,12 @@ export interface ScoreSettings {
   capo: number
   tuning: 'guitar' | 'ukulele'
   staffSize: number
+  /** White edge around the pages in mm */
+  margin: number
+  /** Size of the words in percent of the usual one, under the notes and after the music */
+  lyricsSize: number
+  /** Space between the lines of music in percent of the usual one */
+  lineSpace: number
   measureNumbers: boolean
   chordPlayback: 'off' | 'sustain' | 'strum'
   chordProgram: number

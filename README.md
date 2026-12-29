@@ -13,6 +13,7 @@ Write, hear and extract lead sheets in the browser: <https://lenzandreas.github.
 - **Tablature** for guitar, bass and ukulele in any tuning, with fingering, hammer-ons, slides and bends.
 - **Check drafts**: doubtful bars are marked, and the scan, PDF or recording can be compared with the score.
 - **Practise** with real instrument sounds, slower or faster, in loops, with a metronome and single parts muted.
+- **Fit more on a page**: staff, lyrics, line spacing and margins have their own sizes, and one button makes the score just small enough for one or two pages.
 - **Export** PDF, MusicXML, MuseScore, MIDI, MP3, WAV, PNG, SVG, ChordPro and MEI, or print.
 
 MusicXML is the native format. Exported PDFs carry it inside, so they open again without loss.

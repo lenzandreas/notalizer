@@ -41,8 +41,9 @@ function prepare(score: Score, o: EngraveOptions) {
   const s = asPrinted(score)
   const paper = PAPER[s.settings.paper]
   const width = o.continuous && o.width ? o.width / 10 : paper.width
-  const margin = o.continuous ? 60 : 120
-  const edge = o.continuous ? 60 : 110
+  // on the screen a page that is as wide as the window needs no wide margin; on paper there is a little less above and below
+  const margin = o.continuous ? 60 : s.settings.margin * 10
+  const edge = o.continuous ? 60 : margin - 10
   const inline = s.settings.diagrams === 'inline'
   const topList = s.settings.diagrams === 'top' ? usedChords(s, o.parts) : []
   // Verovio's staff is 7.2 mm high in a page measured in 1/10 mm; smaller staves need a larger virtual page
@@ -52,8 +53,10 @@ function prepare(score: Score, o: EngraveOptions) {
   const rows = Math.ceil(topList.length / perRow)
   const tabs = tabsOf(s, o.parts)
   const mei = { tabs, parts: o.parts, diagrams: inline, topSpace: rows && rows * TOP_LINES + 1, headWidth: innerWidth / 10 }
+  const words = { lyricSize: (4.2 * s.settings.lyricsSize) / 100 }
   const layout = {
     ...COMMON,
+    ...words,
     adjustPageWidth: false,
     pageWidth: Math.round(width * 10 * k),
     pageHeight: o.continuous ? 60000 : Math.round(paper.height * 10 * k),
@@ -65,17 +68,16 @@ function prepare(score: Score, o: EngraveOptions) {
     header: 'auto',
     footer: s.copyright ? 'always' : 'none',
     adjustPageHeight: !!o.continuous,
-    spacingSystem: 8,
+    spacingSystem: Math.round((8 * s.settings.lineSpace) / 100),
     spacingStaff: 9,
   } as const
-  return { s, paper, width, inline, topList, k, innerWidth, perRow, tabs, mei, layout }
+  return { s, paper, width, edge, inline, topList, k, innerWidth, perRow, tabs, mei, words, layout }
 }
 const COMMON = {
   scale: 40,
   svgViewBox: true,
   svgHtml5: false,
   svgFormatRaw: true,
-  lyricSize: 4.2,
   lyricTopMinMargin: 3,
   smuflTextFont: 'none',
   condense: 'none',
@@ -87,9 +89,10 @@ export async function engrave(score: Score, o: EngraveOptions = {}): Promise<Eng
 }
 async function layOut(score: Score, o: EngraveOptions) {
   const t = await toolkit()
-  const { s, paper, width, inline, topList, k, innerWidth, perRow, tabs, mei, layout } = prepare(score, o)
+  const { s, paper, width, edge, inline, topList, k, innerWidth, perRow, tabs, mei, words, layout } = prepare(score, o)
   // first pass: everything on one line, to learn how wide each measure wants to be
-  t.setOptions({ ...COMMON, breaks: 'none', header: 'none', footer: 'none', adjustPageWidth: true, adjustPageHeight: true, pageMarginLeft: 0, pageMarginRight: 0 })
+  const bare = { breaks: 'none', header: 'none', footer: 'none', pageMarginLeft: 0, pageMarginRight: 0 } as const
+  t.setOptions({ ...COMMON, ...words, ...bare, adjustPageWidth: true, adjustPageHeight: true })
   t.loadData(toMei(s, { ...mei, breaks: new Map() }))
   const { widths, indent } = measureWidths(t.renderToSVG(1), s.measures.length)
   // chord names do not push notes apart in Verovio, so bars with several of them get more room
@@ -113,7 +116,7 @@ async function layOut(score: Score, o: EngraveOptions) {
   }
   let svgs = load(layout)
   if (!o.continuous && s.measures.some((m, i) => i && m.break === 'page')) {
-    const pageInner = (paper.height * 10 - 220) * k * 10
+    const pageInner = (paper.height * 10 - 2 * edge) * k * 10
     choosePages(s, svgs, breaks, pageInner, tabs)
     svgs = load({ ...layout, breaks: 'encoded' })
   }
@@ -253,7 +256,14 @@ function choosePages(s: Score, svgs: string[], breaks: Map<number, 'system' | 'p
   const starts = [0, ...breaks.keys()]
   // vertical position of every line, and its distance to the next one
   const at = new Map<number, { page: number; y: number; bottom: number }>()
+  // how far the words under a line reach, by its first bar
+  const words = new Map<number, number>()
   svgs.forEach((svg, page) => {
+    for (const [a, b] of blocksIn(svg)) {
+      const block = svg.slice(a, b)
+      const start = START.exec(block)
+      if (start) words.set(+start[1], Math.max(0, ...[...block.matchAll(/<text [^>]*\by="(-?\d+)"/g)].map((x) => +x[1] + 120)))
+    }
     for (const { m, part, y, tab } of staffLines(svg)) {
       const e = at.get(m) ?? { page, y: Infinity, bottom: 0 }
       at.set(m, { page, y: Math.min(e.y, y), bottom: Math.max(e.bottom, y + (tab ? (tabs.get(part)!.open.length - 1) * 315 : 720)) })
@@ -262,12 +272,12 @@ function choosePages(s: Score, svgs: string[], breaks: Map<number, 'system' | 'p
   const pitch = starts.map((m, i) => {
     const a = at.get(m)!
     const b = at.get(starts[i + 1])
-    return b && b.page === a.page ? b.y - a.y : a.bottom - a.y + 1700
+    return b && b.page === a.page ? b.y - a.y : Math.max(a.bottom + 1700, (words.get(m) ?? 0) + 1300) - a.y + ((s.settings.lineSpace - 100) / 100) * 720
   })
   let y = at.get(0)!.y
   starts.forEach((m, i) => {
-    const own = at.get(m)!.bottom - at.get(m)!.y
-    if (i && (s.measures[m].break === 'page' || y + own + 600 > room)) {
+    const own = Math.max(at.get(m)!.bottom + 600, words.get(m) ?? 0) - at.get(m)!.y
+    if (i && (s.measures[m].break === 'page' || y + own > room)) {
       breaks.set(m, 'page')
       y = 900
     }
@@ -374,6 +384,7 @@ function finishTabs(svg: string, s: Score, tabs: Tabs): string {
         if (q) line(q.staff, q.x - r - 330, q.x - r, false)
       }
     }
+  const hyphen = Math.round(3.78 * s.settings.lyricsSize)
   const marked = new Map([...tabs.keys()].flatMap((i) => s.parts[i].measures.flatMap((pm) => pm.staves[0].flatMap((v, vi) => v.map((e) => [e.id, { artics: e.artics, below: vi % 2 > 0 }] as const)))))
   svg = svg.replace(TAB_STAFF, (all, open: string, m: string, part: string, paths: string) => {
     const staff = staves.get(`${m}.${part}`)
@@ -398,8 +409,8 @@ function finishTabs(svg: string, s: Score, tabs: Tabs): string {
       const ys = [...body.matchAll(/ y="(-?\d+)"/g)].map((q) => +q[1])
       return open + articulations(artics, +/ x="(-?\d+)"/.exec(body)![1], below ? Math.min(...ys) - 130 : Math.max(...ys), below) + '</g>'
     })
-    // hyphens between syllables, which are 378 units elsewhere
-    .replace(/font-size="(\d+)px">-</g, (all, n: string) => (+n > 400 ? 'font-size="378px">-<' : all))
+    // hyphens between syllables, which are smaller elsewhere
+    .replace(/font-size="(\d+)px">-</g, (all, n: string) => (+n > hyphen + 22 ? `font-size="${hyphen}px">-<` : all))
     // plain slashes have no rhythm
     .replace(/(<g id="sl-[^"]*" class="tabGrp"[^>]*>\s*)<g [^>]*class="tabDurSym"[^>]*>(?:\s*<g [^>]*class="stem"[^>]*>[\s\S]*?<\/g>)?\s*<\/g>/g, '$1')
 }

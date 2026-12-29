@@ -131,6 +131,28 @@ export function Row({ label, children }: { label: string; children: ReactNode })
     </div>
   )
 }
+interface SlideProps {
+  label: string
+  value: number
+  set: (n: number) => void
+  min: number
+  max: number
+  step?: number
+  unit: string
+}
+/** A slider with its value next to it */
+export function Slide({ label, value, set, unit, ...range }: SlideProps) {
+  return (
+    <Field label={label} row>
+      <span className="line slide">
+        <input type="range" aria-label={label} aria-valuetext={`${value} ${unit}`} {...range} value={value} onChange={(e) => set(Number(e.target.value))} />
+        <output>
+          {value} {unit}
+        </output>
+      </span>
+    </Field>
+  )
+}
 /** Text input that writes through immediately but keeps odd intermediate values local. */
 export function Num({ value, set, min, max, step = 1, label }: { value: number; set: (n: number) => void; min: number; max: number; step?: number; label: string }) {
   const [t, setT] = useState(String(value))

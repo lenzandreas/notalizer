@@ -1,6 +1,8 @@
 /** What several places of the interface start: open, attach, export, print. */
 import { exportScore, isAudio, openFile, type Format, type Opened } from '../io/files'
 import { unlessCancelled } from '../io/cancel'
+import { engraveAsync } from '../render/client'
+import { fitPages, sizesOf } from '../render/fit'
 import { alike } from './places'
 import * as S from './store'
 
@@ -61,6 +63,32 @@ export async function exportAs(format: Format, parts?: number[]) {
     console.error(e)
     S.set({ dialog: null })
     S.toast(message(e, 'The file could not be created.'), true)
+  } finally {
+    S.set({ busy: undefined })
+  }
+}
+/** Makes the score smaller, as far as needed, until what is shown fits on so many pages of paper. */
+export async function fitOn(pages: number) {
+  const { id, score, viewPart } = S.get()
+  const parts = viewPart === null ? undefined : [viewPart]
+  const text = 'Trying sizes'
+  const on = (n: number) => `${n} page${n === 1 ? '' : 's'}`
+  S.set({ busy: { text, x: 0 } })
+  try {
+    const count = async (s: typeof score) => (await engraveAsync(s, { parts })).pages.length
+    const r = await fitPages(score, pages, count, (x) => S.set({ busy: { text, x } }))
+    if (S.get().id !== id) return
+    if (!r.sizes) {
+      const forced = score.measures.some((m, i) => i && m.break === 'page')
+      const advice = forced ? 'Take out page breaks, or make' : 'Make'
+      return S.toast(`This needs ${on(r.pages)} even with small notes, so nothing has changed. ${advice} the sizes smaller by hand.`, true)
+    }
+    if (JSON.stringify(r.sizes) === JSON.stringify(sizesOf(score.settings))) return S.toast(`This already fits on ${on(r.pages)}.`)
+    S.edit((d) => void Object.assign(d.settings, r.sizes))
+    S.toast(`Now on ${on(r.pages)}. Undo brings the old sizes back.`)
+  } catch (e) {
+    console.error(e)
+    S.toast(message(e, 'The pages could not be counted. Set the sizes by hand.'), true)
   } finally {
     S.set({ busy: undefined })
   }

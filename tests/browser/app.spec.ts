@@ -142,6 +142,27 @@ test('exports MusicXML and opens it again', async ({ page }) => {
   await expect(notes(page)).toHaveCount(count)
 })
 
+test('fits the score on one page, and undo brings the sizes back', async ({ page }) => {
+  await empty(page)
+  await page.getByRole('tab', { name: 'Score' }).click()
+  const space = page.getByRole('slider', { name: 'Line spacing' })
+  const pages = page.locator('.pages .page')
+  await expect(pages).toHaveCount(1)
+  // larger notes and spaces until there are two pages
+  await page.getByRole('slider', { name: 'Staff size' }).fill('130')
+  await space.fill('200')
+  await page.getByRole('combobox', { name: 'Bars per line' }).selectOption('2')
+  await expect(pages).toHaveCount(2)
+  await page.getByRole('button', { name: '1 page' }).click()
+  await expect(pages).toHaveCount(1)
+  await expect(space).not.toHaveValue('200')
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(space).toHaveValue('200')
+  await expect(pages).toHaveCount(2)
+  await page.getByRole('button', { name: 'Back to the usual sizes' }).click()
+  await expect(space).toHaveValue('100')
+})
+
 test('keys in an open menu move in the menu, not the notes', async ({ page }) => {
   await example(page)
   await notes(page).nth(3).locator('.notehead').click()
