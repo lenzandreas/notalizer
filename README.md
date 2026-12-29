@@ -33,6 +33,7 @@ npm run dev        # http://localhost:5173
 npm test
 npm run lint
 npm run build      # static files in dist/, for any web server or folder
+npm run test:browser   # needs the build, and once: npx playwright install chromium
 ```
 
 Recording and offline use need `https` or `localhost`. Every change on `main` is published once the tests have passed.

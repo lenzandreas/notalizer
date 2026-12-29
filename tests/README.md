@@ -1,6 +1,6 @@
 # Tests and accuracy
 
-`npm test` runs the tests. Three of them compare with MuseScore and need `/usr/bin/musescore3`.
+`npm test` runs the tests. Three of them compare with MuseScore and need `/usr/bin/musescore3`. `npm run test:browser` runs those in `browser`, with the built app: drawing, mouse, finger, playback.
 
 How well music is read, measured with songs and scores that are not in the repository. Those marked with * were not used for tuning.
 

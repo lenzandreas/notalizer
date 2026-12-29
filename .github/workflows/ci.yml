@@ -21,6 +21,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:browser
       # some tests compare with what MuseScore reads
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musescore3
       - run: npm test

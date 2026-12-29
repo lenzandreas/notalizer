@@ -18,5 +18,5 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   else setTimeout(register, 2000)
   navigator.serviceWorker.controller?.postMessage(import.meta.url)
 }
-// handle for the browser tests
+// handle for trying things out in the console
 if (import.meta.env.DEV) void Promise.all([import('./ui/store'), import('./audio/player')]).then(([store, { player }]) => Object.assign(window, { nz: { ...store, player } }))
