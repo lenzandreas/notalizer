@@ -3,7 +3,7 @@ import { esc } from '../io/xml'
 import { furtherVerses } from '../model/verses'
 import type { Score } from '../model/types'
 
-/** Sizes in the units of the engraver; words under the notes have the same size of letters */
+/** Sizes in the units of the engraver for words of the usual size; those under the notes have the same size of letters */
 const FONT = 405
 const LINE = 510
 const GAP = 420
@@ -57,9 +57,14 @@ function bottomOf(svg: string): number {
 /** The inner coordinates of a page */
 const FRAME = /(<svg [^>]*class="definition-scale"[^>]*viewBox="0 0 )(\d+) (\d+)"|(<svg [^>]*viewBox="0 0 )(\d+) (\d+)("[^>]*class="definition-scale")/
 
-export function addStanzas(pages: string[], s: Score, width: number, continuous?: boolean): string[] {
+export function addStanzas(pages: string[], s: Score, room: number, continuous?: boolean): string[] {
   const list = furtherVerses(s)
   if (!list.length || !pages.length) return pages
+  // everything is laid out in the usual size, on a page that is wider the smaller the words are
+  const f = s.settings.lyricsSize / 100
+  const width = room / f
+  const at = (n: number) => Math.round(n * f)
+  const font = `font-size="${at(FONT)}px" font-family="Notalizer Text"`
   const longest = Math.max(...list.flatMap((v) => v.lines.map(widthOf)))
   const columns = list.length > 1 && longest + INDENT + 300 < width / 2 ? 2 : 1
   const column = width / columns
@@ -69,12 +74,12 @@ export function addStanzas(pages: string[], s: Score, width: number, continuous?
     const left = columns === 1 ? Math.max(0, (width - own - INDENT) / 2) : Math.max(0, (column - own - INDENT) / 2)
     return `<g class="stanzas">${cols
       .map((col, c) => {
-        let y = top + FONT * 0.8
+        let y = top / f + FONT * 0.8
         return col
           .map((b) => {
             const x = Math.round(c * column + left)
-            const text = b.lines.map((l, i) => `<text x="${x + INDENT}" y="${Math.round(y + i * LINE)}" font-size="${FONT}px" font-family="Notalizer Text">${esc(l)}</text>`).join('')
-            const no = b.no ? `<text x="${x + INDENT - 130}" y="${Math.round(y)}" text-anchor="end" font-size="${FONT}px" font-family="Notalizer Text">${b.no}.</text>` : ''
+            const text = b.lines.map((l, i) => `<text x="${at(x + INDENT)}" y="${at(y + i * LINE)}" ${font}>${esc(l)}</text>`).join('')
+            const no = b.no ? `<text x="${at(x + INDENT - 130)}" y="${at(y)}" text-anchor="end" ${font}>${b.no}.</text>` : ''
             y += b.lines.length * LINE + GAP
             return no + text
           })
@@ -93,7 +98,7 @@ export function addStanzas(pages: string[], s: Score, width: number, continuous?
   const start = bottomOf(page) + 900
   if (continuous) {
     const cols = fill(rest, columns, 1e9, true)
-    const more = Math.max(0, start + Math.max(...cols.map(heightOf)) + 2 * margin + (foot ? 900 : 0) - high)
+    const more = Math.max(0, start + Math.max(...cols.map(heightOf)) * f + 2 * margin + (foot ? 900 : 0) - high)
     let svg = put(page, draw(cols, start))
     if (!more) return [...out.slice(0, -1), svg]
     // the page grows, and the footer moves down with its end
@@ -104,12 +109,12 @@ export function addStanzas(pages: string[], s: Score, width: number, continuous?
     return [...out.slice(0, -1), svg]
   }
   const end = high - 2 * margin - (foot ? 700 : 0)
-  const step = (at: number, fresh: boolean) => {
-    const cols = fill(rest, columns, end - at, fresh)
+  const step = (top: number, fresh: boolean) => {
+    const cols = fill(rest, columns, (end - top) / f, fresh)
     rest = rest.slice(cols.flat().length)
     return cols
   }
-  if (end - start > LINE * 2) {
+  if (end - start > LINE * 2 * f) {
     const cols = step(start, false)
     if (cols[0].length) out[out.length - 1] = put(page, draw(cols, start))
   }

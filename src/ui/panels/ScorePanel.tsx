@@ -3,8 +3,9 @@ import { CircleHelp, FileImage } from 'lucide-react'
 import * as E from '../../model/edit'
 import { meterAt } from '../../model/score'
 import type { ScoreSettings } from '../../model/types'
-import { attach } from '../actions'
-import { Btn, Field, pickFile, Seg, Switch } from '../bits'
+import { LINE_STEP, USUAL, type Sizes } from '../../render/fit'
+import { attach, fitOn } from '../actions'
+import { Btn, Field, pickFile, Row, Seg, Slide, Switch } from '../bits'
 import * as S from '../store'
 import { useStore } from '../store'
 import { PickupSelect } from './choices'
@@ -45,9 +46,23 @@ export function ScorePanel() {
       </section>
       <section>
         <h3>Page</h3>
-        <Field label="Staff size" row>
-          <input type="range" min={60} max={130} step={5} value={st.staffSize} onChange={(e) => put({ staffSize: Number(e.target.value) }, 'size')} />
-        </Field>
+        <Row label="Fit on">
+          {[1, 2].map((n) => (
+            <Btn key={n} className="labelled" tip="Make everything smaller, but only as far as needed" onClick={() => void fitOn(n)}>
+              {n === 1 ? '1 page' : '2 pages'}
+            </Btn>
+          ))}
+        </Row>
+        <Slide label="Staff size" value={st.staffSize} min={50} max={130} unit="%" set={(staffSize) => put({ staffSize }, 'size')} />
+        <Slide label="Lyrics size" value={st.lyricsSize} min={60} max={140} unit="%" set={(lyricsSize) => put({ lyricsSize }, 'lyrics-size')} />
+        <Slide label="Line spacing" value={st.lineSpace} min={0} max={200} step={LINE_STEP} unit="%" set={(lineSpace) => put({ lineSpace }, 'line-space')} />
+        <Slide label="Margins" value={st.margin} min={5} max={25} unit="mm" set={(margin) => put({ margin }, 'margin')} />
+        {flow && <p className="tip">The lines fit the window now. Margins show on paper pages, in PDFs and in print.</p>}
+        {Object.entries(USUAL).some(([k, v]) => st[k as keyof Sizes] !== v) && (
+          <Btn className="labelled fill" onClick={() => put(USUAL)}>
+            Back to the usual sizes
+          </Btn>
+        )}
         <Field label="Bars per line" row>
           <select value={st.barsPerLine} onChange={(e) => put({ barsPerLine: Number(e.target.value) })}>
             <option value={0}>Automatic</option>

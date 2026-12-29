@@ -29,7 +29,7 @@ export function richScore(): Score {
   const s = amazingGrace()
   s.subtitle = 'Test & arrangement'
   s.copyright = 'Public domain'
-  Object.assign(s.settings, { capo: 2, swing: 0.6, diagrams: 'inline' })
+  Object.assign(s.settings, { capo: 2, swing: 0.6, diagrams: 'inline', margin: 8, lyricsSize: 85, lineSpace: 50 })
   Object.assign(s.measures[3], { repeatStart: true, section: 'Verse' })
   Object.assign(s.measures[5], { volta: [1] })
   Object.assign(s.measures[6], { volta: [1], repeatEnd: 2 })

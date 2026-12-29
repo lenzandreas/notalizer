@@ -58,7 +58,8 @@ export function EntryField({ geo }: { geo: Geometry }) {
     const own = word(entry.ev)
     const words = own ?? row.flatMap((s) => score.parts[s.part].measures[s.m].staves[s.staff].flat()).map((e) => word(e.id)).find(Boolean)
     x = (own ?? b).x - 4
-    y = words ? words.y - 2 : (sb.tab?.only ? sb.bottom + gap * 1.6 : sb.top + gap * 7) + entry.verse * gap * (sb.tab?.only ? 4.2 : 2.4)
+    const line = gap * (sb.tab?.only ? 4.2 : 2.4) * (score.settings.lyricsSize / 100)
+    y = words ? words.y - 2 : (sb.tab?.only ? sb.bottom + gap * 1.6 : sb.top + gap * 7) + entry.verse * line
   } else {
     const sb = geo.staves.find((s) => s.m === entry.m && s.part === entry.part && s.staff === 0)
     if (!sb) return null

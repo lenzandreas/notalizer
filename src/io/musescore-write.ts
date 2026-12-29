@@ -6,10 +6,10 @@ import { gcd } from '../model/numbers'
 import { asPrinted } from '../model/song-print'
 import { furtherVerses } from '../model/verses'
 import { drumOf, lofOf, midiOf, writtenFifths } from '../model/pitch'
-import { measureLen, meterAt } from '../model/score'
+import { DEFAULT_SETTINGS, measureLen, meterAt } from '../model/score'
 import { drawn } from '../model/slash'
 import { diagramStrings, tabOf, tuningText, type Tab } from '../model/tab'
-import { PPQ, type Artic, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score } from '../model/types'
+import { PPQ, type Artic, type ChordSym, type ClefName, type Ev, type Note, type Part, type Score, type ScoreSettings } from '../model/types'
 import { JUMP_TEXT, TYPE } from './names'
 import { esc, tag } from './xml'
 
@@ -33,11 +33,23 @@ function way(a: Place, b: Place): string {
 const line = (type: string, body: string, from: Place, to: Place) => `<Spanner type="${type}">${body}<next>${way(from, to)}</next></Spanner>`
 const lineEnd = (type: string, from: Place, to: Place) => `<Spanner type="${type}"><prev>${way(to, from)}</prev></Spanner>`
 
+/** Margins, words and space between lines, where they are not the usual ones; MuseScore has its own */
+function sizes({ margin, lyricsSize, lineSpace }: ScoreSettings, wide: number): string {
+  const edge = margin === DEFAULT_SETTINGS.margin ? 15 / 25.4 : margin / 25.4
+  const sides = ['Left', 'Top', 'Bottom'].flatMap((x) => ['Even', 'Odd'].map((y) => tag(`page${y}${x}Margin`, edge.toFixed(3)))).join('')
+  const words = ['Odd', 'Even'].map((x) => tag(`lyrics${x}FontSize`, lyricsSize / 10)).join('')
+  const lines = tag('minSystemDistance', (8.5 * lineSpace) / 100) + tag('maxSystemDistance', (15 * lineSpace) / 100)
+  return tag('pagePrintableWidth', (wide - 2 * edge).toFixed(3)) + sides + (lyricsSize === 100 ? '' : words) + (lineSpace === 100 ? '' : lines)
+}
 export function toMuseScore(score: Score): string {
   const s = drawn(asPrinted(score))
   const tabs = score.parts.map((_, i) => tabOf(score, i))
   const wide = s.settings.paper === 'letter' ? [8.5, 11] : [8.27, 11.69]
-  const style = `<Style><pageWidth>${wide[0]}</pageWidth><pageHeight>${wide[1]}</pageHeight><pagePrintableWidth>${wide[0] - 1.18}</pagePrintableWidth>${s.settings.swing > 0.5 ? `<swingUnit>eighth</swingUnit><swingRatio>${Math.round(s.settings.swing * 100)}</swingRatio>` : ''}${s.settings.measureNumbers ? '' : '<showMeasureNumber>0</showMeasureNumber>'}<Spatium>${((1.75 * s.settings.staffSize) / 100).toFixed(3)}</Spatium></Style>`
+  const { swing, measureNumbers, staffSize } = s.settings
+  const shuffle = swing > 0.5 ? `<swingUnit>eighth</swingUnit><swingRatio>${Math.round(swing * 100)}</swingRatio>` : ''
+  const page = `<pageWidth>${wide[0]}</pageWidth><pageHeight>${wide[1]}</pageHeight>${sizes(s.settings, wide[0])}`
+  const bars = measureNumbers ? '' : '<showMeasureNumber>0</showMeasureNumber>'
+  const style = `<Style>${page}${shuffle}${bars}<Spatium>${((1.75 * staffSize) / 100).toFixed(3)}</Spatium></Style>`
   const meta = Object.entries({ workTitle: s.title, composer: s.composer, lyricist: s.lyricist, copyright: s.copyright, source: '' }).map(([k, v]) => `<metaTag name="${k}">${esc(v)}</metaTag>`)
   let no = 0
   const parts = s.parts.map((p, pi) => {
