@@ -1,6 +1,8 @@
 /** Lists to choose from that several panels and dialogs share. */
+import { pickups } from '../../model/duration'
 import { keyName } from '../../model/pitch'
 import { INSTRUMENTS } from '../../model/score'
+import type { Meter } from '../../model/types'
 
 const KEYS = (minor: boolean) => Array.from({ length: 15 }, (_, i) => ({ fifths: i - 7, minor }))
 const METERS = ['4/4', '3/4', '2/4', '6/8', '2/2', '3/8', '5/4', '7/8', '9/8', '12/8']
@@ -40,6 +42,18 @@ export function MeterSelect({ value, set, none }: { value?: string; set: (m?: { 
       {none && <option value="">{none}</option>}
       {list.map((m) => (
         <option key={m}>{m}</option>
+      ))}
+    </select>
+  )
+}
+export function PickupSelect({ meter, value, set }: { meter: Meter; value?: number; set: (ticks?: number) => void }) {
+  return (
+    <select value={value ?? ''} onChange={(e) => set(Number(e.target.value) || undefined)}>
+      <option value="">None</option>
+      {pickups(meter, value).map(({ ticks, name }) => (
+        <option key={ticks} value={ticks}>
+          {name}
+        </option>
       ))}
     </select>
   )

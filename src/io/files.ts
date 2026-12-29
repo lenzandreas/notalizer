@@ -77,18 +77,19 @@ export function download(data: BlobPart, name: string, type: string) {
 }
 
 export type Format = 'pdf' | 'musicxml' | 'mxl' | 'mscz' | 'midi' | 'mp3' | 'wav' | 'svg' | 'png' | 'chordpro' | 'mei'
-export const FORMATS: { id: Format; name: string; about: string; parts?: boolean }[] = [
-  { id: 'pdf', name: 'PDF', about: 'For printing and sharing. Opens again here without loss.', parts: true },
-  { id: 'mscz', name: 'MuseScore', about: 'Opens directly in MuseScore 3 and 4.' },
-  { id: 'musicxml', name: 'MusicXML', about: 'The full score, for Sibelius, Finale, Dorico and others.' },
-  { id: 'mxl', name: 'Compressed MusicXML', about: 'The same content in a smaller file.' },
-  { id: 'midi', name: 'MIDI', about: 'Notes for music software and keyboards.' },
-  { id: 'mp3', name: 'MP3', about: 'A recording with your mixer settings.' },
-  { id: 'wav', name: 'WAV', about: 'The recording in full quality.' },
-  { id: 'png', name: 'PNG', about: 'One picture per page.', parts: true },
-  { id: 'svg', name: 'SVG', about: 'Vector pictures for web and layout.', parts: true },
-  { id: 'chordpro', name: 'ChordPro', about: 'Lyrics with chords, for songbook apps.' },
-  { id: 'mei', name: 'MEI', about: 'For music research tools.' },
+/** `group` is the heading they stand under in the export dialog */
+export const FORMATS: { id: Format; group: 'Pages' | 'Notes' | 'Sound'; name: string; about: string; parts?: boolean }[] = [
+  { id: 'pdf', group: 'Pages', name: 'PDF', about: 'To share or print later. Opens again here without loss.', parts: true },
+  { id: 'png', group: 'Pages', name: 'PNG', about: 'One picture per page.', parts: true },
+  { id: 'svg', group: 'Pages', name: 'SVG', about: 'Vector pictures for web and layout.', parts: true },
+  { id: 'musicxml', group: 'Notes', name: 'MusicXML', about: 'The full score, for Sibelius, Finale, Dorico and others.' },
+  { id: 'mxl', group: 'Notes', name: 'Compressed MusicXML', about: 'The same content in a smaller file.' },
+  { id: 'mscz', group: 'Notes', name: 'MuseScore', about: 'Opens directly in MuseScore 3 and 4.' },
+  { id: 'midi', group: 'Notes', name: 'MIDI', about: 'Notes for music software and keyboards.' },
+  { id: 'chordpro', group: 'Notes', name: 'ChordPro', about: 'Lyrics with chords, for songbook apps.' },
+  { id: 'mei', group: 'Notes', name: 'MEI', about: 'For music research tools.' },
+  { id: 'mp3', group: 'Sound', name: 'MP3', about: 'A recording with your mixer settings.' },
+  { id: 'wav', group: 'Sound', name: 'WAV', about: 'The recording in full quality.' },
 ]
 const zipOr = (files: Record<string, Uint8Array>, base: string, type: string) => {
   const names = Object.keys(files)

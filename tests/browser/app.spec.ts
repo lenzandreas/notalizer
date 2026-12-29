@@ -142,8 +142,53 @@ test('exports MusicXML and opens it again', async ({ page }) => {
   await expect(notes(page)).toHaveCount(count)
 })
 
+test('keys in an open menu move in the menu, not the notes', async ({ page }) => {
+  await example(page)
+  await notes(page).nth(3).locator('.notehead').click()
+  await expect(heading(page)).toHaveText('A4')
+  const more = page.getByRole('button', { name: 'More for notes' })
+  await more.click()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('button', { name: /^Triplet/ })).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await expect(page.getByRole('button', { name: /^Second voice/ })).toBeFocused()
+  await expect(heading(page)).toHaveText('A4')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Space')
+  await expect(heading(page)).toHaveText('Spoken note')
+  await expect(page.locator('.menu')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
+  await more.click()
+  await page.setViewportSize({ width: 700, height: 800 })
+  await expect(page.locator('.menu')).toHaveCount(0)
+})
+
+for (const width of [768, 1024])
+  test(`nothing is cut off in a window of ${width} pixels`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 })
+    await example(page)
+    expect(await page.locator('.scroller').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
+    expect(await page.locator('.topbar').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
+  })
+
 test.describe('with a finger', () => {
   test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true })
+
+  test('the notes bar shows that there is more of it, and all settings can be reached', async ({ page }) => {
+    await example(page)
+    const bar = page.getByRole('toolbar', { name: 'Notes' })
+    await expect(bar).toHaveAttribute('data-more-right')
+    await expect(bar).not.toHaveAttribute('data-more-left')
+    await bar.evaluate((e) => (e.scrollLeft = e.scrollWidth))
+    await expect(bar).toHaveAttribute('data-more-left')
+    await expect(bar).not.toHaveAttribute('data-more-right')
+    await page.getByRole('button', { name: 'Side panel' }).click()
+    await page.getByRole('tab', { name: 'Score' }).click()
+    await page.getByRole('switch', { name: 'Dark surroundings' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await page.getByRole('button', { name: 'Shortcuts and licences' }).click()
+    await expect(page.getByRole('link', { name: 'Licences' })).toBeVisible()
+  })
 
   test('a tap writes, holding and sliding chooses the pitch', async ({ page }) => {
     await empty(page)

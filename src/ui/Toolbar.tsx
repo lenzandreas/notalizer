@@ -1,9 +1,10 @@
 /** The bar at the top, and the one below it for writing notes. */
 import { AudioLines, ChevronDown, CircleHelp, Disc3, Download, FileImage, Menu as MenuIcon, Mic, Moon, PanelRight, Pencil, PianoIcon, Redo2, Sun, TypeOutline, Undo2 } from 'lucide-react'
+import { useRef } from 'react'
 import * as E from '../model/edit'
 import { DYNAMICS, type Artic, type Base } from '../model/types'
 import { openLyrics } from './actions'
-import { Btn, Kbd, Menu } from './bits'
+import { Btn, Kbd, Menu, useMoreSides } from './bits'
 import type { Keys } from './shortcuts'
 import { AccidentalIcon, DotIcon, GraceIcon, HairpinIcon, NoteIcon, RestIcon, SlurIcon, SpokenIcon, TieIcon, TripletIcon, VoicesIcon } from './icons'
 import * as S from './store'
@@ -78,8 +79,10 @@ export function NoteBar() {
   const one = ev && s.sel.kind === 'ev' ? S.sounding(ev, s.sel.note) : []
   const alt = s.write ? s.alter : one.length === 1 && !one[0].spoken ? one[0].alter : undefined
   const none = !S.hasSel(s)
+  const bar = useRef<HTMLDivElement>(null)
+  useMoreSides(bar)
   return (
-    <div className="notebar" role="toolbar" aria-label="Notes">
+    <div ref={bar} className="notebar" role="toolbar" aria-label="Notes">
       <Btn tip="Write notes" keys="N" className="pen labelled" on={s.write} onClick={() => S.setWrite(!s.write)}>
         <Pencil />
         <span>Write notes</span>
