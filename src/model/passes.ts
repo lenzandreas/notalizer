@@ -4,6 +4,10 @@ import { measureLen } from './score'
 import { playOrder } from './timeline'
 import type { Loc, Score } from './types'
 
+/** A note at one of the times that it is sung, with the line of words it has then */
+export interface Time extends Slot {
+  line: number
+}
 /** A stretch of the song, once through. When it comes again, it has the next line of words. */
 interface Pass {
   /** Its first bar, the same each time it comes */
@@ -48,7 +52,7 @@ function upbeat(s: Score, notes: Slot[], first: number): number {
   return 0
 }
 /** Everything that is sung, in playing order. */
-export function passes(s: Score, l: Loc): Pass[] {
+function inOrder(s: Score, l: Loc): Pass[] {
   const byBar = new Map<number, Slot[]>()
   const every = singable(s, l)
   const lead = opening(s, every[0])
@@ -116,7 +120,8 @@ export function passes(s: Score, l: Loc): Pass[] {
   return all.filter((p) => p.notes.length)
 }
 /** A stretch in the rolled out melody */
-export interface Stretch extends Pass {
+export interface Stretch extends Omit<Pass, 'notes'> {
+  notes: Time[]
   /** How often the whole melody was there before: it starts again if there are more words */
   round: number
 }
@@ -127,15 +132,30 @@ export const MAX_VERSES = 20
  * until there are so many notes, and so many lines of words under each.
  */
 export function rollOut(s: Score, l: Loc, notes: number, lines: number): Stretch[] {
-  const once = passes(s, l)
+  const once = inOrder(s, l)
   const size = once.reduce((n, p) => n + p.notes.length, 0)
   if (!size) return []
   // how many lines each time through the melody needs
   const times = new Map<number, number>()
   for (const p of once) times.set(p.start, Math.max(times.get(p.start) ?? 0, p.line + 1))
   const rounds = Math.min(Math.ceil(MAX_VERSES / Math.max(...times.values())), Math.max(1, Math.ceil(notes / size), Math.ceil(lines / Math.min(...times.values()))))
-  return Array.from({ length: rounds }, (_, round) => once.map((p) => ({ ...p, line: p.line + round * times.get(p.start)!, round }))).flat()
+  // a note that leads into several parts can have the same line in two of them; then it takes one that is free
+  const taken = new Map<string, Set<number>>()
+  const own = (ev: string, line: number) => {
+    const lines = taken.get(ev) ?? new Set()
+    if (lines.has(line)) for (line = 0; lines.has(line); ) line++
+    taken.set(ev, lines.add(line))
+    return line
+  }
+  return Array.from({ length: rounds }, (_, round) =>
+    once.map((p) => {
+      const line = p.line + round * times.get(p.start)!
+      return { ...p, line, round, notes: p.notes.map((n) => ({ ...n, line: own(n.ev.id, line) })) }
+    }),
+  ).flat()
 }
+/** The song once through */
+export const passes = (s: Score, l: Loc): Stretch[] => rollOut(s, l, 0, 0)
 /** The lines on which words are printed, by event: a second ending that has only the words of the second verse needs no empty line. */
 export function printedLines(s: Score, l: Loc): Map<string, number[]> {
   const list = passes(s, l)
@@ -144,7 +164,7 @@ export function printedLines(s: Score, l: Loc): Map<string, number[]> {
   for (const start of new Set(list.map((p) => p.start)))
     for (let v = 0; v < count; v++) {
       const notes = notesOf(list, start, v)
-      if (notes.some((n) => n.ev.lyrics?.[v]?.text)) for (const n of notes) lines.set(n.ev.id, (lines.get(n.ev.id) ?? new Set()).add(v))
+      if (notes.some((n) => n.ev.lyrics?.[n.line]?.text)) for (const n of notes) lines.set(n.ev.id, (lines.get(n.ev.id) ?? new Set()).add(n.line))
     }
   const out = new Map<string, number[]>()
   for (const n of list.flatMap((p) => p.notes)) {
@@ -157,18 +177,18 @@ export function printedLines(s: Score, l: Loc): Map<string, number[]> {
   return out
 }
 /** The notes for a line of words. Further verses than are played go to the end of the last time. */
-const notesOf = (list: Pass[], start: number, line: number): Slot[] => {
+const notesOf = (list: Stretch[], start: number, line: number): Time[] => {
   const same = list.filter((p) => p.start === start)
-  return (same.find((p) => p.line === line) ?? same[same.length - 1])?.notes ?? []
+  return same.find((p) => p.line === line)?.notes ?? same[same.length - 1]?.notes.map((n) => ({ ...n, line })) ?? []
 }
 /** Where the lines of words begin that stand below each other, for each part of the song that has some, and of which verse they are */
-function beginnings(s: Score, l: Loc): { n: Slot; line: number; no: number }[][] {
+function beginnings(s: Score, l: Loc): { n: Time; line: number; no: number }[][] {
   const list = passes(s, l)
   return [...new Set(list.map((p) => p.start))].map((start) => {
     const same = list.filter((p) => p.start === start)
     const lines = Math.max(...same.flatMap((p) => p.notes.map((n) => n.ev.lyrics?.length ?? 0)))
     const all = Array.from({ length: lines }, (_, line) => line).flatMap((line) => {
-      const n = notesOf(same, start, line).find((x) => !s.measures[x.pos.m].volta && x.ev.lyrics?.[line]?.text)
+      const n = notesOf(same, start, line).find((x) => !s.measures[x.pos.m].volta && x.ev.lyrics?.[x.line]?.text)
       return n ? [{ n, line }] : []
     })
     // a repeat with the same words is no verse of its own, also when it has another ending
@@ -182,6 +202,6 @@ export const versesUnder = (s: Score, l: Loc): number => Math.max(1, ...beginnin
 export function numbered(s: Score, l: Loc): Map<string, number> {
   const all = beginnings(s, l)
   // some files have the number in the text
-  if (all.flat().some(({ n, line }) => /^\W*\d/.test(n.ev.lyrics![line]!.text))) return new Map()
-  return new Map(all.flatMap((x) => (x.length > 1 ? x.map(({ n, line, no }): [string, number] => [`${n.ev.id}.${line}`, no]) : [])))
+  if (all.flat().some(({ n }) => /^\W*\d/.test(n.ev.lyrics![n.line]!.text))) return new Map()
+  return new Map(all.flatMap((x) => (x.length > 1 ? x.map(({ n, no }): [string, number] => [`${n.ev.id}.${n.line}`, no]) : [])))
 }

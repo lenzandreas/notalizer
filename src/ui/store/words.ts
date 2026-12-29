@@ -9,7 +9,7 @@ import { hiddenIds } from '../../model/slash'
 import { dropAt, openText, putAt, shiftWords, wordAt } from '../../model/song-text'
 import { languageOf } from '../../model/syllables'
 import { PPQ, type Loc, type Score } from '../../model/types'
-import { lineAt, nextSung, sungLine } from '../../model/verses'
+import { lineAt, nextSung, sungLine, voiceWithWords } from '../../model/verses'
 import { edit } from './history'
 import { selEvent } from './selection'
 import { set, state, toast } from './state'
@@ -25,7 +25,11 @@ function editWords(l: Loc, fn: (d: Score) => void) {
 export function startLyrics(verse?: number) {
   const f = selEvent()
   const hidden = hiddenIds(state.score)
-  const start = f?.ev.notes.length && !hidden.has(f.ev.id) ? f.ev : state.score.parts[f?.pos.part ?? 0].measures.slice(f && hidden.has(f.ev.id) ? f.pos.m : 0).flatMap((m) => m.staves[0][0]).find((e) => e.notes.length && !hidden.has(e.id))
+  // nothing is selected: the part that is shown, or the one with the words
+  const l = f?.pos ?? (state.viewPart === null ? voiceWithWords(state.score) : undefined) ?? { part: state.viewPart ?? 0, staff: 0, voice: 0 }
+  const bars = state.score.parts[l.part].measures.slice(f && hidden.has(f.ev.id) ? f.pos.m : 0)
+  const first = () => bars.flatMap((m) => m.staves[l.staff][l.voice] ?? []).find((e) => e.notes.length && !hidden.has(e.id))
+  const start = f?.ev.notes.length && !hidden.has(f.ev.id) ? f.ev : first()
   if (!start) return toast('Lyrics need notes to attach to.')
   const at = findEvent(state.score, start.id)!
   set({ entry: { kind: 'lyric', ev: start.id, verse: sungLine(state.score, at.pos, start.id, verse ?? (start.lyrics?.[0] ? 0 : lineAt(state.score, at.pos.m))) }, write: false, ...(!state.entry && { insert: false }), sel: { kind: 'ev', a: start.id, b: start.id } })
@@ -61,6 +65,7 @@ export function commitEntry(text: string): boolean {
   const at = findEvent(state.score, e.ev)
   if (!at) return true
   const cur = wordAt(state.score, at.pos, e.ev, e.verse)
+  let ok = true
   const t = text.trim()
   const m = /^(.*?)([-_]?)$/.exec(t)!
   if ((cur?.text ?? '') === m[1] && !m[2]) return true
@@ -68,8 +73,9 @@ export function commitEntry(text: string): boolean {
   editWords(at.pos, (d) => {
     // the sign for a note without a word keeps its place, a word that was deleted does not
     if (!m[1] && !m[2]) dropAt(d, at.pos, e.ev, e.verse)
-    else putAt(d, at.pos, e.ev, e.verse, [m[1] ? { text: m[1], syl: m[2] === '-' ? 'begin' : 'single' } : null], state.insert && !!cur?.text)
+    else ok = putAt(d, at.pos, e.ev, e.verse, [m[1] ? { text: m[1], syl: m[2] === '-' ? 'begin' : 'single' } : null], state.insert && !!cur?.text) || !m[1]
   })
+  if (!ok) toast('This note has no place in the lyrics. Please select it again.', true)
   return true
 }
 /** Several words at once, one syllable for each note from the open field on; they push the later ones back or replace them. */

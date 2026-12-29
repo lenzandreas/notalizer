@@ -1,6 +1,5 @@
 /** Words as other programs and older versions have them, one line for each verse and what comes again only once, for the rolled out melody. */
-import type { Slot } from './lyrics'
-import { rollOut } from './passes'
+import { rollOut, type Time } from './passes'
 import { asPrinted } from './song-print'
 import { common, LOST, notesIn, parse, read, render, said, save, shown, type Cell } from './song-row'
 import { fitted } from './song-text'
@@ -29,24 +28,29 @@ function toSungLines(s: Score, l: Loc): void {
 /** What is the same as the time before is written once; every time through gets its words. */
 function fillRepeats(s: Score, at: Loc, lines: number): void {
   const list = rollOut(s, at, 0, lines)
+  const sung = new Set(list.flatMap((p) => p.notes.map((n) => `${n.ev.id}.${n.line}`)))
   // behind the last words nothing is known
-  const last = list.findLastIndex((p) => p.notes.some((n) => said(n.ev.lyrics?.[p.line]) || (p.line && !p.round && s.measures[n.pos.m].volta && n.ev.lyrics?.some(said))))
+  const last = list.findLastIndex((p) =>
+    p.notes.some((n) => said(n.ev.lyrics?.[n.line]) || (p.line && !p.round && s.measures[n.pos.m].volta && n.ev.lyrics?.some(said))),
+  )
   for (const p of list.slice(0, last + 1)) {
     if (!p.line) continue
-    const ends = new Map<string, Slot[]>()
+    const ends = new Map<string, Time[]>()
     for (const n of p.notes) {
       const key = s.measures[n.pos.m].volta?.join() ?? ''
       ends.set(key, [...(ends.get(key) ?? []), n])
     }
     for (const span of ends.values()) {
-      if (span.some((n) => said(n.ev.lyrics?.[p.line]))) continue
+      if (span.some((n) => said(n.ev.lyrics?.[n.line]))) continue
       const from = Array.from({ length: p.line }, (_, i) => p.line - 1 - i).find((v) => span.some((n) => said(n.ev.lyrics?.[v])))
       if (from === undefined) continue
-      for (const { ev } of span) {
-        if (!said(ev.lyrics?.[from])) continue
+      for (const { ev, line } of span) {
+        if (!said(ev.lyrics?.[from]) || line === from) continue
         const row = [...ev.lyrics!]
-        while (row.length < p.line) row.push(null)
-        row[p.line] = row[from]
+        while (row.length < line) row.push(null)
+        row[line] = row[from]
+        // the only words under a second ending move, others are sung again
+        if (!sung.has(`${ev.id}.${from}`)) row[from] = null
         ev.lyrics = row
       }
     }
@@ -85,7 +89,7 @@ function addRest(s: Score, at: Loc): void {
     gap = ''
   })
   const all = { cells, breaks: row.breaks, lost: cells.length }
-  save(s, at, cells.length > first && once ? fitted(s, all, first, cells.length, rollOut(s, at, cells.length * 1.5 + once, 0), first, languageOf(render(all).text) ?? 'en') : all)
+  save(s, at, cells.length > first && once ? fitted(s, all, first, rollOut(s, at, cells.length * 1.5 + once, 0), languageOf(render(all).text) ?? 'en') : all)
 }
 /** Gives every time through its words, if the song does not have them yet. */
 export function asSung(s: Score): Score {

@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { singable } from '../../model/lyrics'
 import { linesUnder } from '../../model/song-print'
-import { langOf, openText, refit, writeText, type SongText, type Way } from '../../model/song-text'
+import { langOf, openText, refit, writeText, type Misfit, type SongText, type Way } from '../../model/song-text'
 import { LANGS, type Lang } from '../../model/syllables'
 import type { Loc, Score } from '../../model/types'
 import { versesOf, voiceWithWords } from '../../model/verses'
@@ -50,6 +50,15 @@ export function redIn(field: string, { text, red }: Pick<SongText, 'text' | 'red
   while (tail < field.length - head && tail < text.length - head && field[field.length - 1 - tail] === text[text.length - 1 - tail]) tail++
   const by = field.length - text.length
   return red.flatMap(([a, b]): [number, number][] => (b <= head ? [[a, b]] : a >= text.length - tail ? [[a + by, b + by]] : []))
+}
+/** Says how the line and the melody part at the first red word */
+function misfit(off: Misfit): string {
+  if ('says' in off) return `The text has “${off.says}” here, but the melody plays “${off.plays}”.`
+  const { word, by } = off
+  const n = Math.abs(by)
+  const some = `${n} ${n === 1 ? 'syllable' : 'syllables'}`
+  if (by > 0) return `The next part of the melody begins at “${word}”, before the line is over: ${some} too many up to there.`
+  return `“${word}” is still sung to the end of the part before: ${some} too few up to there. Put _ where a note has no word of its own.`
 }
 /** A stretch of typing: the song as it was, so that each letter does not move the words again */
 interface Session {
@@ -230,7 +239,11 @@ export function LyricsPanel() {
           </p>
         ) : red.length ? (
           <p className="error" role="status">
-            The melody repeats where the signs are red, but there are no words for it. Write or paste them there.
+            {status.off ? misfit(status.off) : 'The melody repeats where the signs are red, but there are no words for it. Write or paste them there.'}
+          </p>
+        ) : status.ending ? (
+          <p className="tip">
+            The last {status.ending === 1 ? 'note' : `${status.ending} notes`} of this part {status.ending === 1 ? 'has' : 'have'} no words.
           </p>
         ) : status.open ? (
           <p className="tip">The melody repeats after the last word, and the {status.open} notes there have no words yet.</p>
@@ -257,7 +270,11 @@ export function LyricsPanel() {
               ))}
             </select>
           </Field>
-          <Btn className="labelled fill" tip="Puts all signs _ where the melody wants them" onClick={() => change((d) => refit(d, now.l, way))}>
+          <Btn
+            className="labelled fill"
+            tip="Puts signs _ where the melody wants them, and leaves out those that are there"
+            onClick={() => change((d) => refit(d, now.l, way))}
+          >
             Fit all words to the melody again
           </Btn>
         </section>

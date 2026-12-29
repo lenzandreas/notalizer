@@ -123,7 +123,7 @@ export interface Slot {
   /** 0 on the first beat, 1 on another beat, 2 between beats */
   weak: number
 }
-/** Notes that take a syllable: no rests and no tied continuations. */
+/** Notes that take a syllable: no rests, and tied continuations only if they have a word, so that every word can be found. */
 export function singable(s: Score, l: Loc): Slot[] {
   const out: Slot[] = []
   const all = [...iterVoice(s, l)]
@@ -138,7 +138,7 @@ export function singable(s: Score, l: Loc): Slot[] {
   let rest = 0
   let last: number | undefined
   all.forEach(({ ev, pos, len }, i) => {
-    const cont = ev.notes.length > 0 && ev.notes.every((n) => tied.includes(midiOf(n)))
+    const cont = ev.notes.length > 0 && ev.notes.every((n) => tied.includes(midiOf(n))) && !ev.lyrics?.some((x) => x && /[\p{L}\p{N}&]/u.test(x.text))
     tied = ev.notes.filter((n) => n.tie).map(midiOf)
     if (!ev.notes.length) rest += len / PPQ
     else if (cont) {

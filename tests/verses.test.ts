@@ -54,7 +54,7 @@ describe('playing order', () => {
     const s = tinyScore({ title: 'T', pickup: 10080, voices: ['G3:4 | C4:4 D4:4 E4:4 F4:4 | G4:2. G3:4'] })
     Object.assign(s.measures[1], { repeatStart: true })
     Object.assign(s.measures[2], { repeatEnd: 2 })
-    paste(s, 'the first time we sing\n\nand then once more now')
+    paste(s, 'the first _ time we sing\n\nand then once more now')
     expect([under(s, 0), under(s, 1)]).toEqual(['the first _ time we sing _', '_ then once more now _ and'])
   })
   it('leads the field from ending to ending', () => {

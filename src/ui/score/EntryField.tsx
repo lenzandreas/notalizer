@@ -4,9 +4,8 @@ import { chordLabel } from '../../model/chords'
 import { evTicks } from '../../model/duration'
 import { findEvent, measureLen } from '../../model/score'
 import { verseId } from '../../io/mei'
-import { MAX_VERSES } from '../../model/passes'
 import { wordAt } from '../../model/song-text'
-import { sungLine } from '../../model/verses'
+import { otherLine } from '../../model/verses'
 import { xOfTick, type Geometry } from './geometry'
 import * as S from '../store'
 import { useStore } from '../store'
@@ -136,9 +135,9 @@ export function EntryField({ geo }: { geo: Geometry }) {
             } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
               commit()
-              const verse = Math.min(MAX_VERSES - 1, Math.max(0, entry.verse + (e.key === 'ArrowDown' ? 1 : -1)))
-              const pos = findEvent(score, entry.ev)?.pos
-              S.set({ entry: { ...entry, verse: pos ? sungLine(score, pos, entry.ev, verse) : verse } })
+              const now = S.get().score
+              const pos = findEvent(now, entry.ev)?.pos
+              if (pos) S.set({ entry: { ...entry, verse: otherLine(now, pos, entry.ev, entry.verse, e.key === 'ArrowDown' ? 1 : -1) } })
             } else if ((e.key === 'ArrowLeft' && at0()) || (e.key === 'ArrowRight' && atEnd)) {
               e.preventDefault()
               commit()
