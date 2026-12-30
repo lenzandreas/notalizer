@@ -5,7 +5,6 @@ import { capoChord, chordLabel, voicingFor } from '../model/chords'
 import { keyAt, measureLen } from '../model/score'
 import { chooseLines } from './lines'
 import { articId, diagramStrings, tabId } from '../model/tab'
-import { asPrinted } from '../model/song-print'
 import { voiceWithWords } from '../model/verses'
 import type { Artic, ChordSym, Score } from '../model/types'
 import { meiParts, TAB_DYN, TAB_HELD, TAB_SLASH, tabsOf, toMei, type Tabs } from '../io/mei'
@@ -37,8 +36,7 @@ export const PAPER = { a4: { width: 210, height: 297 }, letter: { width: 216, he
 export const toolkit = once(async () => new VerovioToolkit(await createVerovioModule()))
 
 /** What every way of engraving begins with */
-function prepare(score: Score, o: EngraveOptions) {
-  const s = asPrinted(score)
+function prepare(s: Score, o: EngraveOptions) {
   const paper = PAPER[s.settings.paper]
   const width = o.continuous && o.width ? o.width / 10 : paper.width
   // on the screen a page that is as wide as the window needs no wide margin; on paper there is a little less above and below

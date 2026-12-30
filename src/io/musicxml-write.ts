@@ -7,21 +7,18 @@ import { measureLen, meterAt } from '../model/score'
 import { diagramStrings, tabOf, tuningText, type Sign, type Tab } from '../model/tab'
 import { PPQ, type ChordSym, type Ev, type Note, type Part, type Score, type Slash } from '../model/types'
 import { CLEF, JUMP_TEXT, TYPE } from './names'
-import { asPrinted } from '../model/song-print'
-import { textToKeep } from '../model/song-row'
 import { esc, tag } from './xml'
 
 const ACC: Record<string, string> = { '-2': 'flat-flat', '-1': 'flat', '0': 'natural', '1': 'sharp', '2': 'double-sharp' }
 
-export function toMusicXml(score: Score): string {
-  const s = asPrinted(score)
+export function toMusicXml(s: Score): string {
   const st = s.settings
   const misc = Object.entries({
     diagrams: st.diagrams, capo: st.capo, tuning: st.tuning, staffSize: st.staffSize, margin: st.margin,
     lyricsSize: st.lyricsSize, lineSpace: st.lineSpace, measureNumbers: st.measureNumbers,
     chordPlayback: st.chordPlayback, chordProgram: st.chordProgram, swing: st.swing, paper: st.paper,
-    barsPerLine: st.barsPerLine, subtitle: s.subtitle, 'verses-under': st.verses ?? '', sameWords: st.sameWords || '',
-    verses: (s.verses ?? []).join('\n\n'), words: textToKeep(score),
+    barsPerLine: st.barsPerLine, subtitle: s.subtitle, versesUnder: st.verses ?? '', sameWords: st.sameWords || '',
+    after: s.after ?? '',
   })
     .filter(([, v]) => v !== '')
     .map(([k, v]) => `<miscellaneous-field name="notalizer-${k}">${esc(String(v))}</miscellaneous-field>`)
@@ -205,11 +202,13 @@ function event(s: Score, p: Part, pi: number, e: Ev, ticks: number, staff: numbe
     .map((n, k) => {
       const inn = tiedIn(n)
       const nt = `${inn ? '<tied type="stop"/>' : ''}${n.tie ? '<tied type="start"/>' : ''}${k === 0 ? slurs + tupN + (art ? `<articulations>${art}</articulations>` : '') + (artics.includes('fermata') ? '<fermata/>' : '') : ''}`
-      const ly = k === 0 ? (e.lyrics ?? []).map((l, vi) => (l ? `<lyric number="${vi + 1}"><syllabic>${l.syl}</syllabic><text>${esc(l.text)}</text></lyric>` : '')).join('') : ''
+      const ly = k === 0 ? (e.lyrics ?? []).map((l, vi) => (l?.text ? `<lyric number="${vi + 1}"><syllabic>${l.syl}</syllabic><text>${esc(l.text)}</text></lyric>` : '')).join('') : ''
       return `${chosen(n)}<note>${k ? '<chord/>' : ''}${pitch(n)}<duration>${ticks}</duration>${inn ? '<tie type="stop"/>' : ''}${n.tie ? '<tie type="start"/>' : ''}${inst(n)}${v}${type}${acc(n)}${tm}${head(n)}${stf}${nt ? `<notations>${nt}</notations>` : ''}${ly}</note>`
     })
     .join('')
-  return pre + beam + graces + notes + post
+  // new lines and headings in front of a word
+  const lead = (e.lyrics ?? []).map((l, vi) => (l?.before ? `<?notalizer before-${vi + 1} ${JSON.stringify(l.before).replaceAll('>', '\\u003e')}?>` : '')).join('')
+  return pre + beam + lead + graces + notes + post
 }
 const pitchXml = (n: Note, octaves = 0) => `<pitch><step>${n.step}</step>${n.alter ? `<alter>${n.alter}</alter>` : ''}<octave>${n.octave + octaves}</octave></pitch>`
 /** A string chosen by hand, which the tablature staff does not tell from the others, how the note is played, and what slashes hide */

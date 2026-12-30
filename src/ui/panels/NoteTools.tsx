@@ -5,7 +5,8 @@ import * as E from '../../model/edit'
 import { DRUMS, midiOf, pitchLabel } from '../../model/pitch'
 import { landings, placesOf, stringNames, tabOf } from '../../model/tab'
 import type { Ev, Loc, Note, Play } from '../../model/types'
-import { sungLine, versesOf } from '../../model/verses'
+import { wordAt } from '../../model/song-text'
+import { linesAt, voiceWithWords } from '../../model/verses'
 import { Btn, keyName, Row, Switch } from '../bits'
 import * as S from '../store'
 import { useStore } from '../store'
@@ -14,14 +15,14 @@ import { useStore } from '../store'
 export function Words({ id, pos }: { id: string; pos: Loc }) {
   const score = useStore((s) => s.score)
   const ev = S.findEvent(score, id)?.ev
-  const verses = versesOf(score, pos)
-  if (!ev || !verses) return null
+  const lines = voiceWithWords(score) && linesAt(score, pos, id)
+  if (!ev || !lines?.length) return null
   return (
     <Row label="Words">
-      {Array.from({ length: verses }, (_, v) => v).filter((v) => sungLine(score, pos, ev.id, v) === v).map((v) => (
+      {lines.map((v) => (
         <div className="line verse" key={v}>
           <button type="button" className="word" onClick={() => S.startLyrics(v)} title="Change this syllable">
-            {verses > 1 && <small>{v + 1}.</small>} {ev.lyrics?.[v]?.text || '–'}
+            {lines.length > 1 && <small>{v + 1}.</small>} {wordAt(score, pos, id, v)?.text || '–'}
           </button>
           <Btn tip="These and the following words one note earlier" onClick={() => S.moveWords(id, v, -1)}>
             <ArrowLeft />

@@ -1,4 +1,5 @@
 /** MusicXML → score. The importers for MuseScore, Guitar Pro, MEI and ABC come through here too. */
+import { renewed, type Older } from '../model/older'
 import { qualityByXml, qualityOf, QUALITIES } from '../model/chords'
 import { evTicks, exactDur, meterTicks, splitTicks, tempoUnit } from '../model/duration'
 import { DRUMS, midiOf } from '../model/pitch'
@@ -44,15 +45,17 @@ export function fromMusicXml(src: string): Score {
   const creator = (...types: string[]) => creators.find((c) => types.includes(c.getAttribute('type') ?? ''))?.textContent?.trim() ?? ''
   const own = new Map(kids(kid(ident, 'miscellaneous'), 'miscellaneous-field').map((f) => [f.getAttribute('name') ?? '', f.textContent ?? '']))
   const credits = kids(root, 'credit').map((c) => ({ type: text(c, 'credit-type'), words: kids(c, 'credit-words').map((w) => w.textContent ?? '').join(' ').trim(), size: Math.max(0, ...kids(c, 'credit-words').map((w) => Number(w.getAttribute('font-size')) || 0)) }))
-  const s: Score = {
+  const s: Older = {
     title: path(root, 'work', 'work-title')?.textContent?.trim() || text(root, 'movement-title') || credits.find((c) => c.type === 'title')?.words || [...credits].sort((a, b) => b.size - a.size)[0]?.words || '',
     subtitle: own.get('notalizer-subtitle') ?? credits.find((c) => c.type === 'subtitle')?.words ?? '',
     composer: creator('composer', 'music') || (creators.length === 1 && !creators[0].getAttribute('type') ? creators[0].textContent!.trim() : '') || credits.find((c) => c.type === 'composer')?.words || '',
     lyricist: creator('lyricist', 'poet', 'words'),
     copyright: text(ident, 'rights') ?? '',
+    // files of earlier versions
     ...(own.get('notalizer-verses') && { verses: own.get('notalizer-verses')!.split(/\n{2,}/) }),
     ...(own.get('notalizer-words') && { words: own.get('notalizer-words')! }),
-    settings: { ...DEFAULT_SETTINGS, ...(Number(own.get('notalizer-verses-under')) > 0 && { verses: Number(own.get('notalizer-verses-under')) }) },
+    ...(own.get('notalizer-after') && { after: own.get('notalizer-after')! }),
+    settings: { ...DEFAULT_SETTINGS, ...(Number(own.get('notalizer-versesUnder')) > 0 && { verses: Number(own.get('notalizer-versesUnder')) }) },
     measures: [],
     parts: [],
   }
@@ -118,11 +121,17 @@ export function fromMusicXml(src: string): Score {
       let pos = 0
       let maxPos = 0
       let graces: Grace[] = []
-      let pend: { dyn?: Dynamic; text?: string; beam?: 'break' | 'join' } = {}
+      let pend: { dyn?: Dynamic; text?: string; beam?: 'break' | 'join'; before?: string[] } = {}
       let cur: Raw | undefined
       const tk = (d: number) => Math.round((d * PPQ) / div)
       for (const node of xm.childNodes) {
         if (node.nodeType === 7 && node.nodeName === 'notalizer') {
+          const [, line, before] = /^before-(\d+) (".*")$/.exec(node.nodeValue ?? '') ?? []
+          if (before) {
+            pend.before ??= []
+            pend.before[Number(line) - 1] = JSON.parse(before) as string
+            continue
+          }
           const b = /beam-(break|join)/.exec(node.nodeValue ?? '')
           if (b) pend.beam = b[1] as 'break'
           const check = /check-(rhythm|later)/.exec(node.nodeValue ?? '')
@@ -313,6 +322,7 @@ export function fromMusicXml(src: string): Score {
             if (pend.dyn) ev.dyn = pend.dyn
             if (pend.text) ev.text = pend.text
             if (pend.beam) ev.beam = pend.beam
+            const before = pend.before ?? []
             pend = {}
             for (const ly of kids(e, 'lyric')) {
               const t = kids(ly, 'text').map((x) => x.textContent ?? '').join(' ')
@@ -322,6 +332,11 @@ export function fromMusicXml(src: string): Score {
               while (ev.lyrics.length < verse) ev.lyrics.push(null)
               ev.lyrics[verse] = { text: t, syl: (text(ly, 'syllabic') as Syllable['syl']) ?? 'single' }
             }
+            before.forEach((x, v) => {
+              ev.lyrics ??= []
+              while (ev.lyrics.length <= v) ev.lyrics.push(null)
+              ev.lyrics[v] = { text: '', syl: 'single', ...ev.lyrics[v], before: x }
+            })
             for (const sl of kids(nt, 'slur')) {
               const k = sl.getAttribute('number') ?? '1'
               if (sl.getAttribute('type') === 'start') slurs.set(k, ev.id)
@@ -390,7 +405,7 @@ export function fromMusicXml(src: string): Score {
     const ids = new Set(part.measures.flatMap((pm) => pm.staves.flat(2).map((e) => e.id)))
     part.spans = part.spans.filter((x) => ids.has(x.start) && ids.has(x.end) && x.start !== x.end)
   }
-  return s
+  return renewed(s)
 }
 interface Bar {
   /** By staff and voice */

@@ -4,8 +4,7 @@ import { beatTicks, evTicks, isCompound } from '../model/duration'
 import { accidentals } from '../model/accidentals'
 import { drumOf, midiOf, writtenFifths } from '../model/pitch'
 import { clefAt, keyAt, measureLen, measureOffset, meterAt } from '../model/score'
-import { numbered, printedLines } from '../model/passes'
-import { asPrinted } from '../model/song-print'
+import { numbered, printedLines } from '../model/verses'
 import { drawn } from '../model/slash'
 import { articId, tabId, tabOf, tuningText, type Tab } from '../model/tab'
 import { PPQ, type ClefName, type Ev, type Note, type Score, type Slash } from '../model/types'
@@ -62,7 +61,7 @@ export function toMei(score: Score, o: MeiOptions = {}): string {
   return open(0) + bars.join('') + close
 }
 export function meiParts(score: Score, o: MeiOptions = {}): MeiParts {
-  const s = drawn(asPrinted(score))
+  const s = drawn(score)
   const parts = s.parts.map((p, i) => ({ p, i })).filter((x) => !o.parts || o.parts.includes(x.i))
   const tabs = o.tabs ?? tabsOf(score, o.parts)
   const staffNo = new Map<string, number>()
@@ -298,7 +297,7 @@ export const verseId = (ev: string, verse: number) => `ly-${verse}-${ev}`
 const verses = (e: Ev, words: Words, tab = false) =>
   (e.lyrics ?? [])
     .map((l, i) => {
-      if (!l) return ''
+      if (!l?.text) return ''
       const no = words.numbers.get(`${e.id}.${i}`)
       const wp = l.syl === 'begin' ? ' wordpos="i" con="d"' : l.syl === 'middle' ? ' wordpos="m" con="d"' : l.syl === 'end' ? ' wordpos="t"' : ''
       return `<verse xml:id="${verseId(e.id, i)}" n="${(words.lines.get(e.id)?.[i] ?? i) + 1}">${no ? `<label>${small(`${no}.`, tab)}</label>` : ''}<syl${wp}>${small(esc(l.text), tab)}</syl></verse>`

@@ -39,6 +39,7 @@ Large files to read in parts only: `omr/reconstruct.ts`, `io/musicxml-read.ts`, 
 - The browser keeps the score as it is in memory (`ui/library.ts`), so scores of older versions come back: new properties are optional.
 - MusicXML is the file format that loses nothing; what it has no word for goes into `<?notalizer …?>`. Our PDFs carry it inside.
 - `model/timeline.ts` unrolls repeats for playing, MIDI and sound export; `model/song-row.ts` lays the words on that order.
+- `Ev.lyrics` holds the words under the notes and is the only truth: the text field is read from it (`model/song-text.ts`). `Score.after` is the text after the music.
 
 ## Adding things
 

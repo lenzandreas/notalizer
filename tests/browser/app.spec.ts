@@ -126,6 +126,36 @@ test('words changed on the score change in the text, and pasted ones stay as the
   await expect(field).not.toHaveValue(/_/)
 })
 
+test('words the notes cannot take stand after the music, and are changed there', async ({ page }) => {
+  await empty(page)
+  await page.keyboard.type('cdef')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Shift+L')
+  const under = page.getByRole('textbox', { name: 'Lyrics' })
+  const after = page.getByRole('textbox', { name: 'Text after the music' })
+  await under.pressSequentially('one two three four\n\nfive six se')
+  await under.pressSequentially('ven')
+  // the field keeps them while one types
+  await expect(after).toHaveValue('five six seven')
+  await expect(under).toHaveValue('one two three four\n\nfive six seven')
+  await under.blur()
+  await expect(under).toHaveValue('one two three four')
+  await expect(after).toHaveValue('five six seven')
+  const box = (await page.locator('.pages g.stanzas').boundingBox())!
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2)
+  const open = page.locator('.overlay .entry textarea')
+  await expect(open).toHaveValue('five six seven')
+  await open.fill('2. five six se-ven\n\n3. last')
+  await page.locator('.pages g.clef').first().click()
+  await expect(open).toHaveCount(0)
+  await expect(page.locator('.pages g.stanzas')).toContainText('last')
+  await page.getByLabel('Verses under the notes').fill('2')
+  await expect(under).toHaveValue('one two three four\n\n2. five six se-ven')
+  await expect(after).toHaveValue('3. last')
+  await page.getByLabel('Verses under the notes').fill('1')
+  await expect(after).toHaveValue('2. five six seven\n\n3. last')
+})
+
 test('plays, and the line moves over the notes', async ({ page }) => {
   await example(page)
   await page.getByRole('button', { name: 'Play', exact: true }).click()

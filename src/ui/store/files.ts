@@ -2,7 +2,7 @@
 import { pack, unpack } from '../../audio/pack'
 import { player, type Sound } from '../../audio/player'
 import { DEFAULT_SETTINGS, uid } from '../../model/score'
-import { asSung } from '../../model/song-import'
+import { renewed } from '../../model/older'
 import type { Score } from '../../model/types'
 import type { Recording } from '../../transcribe/client'
 import { deleteEntry, deleteOriginal, forgetLeft, loadEntry, loadOriginal, loadPicture, recoverLeft, saveEntry, saveOriginal } from '../library'
@@ -21,7 +21,7 @@ export async function openScore(score: Score, id = uid('s') + Date.now().toStrin
   heard = undefined
   player.setSound('score', undefined)
   player.seek(0)
-  apply(asSung(score), { kind: 'none' })
+  apply(renewed(score), { kind: 'none' })
   if (store) touch()
   rememberOpen(id)
   occupy(id)

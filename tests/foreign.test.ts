@@ -17,6 +17,8 @@ const bars = (x: Score) =>
 it('reads MEI', () => {
   const s = richScore()
   s.parts = s.parts.slice(0, 1)
+  // the notation has no new lines and headings between words
+  for (const e of s.parts[0].measures.flatMap((m) => m.staves.flat(2))) for (const x of e.lyrics ?? []) delete x?.before
   const b = fromMei(toMei(s))
   expect(validate(b)).toEqual([])
   expect(bars(b)).toEqual(bars(s))

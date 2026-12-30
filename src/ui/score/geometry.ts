@@ -24,9 +24,10 @@ export interface StaffBox {
   tab?: { top: number; gap: number; only?: boolean }
   page: number
 }
+export const AFTER = 'after'
 export interface Geometry {
   staves: StaffBox[]
-  /** Boxes by event, note, chord id */
+  /** Boxes by event, note, chord id; `after` is the text after the music */
   items: Map<string, Box>
 }
 /** Places in a block of a page (a line of music, the heading), measured from the corner of a page of this width */
@@ -91,6 +92,7 @@ function measureBlock(block: Element, o: DOMRect, zoom: number): Geometry {
     const head = g.classList.contains('note') ? (g.querySelector('.notehead') ?? g) : g
     items.set(g.id, box(head))
   })
+  if (block.classList.contains('stanzas')) items.set(AFTER, box(block))
   return { staves, items }
 }
 /** The one of these whose box is around a point: heads are hollow, and an x has more gaps than lines */

@@ -6,6 +6,7 @@ import { articId, tabId } from '../../model/tab'
 import { useZoomWheel } from '../bits'
 import * as S from '../store'
 import { useStore } from '../store'
+import { AfterField } from './AfterField'
 import { EntryField } from './EntryField'
 import { reveal, systemRuns, xOfTick } from './geometry'
 import { Ghost, Lens } from './Ghost'
@@ -86,7 +87,7 @@ export function ScoreView() {
           {offer && <Ghost g={offer.ghost} />}
           {waits && <Ghost g={waits.ghost} written />}
           <Playhead geo={geo} scroller={scroller} />
-          {entry && <EntryField geo={geo} />}
+          {entry && (entry.kind === 'after' ? <AfterField geo={geo} /> : <EntryField geo={geo} entry={entry} />)}
         </div>
         </div>
         {!art && !error && <p className="wait">Setting the first page…</p>}

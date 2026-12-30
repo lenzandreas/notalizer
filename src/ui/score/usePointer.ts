@@ -7,7 +7,7 @@ import { slashAt } from '../../model/slash'
 import { articId, tabId } from '../../model/tab'
 import * as S from '../store'
 import { useStore } from '../store'
-import { itemAt, onTab, staffAt, type Geometry, type StaffBox } from './geometry'
+import { AFTER, itemAt, onTab, staffAt, type Geometry, type StaffBox } from './geometry'
 import type { Hover, useWriting } from './useWriting'
 
 /** How long a finger rests on the staff before it chooses a pitch instead of scrolling, in ms */
@@ -70,7 +70,7 @@ export function usePointer(scroller: RefObject<HTMLDivElement | null>, pages: Re
   const down = (e: PE) => {
     if (e.button !== 0) return
     const t = e.target as Element
-    if (t.closest('input, .entry')) return
+    if (t.closest('input, textarea, .entry')) return
     const { x, y } = place(e)
     const st = S.get()
     if (st.entry) S.set({ entry: undefined })
@@ -187,7 +187,8 @@ export function usePointer(scroller: RefObject<HTMLDivElement | null>, pages: Re
       S.select(id)
       return S.startLyrics(Number(no))
     }
-    if (t.closest('g.stanzas')) S.set({ panel: 'lyrics' })
+    const { x, y } = place(e)
+    if (itemAt(geo, [AFTER], x, y)) return S.set({ entry: { kind: 'after' }, write: false })
     if (t.closest('g.pgHead')) S.set({ panel: 'score' })
   }
 

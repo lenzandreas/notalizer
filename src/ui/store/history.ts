@@ -2,7 +2,6 @@
 import { produce, setAutoFreeze } from 'immer'
 import { player } from '../../audio/player'
 import { findChord, findEvent, graceNote, staffList } from '../../model/score'
-import { putWords, wordsMoved } from '../../model/song-form'
 import type { Ev, Score } from '../../model/types'
 import { forgetLeft, leaveBehind, saveEntry } from '../library'
 import { rememberOpen, set, state, toast, type Corner, type Sel } from './state'
@@ -62,15 +61,13 @@ export function leave() {
  * Applies an edit as one undo step. Edits with the same non-empty `key` in quick succession are merged.
  */
 export function edit(fn: (d: Score) => void, o: { sel?: Sel; key?: string } = {}) {
-  let next = produce(state.score, (d) => {
+  const next = produce(state.score, (d) => {
     fn(d as Score)
   })
   if (next === state.score) {
     if (o.sel) set({ sel: o.sel })
     return
   }
-  const words = wordsMoved(state.score, next)
-  if (words.size) next = produce(next, (d) => putWords(d as Score, words))
   const merge = !!o.key && o.key === lastKey && Date.now() - lastAt < 1200
   if (!merge) past.push({ score: state.score, sel: state.sel })
   if (past.length > 300) past.shift()

@@ -1,8 +1,5 @@
 /** Every word under the notes can be changed there, and the text of the song changes with it. */
 import { expect, it } from 'vitest'
-import { asSung } from '../src/model/song-import'
-import { asPrinted } from '../src/model/song-print'
-import { putWords, wordsMoved } from '../src/model/song-form'
 import { openText, putAt, wordAt, writeText } from '../src/model/song-text'
 import { iterVoice } from '../src/model/score'
 import { tinyScore } from '../src/model/tiny'
@@ -12,28 +9,29 @@ import { otherLine, sungLine } from '../src/model/verses'
 const l: Loc = { part: 0, staff: 0, voice: 0 }
 const paste = (s: Score, text: string) => writeText(s, l, text, { other: 'en', pasted: true })
 /** The words of the text, without headings and signs */
-const words = (s: Score) => openText(s, l).text.replace(/\[.*\]/g, '').split(/\s+/).filter((w) => w && !/^_+$/.test(w))
+const words = (s: Score) => openText(s, l).text.replace(/\[.*\]/g, '').split(/\s+/).filter((w) => w && !/^_+$/.test(w)).concat(s.after?.split(/\s+/) ?? [])
 /** Changes each word that is printed, and writes one where there is none: it has to be the one that is seen, and in the text. */
 function changeAll(s: Score): string[] {
   const bad: string[] = []
-  const printed = new Map([...iterVoice(asPrinted(s), l)].map((x) => [x.ev.id, x.ev]))
+  const before = new Set(words(s))
   for (const { ev, pos } of iterVoice(s, l)) {
     if (!ev.notes.length) continue
-    const under = printed.get(ev.id)!.lyrics ?? []
+    const under = ev.lyrics ?? []
     for (let v = 0; v < Math.max(1, under.length); v++) {
-      if (v && !under[v]) continue
+      const word = under[v]?.text
+      if (v && !word) continue
       const line = sungLine(s, l, ev.id, v)
-      const where = `bar ${pos.m + 1}, line ${v + 1}, “${under[v]?.text ?? ''}”`
-      if (under[v] && wordAt(s, l, ev.id, line)?.text !== under[v]!.text) bad.push(`${where} opens another word`)
+      const where = `bar ${pos.m + 1}, line ${v + 1}, “${word ?? ''}”`
+      const here = wordAt(s, l, ev.id, line)?.text
+      if (word && here !== word) bad.push(`${where} opens another word`)
       const d = structuredClone(s)
       const done = putAt(d, l, ev.id, line, [{ text: 'NEW', syl: 'single' }], false)
       if (!done || !words(d).includes('NEW')) bad.push(`${where} does not change`)
-      const now = asPrinted(d)
-      const seen = [...iterVoice(now, l)].find((x) => x.ev.id === ev.id)!.ev.lyrics?.some((x) => x?.text === 'NEW')
-      if (!seen && !now.verses?.join().includes('NEW')) bad.push(`${where} is not printed`)
+      const now = [...iterVoice(d, l)].find((x) => x.ev.id === ev.id)!.ev.lyrics
+      if (!now?.some((x) => x?.text === 'NEW')) bad.push(`${where} is not printed`)
       // all others are still there
-      const others = words(d).filter((w) => w !== 'NEW').length
-      if (others < words(s).length - words(d).filter((w) => w === 'NEW').length) bad.push(`${where} takes others away`)
+      const after = new Set(words(d))
+      if ([...before].some((w) => w !== here && !after.has(w))) bad.push(`${where} takes others away`)
     }
   }
   return bad
@@ -57,10 +55,11 @@ it('changes words after repeats were taken away, which keeps all of them', () =>
   s.measures[1].repeatEnd = 2
   paste(s, 'a b c d e f g h\ni j k l m n o p')
   delete s.measures[1].repeatEnd
+  // without its repeat, the second line is a second verse
   expect(words(s).sort().join('')).toBe('abcdefghijklmnop')
   expect(changeAll(s)).toEqual([])
   s.measures[1].repeatEnd = 2
-  expect(openText(s, l).lost).toBe('')
+  expect(words(s).sort().join('')).toBe('abcdefghijklmnop')
 })
 it('writes on a tied note, and all others keep their words', () => {
   const s = tinyScore({ title: 'T', voices: [`C4:2 D4:2~ | D4:4 E4:4 F4:2`] })
@@ -126,13 +125,12 @@ it('changes every word in songs of any form', () => {
         if (!ev.notes.length || !any(5)) continue
         ev.lyrics = Array.from({ length: 1 + any(2) }, (_, v) => (any(6) ? { text: `x${v}${ev.id.slice(-3)}`, syl: 'single' as const } : null))
       }
-      asSung(s)
     } else paste(s, Array.from({ length: 5 + any(60) }, (_, i) => `w${i}${i % 8 === 7 ? '\n' : ''}`).join(' '))
     if (n % 3 === 1) {
-      const before = structuredClone(s)
+      const before = new Set(words(s))
       repeats(s)
-      putWords(s, wordsMoved(before, s))
-      expect(words(s).sort(), `song ${n}`).toEqual(words(before).sort())
+      const now = new Set(words(s))
+      expect([...before].filter((w) => !now.has(w)), `song ${n}`).toEqual([])
     }
     expect(changeAll(s), `song ${n}`).toEqual([])
   }

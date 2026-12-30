@@ -346,10 +346,10 @@ export function fromMuseScore(src: string): Score {
   }
   const s = fromMusicXml(emit(meta, parts, (m) => bars[m]?.len ?? WHOLE))
   s.subtitle = boxText('subtitle') ?? ''
-  // text after the music, as further verses are written
+  // further verses can stand as text after the music
   const after = [...staffEls[0].children].slice([...staffEls[0].children].findLastIndex((e) => e.localName === 'Measure') + 1)
-  const verses = after.filter((e) => e.localName === 'TBox').flatMap((b) => (kid(kid(b, 'Text'), 'text')?.textContent ?? '').split(/\n\s*\n/)).map((v) => v.trim().replace(/^\d{1,2}[.)]\s*/, '')).filter(Boolean)
-  if (verses.length) s.verses = verses
+  const verses = after.filter((e) => e.localName === 'TBox').map((b) => (kid(kid(b, 'Text'), 'text')?.textContent ?? '').trim()).filter(Boolean)
+  if (verses.length) s.after = verses.join('\n\n')
   infos.forEach((i, m) => s.measures[m] && Object.assign(s.measures[m], i))
   for (const [i, neck] of Object.entries(necks)) {
     if (!neck || s.parts[+i].clefs.length > 1) continue

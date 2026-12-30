@@ -33,6 +33,8 @@ export type SylType = 'single' | 'begin' | 'middle' | 'end'
 export interface Syllable {
   text: string
   syl: SylType
+  /** New lines and headings in front of it, only for the eye. A note without a word can have some too, with an empty `text`. */
+  before?: string
 }
 export type Artic = 'stacc' | 'ten' | 'acc' | 'marc' | 'fermata'
 export const DYNAMICS = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'] as const
@@ -167,7 +169,7 @@ export interface ScoreSettings {
   paper: 'a4' | 'letter'
   /** 0 lets the program choose */
   barsPerLine: number
-  /** Verses under the notes, if someone has chosen; the others are printed after the music */
+  /** Verses under the notes, each once through the melody with all its repeats. Usually one. */
   verses?: number
   /** Words of a repeat that are not those of the first time are red in the text. Otherwise they are a further line under the notes. */
   sameWords?: boolean
@@ -178,14 +180,8 @@ export interface Score {
   composer: string
   lyricist: string
   copyright: string
-  /** Further verses as text after the music, in files and as printed. While a song is edited they are on the notes like all words. */
-  verses?: string[]
-  /** Repeats of a line within a verse, which are no verses of their own, see `linesWithin`. Only as printed. */
-  within?: string[]
-  /** All the words as they were typed, as they are sung. The notes have the last say, see model/song-row.ts. */
-  words?: string
-  /** The notes have their words for each time they are sung, also if these are the same */
-  sung?: true
+  /** Text after the music, as further verses. The words under the notes are in `Ev.lyrics`. */
+  after?: string
   settings: ScoreSettings
   measures: MeasureInfo[]
   parts: Part[]

@@ -6,6 +6,11 @@ import { iterVoice, meterAt, type Pos } from './score'
 import { syllables, type Lang } from './syllables'
 import { PPQ, type Ev, type Loc, type Score, type Syllable } from './types'
 
+/** What one note has: a syllable, or nothing, which is written as _. With no text, a syllable only holds what stands before it. */
+export type Cell = Syllable | null
+export const said = (x: Cell | undefined): x is Syllable => !!x && /[\p{L}\p{N}&]/u.test(x.text)
+export const goesOn = (x: Syllable): boolean => x.syl === 'begin' || x.syl === 'middle'
+
 const HEADING = /^\W*(\d+\s*(st|nd|rd|th|\.)?\s*)?(intro|verse|verso|vers|strophe|estrofa|strofa|couplet|chorus|pre-?chorus|post-?chorus|refrain|refr|kehrvers|ref|estribillo|coro|ritornello|bridge|brücke|pont|puente|interlude|zwischenspiel|solo|instrumental|outro|coda|hook|tag|ending)\b\.?\s*([\divx]+|[a-d])?\s*(\(?x\s*\d+\)?|\(?\d+\s*x\)?)?\s*[:.)\]]*\s*$/i
 const isChord = (w: string) => /^[A-H]/.test(w) && !!parseChord(w.replace(/[()|,*]/g, ''))
 const isLink = (t: string) => /^https?:\/\/\S+$|^www\.\S+$/i.test(t)
@@ -138,7 +143,7 @@ export function singable(s: Score, l: Loc): Slot[] {
   let rest = 0
   let last: number | undefined
   all.forEach(({ ev, pos, len }, i) => {
-    const cont = ev.notes.length > 0 && ev.notes.every((n) => tied.includes(midiOf(n))) && !ev.lyrics?.some((x) => x && /[\p{L}\p{N}&]/u.test(x.text))
+    const cont = ev.notes.length > 0 && ev.notes.every((n) => tied.includes(midiOf(n))) && !ev.lyrics?.some(said)
     tied = ev.notes.filter((n) => n.tie).map(midiOf)
     if (!ev.notes.length) rest += len / PPQ
     else if (cont) {
@@ -298,10 +303,10 @@ export function wordsAt(words: Sung[], at: number[]): Map<number, Syllable> {
     if (at[i] < 0) return
     const old = by.get(at[i])
     const end = x.syl === 'end' || x.syl === 'single'
-    if (!old) by.set(at[i], { text: x.text, syl: x.syl })
+    if (!old) by.set(at[i], { text: x.text, syl: x.syl, ...(x.before && { before: x.before }) })
     else {
       const start = old.syl === 'begin' || old.syl === 'single'
-      by.set(at[i], { text: old.text + (words[i - 1].pause === Pause.none ? '' : ' ') + x.text, syl: start ? (end ? 'single' : 'begin') : end ? 'end' : 'middle' })
+      by.set(at[i], { ...old, text: old.text + (words[i - 1].pause === Pause.none ? '' : ' ') + x.text, syl: start ? (end ? 'single' : 'begin') : end ? 'end' : 'middle' })
     }
   })
   return by

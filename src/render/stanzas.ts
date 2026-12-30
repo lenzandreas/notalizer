@@ -1,6 +1,6 @@
 /** Prints the verses that do not stand under the notes as text after the music. */
 import { esc } from '../io/xml'
-import { furtherVerses } from '../model/verses'
+import { versesAfter } from '../model/verses'
 import type { Score } from '../model/types'
 
 /** Sizes in the units of the engraver for words of the usual size; those under the notes have the same size of letters */
@@ -94,7 +94,7 @@ function bottomOf(svg: string): number {
 const FRAME = /(<svg [^>]*class="definition-scale"[^>]*viewBox="0 0 )(\d+) (\d+)"|(<svg [^>]*viewBox="0 0 )(\d+) (\d+)("[^>]*class="definition-scale")/
 
 export function addStanzas(pages: string[], s: Score, room: number, continuous?: boolean): string[] {
-  const list = furtherVerses(s)
+  const list = versesAfter(s)
   if (!list.length || !pages.length) return pages
   // everything is laid out in the usual size, on a page that is wider the smaller the words are
   const f = s.settings.lyricsSize / 100
