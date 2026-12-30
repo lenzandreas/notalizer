@@ -34,6 +34,8 @@ const typed = (s: Score, t: string) => {
   return s
 }
 const red = (s: Score) => ((o) => o.red.map(([a, b]) => o.text.slice(a, b)))(openText(s, l))
+/** The same song, where repeats should have the same words */
+const strict = (s: Score) => ({ ...s, settings: { ...s.settings, sameWords: true } })
 /** The text as one row, without anything that is only decoration */
 const flat = (s: Score) => text(s).replace(/^\[.*\]$/gm, '').split(/\s+/).filter(Boolean).join(' ')
 const four = 'C4:4 D4:4 E4:4 F4:4'
@@ -150,9 +152,9 @@ describe('the text of a song', () => {
     // and written back nothing changes
     expect([0, 1].map((v) => row(put(s, text(s)), v))).toEqual([0, 1].map((v) => row(s, v)))
   })
-  it('shows red signs for a repeat without words, which take the words later', () => {
+  it('has signs for a repeat without words, which take the words later', () => {
     const s = put(houses(), `${V1}\n\n_ _ _ _ _ _ _ _ _ _\n\n${C}`, true)
-    expect([text(s), red(s)]).toEqual([`${V1}\n\n_ _ _ _ _ _ _ _ _ _\n\n${C}`, ['_ _ _ _ _ _ _ _ _ _']])
+    expect([text(s), red(s)]).toEqual([`${V1}\n\n_ _ _ _ _ _ _ _ _ _\n\n${C}`, []])
     const t = put(s, text(s).replace(/_[_ ]*_/, V2))
     expect([text(t), red(t), row(t, 1)]).toEqual([`${V1}\n\n${V2}\n\n${C}`, [], 'ba be bi bo ca ce ci co _ _ fa fe _ _ _ _ _ _ _'])
     // typed or pasted in front of the signs, the chorus stays where it is
@@ -175,8 +177,28 @@ describe('the text of a song', () => {
     it('has no signs for a repeat without words, but shows the heading of another part', () => {
       const t = `[Verse 1]\n${V1}\n\n[Chorus]\n${C}`
       const s = put(houses(), t, true)
-      expect([text(s), red(s)]).toEqual([t, ['[Chorus]']])
-      expect(openText(s, l)).toMatchObject({ off: { says: 'Chorus', plays: 'Verse' }, ending: 3 })
+      // the chorus is a second line of the verse, if that is allowed
+      expect([text(s), red(s), row(s, 1, 0, 0)]).toEqual([t, [], 'la le li lo'])
+      expect([red(strict(s))[0], openText(strict(s), l).off]).toEqual(['[Chorus]', { says: 'Chorus', plays: 'Verse' }])
+      expect(openText(s, l).ending).toBe(3)
+      // a part that does not repeat has its own heading in any case
+      expect(red(put(houses(), SONG.replace('[Chorus]', '[Verse 3]'), true))).toEqual(['[Verse 3]'])
+    })
+    it('is red where a repeat has other words, if it should have the same', () => {
+      const same = strict(put(houses(), `${V1}\n\n${V1.replace('sa so', 'mu mo')}\n\n${C}`, true))
+      // another ending has other words
+      expect(red(same)).toEqual([])
+      const other = put(same, text(same).replace(/(?<=\n\n)da da/, 'da zwei'))
+      expect([red(other), openText(other, l).off]).toEqual([['zwei'], { word: 'zwei', first: 'da' }])
+      // commas and capitals are no other words
+      expect(red(put(same, text(same).replace(/(?<=\n\n)da da/, 'Da, da')))).toEqual([])
+      const none = put(same, text(same).replace(/(?<=\n\n)da da/, '_ _'))
+      expect([red(none), openText(none, l).off]).toEqual([['_ _'], { word: '_', first: 'da' }])
+      expect(fromMusicXml(toMusicXml(other)).settings.sameWords).toBe(true)
+      expect(fromMusicXml(toMusicXml(houses())).settings.sameWords).toBe(false)
+      // the next verse has words of its own, which it repeats too
+      const two = strict(put(houses(), [V1, V1, C, V2, V2, C].join('\n\n'), true))
+      expect(red(two).filter((x) => !/^(sa so|fa fe)$/.test(x))).toEqual([])
     })
     it('says nothing about a text in one line, or lines that end elsewhere', () => {
       expect(red(put(houses(), SONG.replace(/\[.*?\]\n/g, '').replace(/\s+/g, ' ').replace('na ne', 'na'), true))).toEqual([])

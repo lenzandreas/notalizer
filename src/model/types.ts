@@ -167,8 +167,10 @@ export interface ScoreSettings {
   paper: 'a4' | 'letter'
   /** 0 lets the program choose */
   barsPerLine: number
-  /** Lines of words under the notes, if someone has chosen; other verses are printed after the music */
+  /** Verses under the notes, if someone has chosen; the others are printed after the music */
   verses?: number
+  /** Words of a repeat that are not those of the first time are red in the text. Otherwise they are a further line under the notes. */
+  sameWords?: boolean
 }
 export interface Score {
   title: string
@@ -178,6 +180,8 @@ export interface Score {
   copyright: string
   /** Further verses as text after the music, in files and as printed. While a song is edited they are on the notes like all words. */
   verses?: string[]
+  /** Repeats of a line within a verse, which are no verses of their own, see `linesWithin`. Only as printed. */
+  within?: string[]
   /** All the words as they were typed, as they are sung. The notes have the last say, see model/song-row.ts. */
   words?: string
   /** The notes have their words for each time they are sung, also if these are the same */

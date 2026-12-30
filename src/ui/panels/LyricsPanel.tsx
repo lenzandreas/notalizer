@@ -2,12 +2,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { singable } from '../../model/lyrics'
-import { linesUnder } from '../../model/song-print'
+import { countVerses } from '../../model/song-print'
 import { langOf, openText, refit, writeText, type Misfit, type SongText, type Way } from '../../model/song-text'
 import { LANGS, type Lang } from '../../model/syllables'
 import type { Loc, Score } from '../../model/types'
-import { versesOf, voiceWithWords } from '../../model/verses'
-import { Btn, Field, Num } from '../bits'
+import { voiceWithWords } from '../../model/verses'
+import { Btn, Field, Num, Row, Seg } from '../bits'
 import * as S from '../store'
 import { useStore } from '../store'
 
@@ -54,6 +54,7 @@ export function redIn(field: string, { text, red }: Pick<SongText, 'text' | 'red
 /** Says how the line and the melody part at the first red word */
 function misfit(off: Misfit): string {
   if ('says' in off) return `The text has “${off.says}” here, but the melody plays “${off.plays}”.`
+  if ('first' in off) return `The melody repeats here, but the words do not: “${off.word}” in place of “${off.first}”.`
   const { word, by } = off
   const n = Math.abs(by)
   const some = `${n} ${n === 1 ? 'syllable' : 'syllables'}`
@@ -158,7 +159,7 @@ export function LyricsPanel() {
   last.current = () => void (timer.current && typed !== undefined && write(typed))
   useEffect(() => () => last.current?.(), [])
 
-  const lines = versesOf(score, now.l)
+  const verses = countVerses(score, now.l)
   // what is written now, also while one types
   const status = openText(score, now.l)
   const waiting = notes > 0 && was.waiting && typed === undefined
@@ -239,7 +240,7 @@ export function LyricsPanel() {
           </p>
         ) : red.length ? (
           <p className="error" role="status">
-            {status.off ? misfit(status.off) : 'The melody repeats where the signs are red, but there are no words for it. Write or paste them there.'}
+            {status.off && misfit(status.off)}
           </p>
         ) : status.ending ? (
           <p className="tip">
@@ -249,15 +250,23 @@ export function LyricsPanel() {
           <p className="tip">The melody repeats after the last word, and the {status.open} notes there have no words yet.</p>
         ) : (
           <p className="tip">
-            Each syllable has one note, and <b>_</b> is a note without a word. Add or delete one, and all that follows moves along. Headings and new lines are only for you to read.
+            Each syllable has one note, and <b>_</b> is a note without a word. Add or delete one, and all that follows moves along. Headings and new lines move no words; an empty line begins a new verse.
           </p>
         )}
       </section>
-      {lines > 0 && notes > 0 && !waiting && (
+      {verses.all > 0 && notes > 0 && !waiting && (
         <section>
-          {lines > 1 && (
+          <Row label="Other words in a repeat">
+            <Seg
+              label="Other words in a repeat"
+              value={score.settings.sameWords ? 'red' : 'line'}
+              items={[['line', 'New line', 'They stand on a further line under the notes'], ['red', 'Red', 'They are marked, as a repeat should have the same words']]}
+              set={(x) => change((d) => void (d.settings.sameWords = x === 'red'))}
+            />
+          </Row>
+          {verses.all > 1 && (
             <Field label="Verses under the notes" row>
-              <Num label="Verses under the notes" min={1} max={lines} value={Math.min(lines, linesUnder(score, now.l))} set={(n) => change((d) => void (d.settings.verses = n))} />
+              <Num label="Verses under the notes" min={1} max={verses.all} value={verses.under} set={(n) => change((d) => void (d.settings.verses = n))} />
             </Field>
           )}
           <Field label="Split new words" row>

@@ -122,6 +122,9 @@ function inOrder(s: Score, l: Loc): Pass[] {
 /** A stretch in the rolled out melody */
 export interface Stretch extends Omit<Pass, 'notes'> {
   notes: Time[]
+  /** The place of its first note in the whole row, and the place behind its last one */
+  from: number
+  to: number
   /** How often the whole melody was there before: it starts again if there are more words */
   round: number
 }
@@ -147,12 +150,25 @@ export function rollOut(s: Score, l: Loc, notes: number, lines: number): Stretch
     taken.set(ev, lines.add(line))
     return line
   }
+  let to = 0
   return Array.from({ length: rounds }, (_, round) =>
     once.map((p) => {
       const line = p.line + round * times.get(p.start)!
-      return { ...p, line, round, notes: p.notes.map((n) => ({ ...n, line: own(n.ev.id, line) })) }
+      const from = to
+      to += p.notes.length
+      return { ...p, line, round, from, to, notes: p.notes.map((n) => ({ ...n, line: own(n.ev.id, line) })) }
     }),
   ).flat()
+}
+/** Which verse it is when a part comes for the `time`th time, counted from 0. A line that is repeated within a verse is none of its own. */
+const verseOf = (start: number, time: number, within: string[]): number =>
+  Array.from({ length: time + 1 }, (_, i) => i).filter((i) => !within.includes(`${start}.${i}`)).length
+/** The verses to which the stretches of a melody belong, counted from 1 */
+export function versesIn(list: Stretch[], within: string[]): number[] {
+  return list.map((p) => {
+    const once = list.filter((q) => q.start === p.start && !q.round).length
+    return p.round * verseOf(p.start, once - 1, within) + verseOf(p.start, p.line % once, within)
+  })
 }
 /** The song once through */
 export const passes = (s: Score, l: Loc): Stretch[] => rollOut(s, l, 0, 0)
@@ -192,13 +208,14 @@ function beginnings(s: Score, l: Loc): { n: Time; line: number; no: number }[][]
       return n ? [{ n, line }] : []
     })
     // a repeat with the same words is no verse of its own, also when it has another ending
-    const verses = Math.max(1, ...all.map((x) => (x.line % same.length) + 1))
-    return all.map((x) => ({ ...x, no: Math.floor(x.line / same.length) * verses + (x.line % same.length) + 1 }))
+    const verse = (line: number) => verseOf(start, line % same.length, s.within ?? [])
+    const verses = Math.max(1, ...all.map((x) => verse(x.line)))
+    return all.map((x) => ({ ...x, no: Math.floor(x.line / same.length) * verses + verse(x.line) })).filter((x, i, list) => x.no !== list[i - 1]?.no)
   })
 }
 /** How many verses stand under the notes */
 export const versesUnder = (s: Score, l: Loc): number => Math.max(1, ...beginnings(s, l).flatMap((x) => x.map((y) => y.no)))
-/** The numbers of the verses that need one, by event and line: where at least two lines of words begin together */
+/** The numbers of the verses that need one, by event and line: where at least two verses begin together */
 export function numbered(s: Score, l: Loc): Map<string, number> {
   const all = beginnings(s, l)
   // some files have the number in the text
