@@ -114,22 +114,15 @@ function moved(old: Row, cells: Cell[]): Map<number, string> {
   return out
 }
 export const notesIn = (list: Stretch[]): { n: Slot; line: number }[] => list.flatMap((p) => p.notes.map((n) => ({ n, line: n.line })))
-/** Repeats that have no words although the song goes on after them, as ranges of cells */
-export function emptyRepeats(list: Stretch[], cells: Cell[]): [number, number][] {
-  let at = 0
-  return list.flatMap((p): [number, number][] => {
-    const from = at
-    at += p.notes.length
-    return p.line && at < cells.length && !cells.slice(from, at).some(said) ? [[from, at]] : []
-  })
-}
+/** An empty line, or a heading between two lines */
+export const newStanza = (gap: string) => /\n[^]*\n/.test(gap)
 /** Decoration for words that never had any: the names of the sections, and a new line where a phrase ends */
 function decorated(s: Score, list: Stretch[], cells: Cell[]): Map<number, string> {
   const out = new Map<number, string>()
-  let at = 0
   for (const p of list) {
     const { section } = s.measures[p.start]
-    const now = cells.slice(at, at + p.notes.length)
+    const at = p.from
+    const now = cells.slice(at, p.to)
     if (now.some(said) && (at || section)) out.set(at, `${at ? '\n\n' : ''}${section ? `[${section}]\n` : ''}`)
     let size = 0
     now.forEach((x, i) => {
@@ -140,7 +133,6 @@ function decorated(s: Score, list: Stretch[], cells: Cell[]): Map<number, string
       }
       if (said(x)) size++
     })
-    at += p.notes.length
   }
   return out
 }

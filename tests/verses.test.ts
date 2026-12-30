@@ -11,7 +11,7 @@ import { validate } from '../src/model/score'
 import { tinyScore } from '../src/model/tiny'
 import type { Loc, Score } from '../src/model/types'
 import { asSung } from '../src/model/song-import'
-import { asPrinted } from '../src/model/song-print'
+import { asPrinted, countVerses } from '../src/model/song-print'
 import { openText, writeText } from '../src/model/song-text'
 import { furtherVerses, nextSung, versesOf } from '../src/model/verses'
 import { engrave } from '../src/render/engrave'
@@ -142,7 +142,7 @@ describe('verses after the music', () => {
   const after = (s: Score) => furtherVerses(asPrinted(s)).map((v) => `${v.no}. ${v.lines.join(' / ')}`)
   it('have a line that is sung twice both times, and are counted without repeats that have the same words', () => {
     const want = [`2. Pfote ${line('Hamster', 'pummelig')} / ${line('Hamster', 'pummelig')}`]
-    for (const n of [1, 2]) {
+    for (const n of [undefined, 1]) {
       const s = cat()
       paste(s, song, n)
       expect([after(s), labels(s)]).toEqual([want, []])
@@ -151,8 +151,48 @@ describe('verses after the music', () => {
       for (const back of [fromMusicXml(toMusicXml(s)), fromMuseScore(toMuseScore(s))]) expect(after(asSung(back))).toEqual(want)
     }
     const s = cat()
-    paste(s, song, 4)
+    paste(s, song, 2)
     expect([after(s), labels(s)]).toEqual([[], ['1. Tat', '2. Pfo', '1. I', '2. Hams']])
+  })
+  describe('with a line that is repeated within them', () => {
+    const line = (x: string) => [1, 2, 3, 4].map((n) => x + n).join(' ')
+    const verse = (...x: string[]) => x.map(line).join('\n')
+    /** |: A :| B, and with `again` once more from the beginning */
+    const tune = (again = false) => {
+      const s = tinyScore({ title: 'T', voices: [`${four} | ${four}`] })
+      Object.assign(s.measures[0], { repeatStart: true, repeatEnd: 2 })
+      if (again) s.measures[1].jump = 'dc'
+      return s
+    }
+    const two = `${verse('a', 'k', 'b')}\n\n${verse('d', 'y', 'e')}`
+    it('stand after the music, and count verses instead of lines', () => {
+      const s = tune()
+      paste(s, two)
+      expect([after(s), labels(s), countVerses(s, l)]).toEqual([['2. d1 d2 d3 d4 / y1 y2 y3 y4 / e1 e2 e3 e4'], [], { all: 2, under: 1 }])
+      expect([under(asPrinted(s), 0), under(asPrinted(s), 1, 0, 0)]).toEqual([`${line('a')} ${line('b')}`, line('k')])
+      const back = asSung(fromMusicXml(toMusicXml(s)))
+      expect([after(back), labels(back)]).toEqual([after(s), []])
+    })
+    it('stand under the notes if someone wants that, with a number for each verse', () => {
+      const s = tune()
+      paste(s, two, 2)
+      expect([after(s), labels(s)]).toEqual([[], ['1. a1', '2. d1', '1. b1', '2. e1']])
+    })
+    it('are printed as they are in the text', () => {
+      const s = tune()
+      paste(s, `${verse('a', 'a', 'b')}\n\n${verse('d', 'd', 'e')}`)
+      expect(after(s)).toEqual(['2. d1 d2 d3 d4 / d1 d2 d3 d4 / e1 e2 e3 e4'])
+    })
+    it('are told from verses that are repeated as a whole by the empty line', () => {
+      const s = tune()
+      paste(s, [line('a'), line('k'), line('b')].join('\n\n'))
+      expect([after(s), labels(s), countVerses(s, l)]).toEqual([[], ['1. a1', '2. k1'], { all: 2, under: 2 }])
+    })
+    it('are the same when the song is played again by a jump, then without repeats', () => {
+      const s = tune(true)
+      paste(s, `${verse('a', 'k', 'b')}\n\n${verse('d', 'e')}`)
+      expect(after(s)).toEqual(['2. d1 d2 d3 d4 / e1 e2 e3 e4'])
+    })
   })
   it('are counted on from verses in a repeat', () => {
     const s = houses()

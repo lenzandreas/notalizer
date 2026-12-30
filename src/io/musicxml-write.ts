@@ -20,7 +20,7 @@ export function toMusicXml(score: Score): string {
     diagrams: st.diagrams, capo: st.capo, tuning: st.tuning, staffSize: st.staffSize, margin: st.margin,
     lyricsSize: st.lyricsSize, lineSpace: st.lineSpace, measureNumbers: st.measureNumbers,
     chordPlayback: st.chordPlayback, chordProgram: st.chordProgram, swing: st.swing, paper: st.paper,
-    barsPerLine: st.barsPerLine, subtitle: s.subtitle, 'verses-under': st.verses ?? '',
+    barsPerLine: st.barsPerLine, subtitle: s.subtitle, 'verses-under': st.verses ?? '', sameWords: st.sameWords || '',
     verses: (s.verses ?? []).join('\n\n'), words: textToKeep(score),
   })
     .filter(([, v]) => v !== '')

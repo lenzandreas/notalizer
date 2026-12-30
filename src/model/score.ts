@@ -73,6 +73,7 @@ export const DEFAULT_SETTINGS: ScoreSettings = {
   swing: 0.5,
   paper: 'a4',
   barsPerLine: 0,
+  sameWords: false,
 }
 
 export const fullRest = (): Ev => ({ id: uid(), dur: { base: 1, dots: 0 }, notes: [], full: true })
