@@ -4,7 +4,7 @@ import { beatTicks, evTicks, isCompound } from '../model/duration'
 import { accidentals } from '../model/accidentals'
 import { drumOf, midiOf, writtenFifths } from '../model/pitch'
 import { clefAt, keyAt, measureLen, measureOffset, meterAt } from '../model/score'
-import { numbered, printedLines } from '../model/verses'
+import { numbered, printedLines, stanzasOf } from '../model/verses'
 import { drawn } from '../model/slash'
 import { articId, tabId, tabOf, tuningText, type Tab } from '../model/tab'
 import { PPQ, type ClefName, type Ev, type Note, type Score, type Slash } from '../model/types'
@@ -100,7 +100,9 @@ export function meiParts(score: Score, o: MeiOptions = {}): MeiParts {
     })
   const bars = s.measures.map((_, m) => measure(s, m, parts.map((x) => x.i), staffNo, tabs, o, sung))
   const open = (from: number) => `<?xml version="1.0" encoding="UTF-8"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><meiHead><fileDesc><titleStmt><title>${esc(s.title)}</title></titleStmt><pubStmt/></fileDesc></meiHead><music><body><mdiv><score><scoreDef meter.count="${meterAt(s, from).beats}" meter.unit="${meterAt(s, from).unit}">${head}<staffGrp ${multi ? 'symbol="bracket" bar.thru="false"' : ''}>${defs(from).join('')}</staffGrp></scoreDef><section>`
-  return { open, bars, close: '</section></score></mdiv></body></music></mei>' }
+  const verse = (x: string) => `<lg>${x.split('\n').map((line) => `<l>${esc(line.trim())}</l>`).join('')}</lg>`
+  const back = s.after ? `<back><div type="lyrics">${stanzasOf(s.after).map(verse).join('')}</div></back>` : ''
+  return { open, bars, close: `</section></score></mdiv></body>${back}</music></mei>` }
 }
 
 /** Size of text in percent. It grows with the distance of the lines, which is wider in tablature. */

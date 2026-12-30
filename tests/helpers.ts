@@ -76,6 +76,15 @@ export function richScore(): Score {
   return s
 }
 
+/** The score without the new lines and headings between words, which other programs do not have */
+export function withoutBreaks(s: Score): Score {
+  const d = structuredClone(s)
+  for (const e of d.parts.flatMap((p) => p.measures.flatMap((m) => m.staves.flat(2)))) {
+    e.lyrics?.forEach((x) => delete x?.before)
+    if (!e.lyrics?.some((x) => x?.text)) delete e.lyrics
+  }
+  return d
+}
 /** Lines of words as a row of syllables */
 export const sung = (lines: string[], lang?: Lang): Sung[] => breaths(lines.map((x) => toSyllables(x, lang).filter((y) => y !== null)))
 /** A melody of one part */

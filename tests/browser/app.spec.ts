@@ -186,6 +186,18 @@ test('exports MusicXML and opens it again', async ({ page }) => {
   await expect(notes(page)).toHaveCount(count)
 })
 
+test('opens ABC with the words under the notes and after the music', async ({ page }) => {
+  await page.goto('/')
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /Open a file/ }).click()])
+  const abc = 'X:1\nT:Tune\nM:4/4\nL:1/4\nK:C\nCDEF|GAGE|]\nw: one two three four five six se-ven\nW: 2. more words\nW: go on\n'
+  await chooser.setFiles({ name: 'tune.abc', mimeType: 'text/plain', buffer: Buffer.from(abc) })
+  await expect(notes(page)).toHaveCount(8)
+  await expect(page.locator('.pages g.stanzas')).toContainText('go on')
+  await page.keyboard.press('Shift+L')
+  await expect(page.getByRole('textbox', { name: 'Lyrics' })).toHaveValue(/^one two three four/)
+  await expect(page.getByRole('textbox', { name: 'Text after the music' })).toHaveValue('2. more words\ngo on')
+})
+
 test('fits the score on one page, and undo brings the sizes back', async ({ page }) => {
   await empty(page)
   await page.getByRole('tab', { name: 'Score' }).click()

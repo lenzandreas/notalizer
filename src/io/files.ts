@@ -3,7 +3,7 @@ import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate'
 import type { Score } from '../model/types'
 import type { Place } from '../omr/page'
 import { engraveAsync, textToMei } from '../render/client'
-import { fromMei } from './foreign'
+import { abcWords, fromMei } from './foreign'
 import { fromMuseScore } from './musescore'
 import { toMscz } from './musescore-write'
 import { fromMidi, toMidi } from './midi'
@@ -63,7 +63,11 @@ export async function openFile(f: File, progress: (x: number, text: string) => v
   if (t.includes('<museScore')) return titled({ score: fromMuseScore(t) })
   if (t.includes('<score-partwise') || t.includes('<score-timewise')) return titled({ score: fromMusicXml(t) })
   if (/<(mei|music)[\s>]/.test(t)) return titled({ score: fromMei(t) })
-  if (/^X:\s*\d/m.test(t) || ext === 'abc' || ext === 'krn' || t.includes('**kern')) return titled({ score: fromMei(await textToMei(t)) })
+  if (/^X:\s*\d/m.test(t) || ext === 'abc' || ext === 'krn' || t.includes('**kern')) {
+    const score = fromMei(await textToMei(t))
+    const after = abcWords(t)
+    return titled({ score: after ? { ...score, after } : score })
+  }
   throw new Error(`Files of type ".${ext}" cannot be opened. Try MusicXML, MIDI, MuseScore, Guitar Pro, ABC or PDF.`)
 }
 

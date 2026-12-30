@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, fullRest, INSTRUMENTS, measureLen, measureOffset, met
 import { DYNAMICS, PPQ, type Artic, type ChordSym, type ClefName, type Dur, type Dynamic, type Ev, type Grace, type Jump, type MeasureInfo, type Note, type Part, type PartMeasure, type Play, type Score, type Slash, type Step, type Syllable, type Tuplet } from '../model/types'
 import { putSlash } from '../model/slash'
 import { neckOf, setTab, setTuning, TUNED } from '../model/tab'
-import { BASE } from './names'
+import { AFTER_TYPE, BASE } from './names'
 import { kid, kids, num, parseXml, path, text } from './xml'
 
 
@@ -44,17 +44,21 @@ export function fromMusicXml(src: string): Score {
   const creators = kids(ident, 'creator')
   const creator = (...types: string[]) => creators.find((c) => types.includes(c.getAttribute('type') ?? ''))?.textContent?.trim() ?? ''
   const own = new Map(kids(kid(ident, 'miscellaneous'), 'miscellaneous-field').map((f) => [f.getAttribute('name') ?? '', f.textContent ?? '']))
-  const credits = kids(root, 'credit').map((c) => ({ type: text(c, 'credit-type'), words: kids(c, 'credit-words').map((w) => w.textContent ?? '').join(' ').trim(), size: Math.max(0, ...kids(c, 'credit-words').map((w) => Number(w.getAttribute('font-size')) || 0)) }))
+  // text on the page: the heading, and verses after the music, which other programs may not name but which have a number
+  const texts = kids(root, 'credit').map((c) => ({ c, type: text(c, 'credit-type'), all: kids(c, 'credit-words').map((w) => w.textContent ?? '').join('') }))
+  const verses = texts.filter(({ type, all }) => type === AFTER_TYPE || (!type && /^\s*\d{1,2}[.)]\s.*\n/.test(all)))
+  const after = verses.map((x) => x.all).join('\n\n')
+  const credits = kids(root, 'credit').filter((c) => !verses.some((x) => x.c === c)).map((c) => ({ type: text(c, 'credit-type'), words: kids(c, 'credit-words').map((w) => w.textContent ?? '').join(' ').trim(), size: Math.max(0, ...kids(c, 'credit-words').map((w) => Number(w.getAttribute('font-size')) || 0)) }))
   const s: Older = {
     title: path(root, 'work', 'work-title')?.textContent?.trim() || text(root, 'movement-title') || credits.find((c) => c.type === 'title')?.words || [...credits].sort((a, b) => b.size - a.size)[0]?.words || '',
     subtitle: own.get('notalizer-subtitle') ?? credits.find((c) => c.type === 'subtitle')?.words ?? '',
     composer: creator('composer', 'music') || (creators.length === 1 && !creators[0].getAttribute('type') ? creators[0].textContent!.trim() : '') || credits.find((c) => c.type === 'composer')?.words || '',
     lyricist: creator('lyricist', 'poet', 'words'),
     copyright: text(ident, 'rights') ?? '',
+    ...(after.trim() && { after }),
     // files of earlier versions
     ...(own.get('notalizer-verses') && { verses: own.get('notalizer-verses')!.split(/\n{2,}/) }),
     ...(own.get('notalizer-words') && { words: own.get('notalizer-words')! }),
-    ...(own.get('notalizer-after') && { after: own.get('notalizer-after')! }),
     settings: { ...DEFAULT_SETTINGS, ...(Number(own.get('notalizer-versesUnder')) > 0 && { verses: Number(own.get('notalizer-versesUnder')) }) },
     measures: [],
     parts: [],

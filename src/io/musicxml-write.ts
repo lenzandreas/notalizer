@@ -6,7 +6,7 @@ import { drumOf, midiOf, spellMidi, writtenFifths } from '../model/pitch'
 import { measureLen, meterAt } from '../model/score'
 import { diagramStrings, tabOf, tuningText, type Sign, type Tab } from '../model/tab'
 import { PPQ, type ChordSym, type Ev, type Note, type Part, type Score, type Slash } from '../model/types'
-import { CLEF, JUMP_TEXT, TYPE } from './names'
+import { AFTER_TYPE, CLEF, JUMP_TEXT, TYPE } from './names'
 import { esc, tag } from './xml'
 
 const ACC: Record<string, string> = { '-2': 'flat-flat', '-1': 'flat', '0': 'natural', '1': 'sharp', '2': 'double-sharp' }
@@ -18,7 +18,6 @@ export function toMusicXml(s: Score): string {
     lyricsSize: st.lyricsSize, lineSpace: st.lineSpace, measureNumbers: st.measureNumbers,
     chordPlayback: st.chordPlayback, chordProgram: st.chordProgram, swing: st.swing, paper: st.paper,
     barsPerLine: st.barsPerLine, subtitle: s.subtitle, versesUnder: st.verses ?? '', sameWords: st.sameWords || '',
-    after: s.after ?? '',
   })
     .filter(([, v]) => v !== '')
     .map(([k, v]) => `<miscellaneous-field name="notalizer-${k}">${esc(String(v))}</miscellaneous-field>`)
@@ -42,9 +41,11 @@ export function toMusicXml(s: Score): string {
       return `<part id="P${i + 1}">${s.measures.map((_, m) => measure(s, p, i, m, tab)).join('\n')}</part>`
     })
     .join('\n')
+  // text on the page. It has no place, as MuseScore takes one that has a place for a part of the heading
+  const after = s.after ? `<credit><credit-type>${AFTER_TYPE}</credit-type><credit-words xml:space="preserve">${esc(s.after)}</credit-words></credit>` : ''
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
-<score-partwise version="4.0"><work>${tag('work-title', s.title)}</work><identification>${tag('creator', s.composer, ' type="composer"')}${tag('creator', s.lyricist, ' type="lyricist"')}${tag('rights', s.copyright)}<encoding><software>Notalizer</software></encoding><miscellaneous>${misc}</miscellaneous></identification>
+<score-partwise version="4.0"><work>${tag('work-title', s.title)}</work><identification>${tag('creator', s.composer, ' type="composer"')}${tag('creator', s.lyricist, ' type="lyricist"')}${tag('rights', s.copyright)}<encoding><software>Notalizer</software></encoding><miscellaneous>${misc}</miscellaneous></identification>${after}
 <part-list>${list}</part-list>
 ${parts}
 </score-partwise>
