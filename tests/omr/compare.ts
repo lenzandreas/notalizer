@@ -38,7 +38,7 @@ export function facts(s: Score): Facts {
             out.pitches.push(k)
             out.notes.push(`${k}|${(e.len / PPQ).toFixed(2)}`)
           }
-          if (e.notes.length) e.lyrics?.forEach((l, vno) => l && out.lyrics.push(`${vno}|${(e.start / PPQ).toFixed(2)}|${l.text}|${l.syl}`))
+          if (e.notes.length) e.lyrics?.forEach((l, vno) => l?.text && out.lyrics.push(`${vno}|${(e.start / PPQ).toFixed(2)}|${l.text}|${l.syl}`))
         }),
       ),
     )

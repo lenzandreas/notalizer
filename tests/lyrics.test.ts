@@ -84,6 +84,10 @@ describe('placing', () => {
     expect(paste(s, 'one two three four five six seven eight nine ten', 'en')).toBeGreaterThan(0)
     expect(under(s)).not.toContain('_')
   })
+  it('lets two vowels share a note where a language does so', () => {
+    const s = tinyScore({ title: '', voices: ['C4:4 D4:4 E4:4 F4:4'] })
+    expect([paste(s, 'bella amore', 'it'), under(s)]).toEqual([0, 'bel la a mo re'])
+  })
   it('moves all later words along', () => {
     const s = tune()
     const notes = singable(s, loc)
@@ -92,6 +96,6 @@ describe('placing', () => {
     expect(under(s)).toBe('a _ b c d _ e f')
     expect(shiftWords(s, loc, notes[1].ev.id, 0, 1)).toBe(false)
     expect(shiftWords(s, loc, notes[2].ev.id, 0, -1)).toBe(true)
-    expect(under(s)).toBe('a b c d _ e f g')
+    expect([under(s), s.after]).toEqual(['a b c d _ e f _', 'g'])
   })
 })

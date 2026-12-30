@@ -1,32 +1,25 @@
 /**
- * All the words of a song as one text. The melody is rolled out with all its repeats and endings, and the text is one row of
- * syllables and signs _: the first one belongs to the first note, and so on. Nothing else decides where a word goes. Headings,
- * numbers and new lines are decoration that is kept with the word behind it.
+ * The words under the notes as one row, and back. The melody is rolled out with all its repeats and endings, once for each verse,
+ * and the first syllable or sign _ belongs to the first note, and so on. Nothing else decides where a word goes.
  *
- * Every note keeps its words for each time it is sung, so the text can always be read from the notes. Only decoration and words
- * without a note come from the text as it was last written (`Score.words`). New words have no signs yet; they are put in by the
- * melody once, when the words are written.
+ * The notes hold all there is to know, as in any printed score: a repeat has a line of its own only if its words are others than
+ * the first time. New lines and headings stand on the notes too, in front of their word.
  */
-import { isDecoration, split, toSyllables, type Slot } from './lyrics'
-import { rollOut, type Stretch } from './passes'
+import { goesOn, isDecoration, said, split, toSyllables, type Cell } from './lyrics'
+import { rollOut, versesOf, type Stretch } from './passes'
 import type { Lang } from './syllables'
-import type { Loc, Score, Syllable } from './types'
-import { versesOf, voiceWithWords } from './verses'
+import type { Ev, Loc, Score } from './types'
 
-/** What one note has: a syllable, or nothing, which is written as _ */
-export type Cell = Syllable | null
-export interface Row {
-  cells: Cell[]
-  /** Decoration in front of a cell, as it was typed; behind the last one, that of the end */
-  breaks: Map<number, string>
-  /** From here on, words have no note */
-  lost: number
+const NONE = { text: '', syl: 'single' } as const
+/** A cell with something else in front of it */
+export function led(x: Cell, before: string | undefined): Cell {
+  if (!x?.text && !before) return null
+  const { text, syl } = x ?? NONE
+  return { text, syl, ...(before && { before }) }
 }
-/** Stands before the first word without a note in the text that is kept; it is never shown */
-export const LOST = '\u2063'
-export const said = (x: Cell | undefined): x is Syllable => !!x && /[\p{L}\p{N}&]/u.test(x.text)
-export const shown = (x: Cell) => (said(x) ? x.text.trim().replace(/[-‐‑_]/g, '').replace(/\s+(?=\S*[\p{L}\p{N}])/gu, '‿') : '_')
-export const goesOn = (x: Syllable) => x.syl === 'begin' || x.syl === 'middle'
+export const shown = (x: Cell | undefined) => (said(x) ? x.text.trim().replace(/[-‐‑_]/g, '').replace(/\s+(?=\S*[\p{L}\p{N}])/gu, '‿') : '_')
+/** An empty line, or a heading between two lines */
+export const newStanza = (before = ''): boolean => /\n[^]*\n/.test(before)
 
 /* ---- text ---- */
 
@@ -40,10 +33,9 @@ export function joinUp(row: Cell[]): void {
     open = goes
   })
 }
-/** `lang` tells how a word is split; without a language only at its hyphens */
-export function parse(text: string, lang: (word: string) => Lang | undefined = () => undefined): Row {
+/** `lang` tells how a word is split; without a language only at its hyphens. What stands behind the last word is in front of an empty cell. */
+export function parse(text: string, lang: (word: string) => Lang | undefined = () => undefined): Cell[] {
   const cells: Cell[] = []
-  const breaks = new Map<number, string>()
   let before = ''
   text.split('\n').forEach((line, i) => {
     if (i) before += '\n'
@@ -52,181 +44,160 @@ export function parse(text: string, lang: (word: string) => Lang | undefined = (
     const words = split(rest)
     const now = isDecoration(line) ? [] : toSyllables(rest, (k) => lang(words[k]))
     if (!now.length) return void (before += line)
-    if (before + lead) breaks.set(cells.length, before + lead)
-    cells.push(...now)
-    before = /\s*$/.exec(rest)![0]
+    cells.push(led(now[0], before + lead), ...now.slice(1))
+    before = ''
   })
-  if (before) breaks.set(cells.length, before)
-  let lost = cells.findIndex((x) => x?.text.startsWith(LOST))
-  if (lost < 0) lost = cells.length
-  else cells[lost] = { ...cells[lost]!, text: cells[lost]!.text.slice(1) }
+  if (before) cells.push(led(null, before))
   joinUp(cells)
-  return { cells, breaks, lost }
+  return cells
 }
 /** The text, and where each cell stands in it. Hyphens stand only between the syllables of a word. */
-export function render({ cells, breaks, lost }: Row, mark = ''): { text: string; at: [number, number][] } {
+export function render(cells: Cell[]): { text: string; at: [number, number][] } {
   let text = ''
   let open = false
   const at = cells.map((x, i): [number, number] => {
-    const gap = breaks.get(i)
-    text += (open ? '-' : i && !gap ? ' ' : '') + (gap ?? '') + (i === lost ? mark : '')
+    text += (open ? '-' : i && !x?.before ? ' ' : '') + (x?.before ?? '')
     const from = text.length
-    text += shown(x)
+    // what waits for its first word
+    if (i < cells.length - 1 || !x?.before || said(x)) text += shown(x)
     if (said(x)) open = goesOn(x)
     return [from, text.length]
   })
-  return { text: text + (open ? '-' : '') + (breaks.get(cells.length) ?? ''), at }
+  return { text: text + (open ? '-' : ''), at }
+}
+/** The same as text that is only read, with whole words and without signs */
+export function plain(cells: Cell[]): string {
+  let open = false
+  return cells
+    .map((x) => {
+      const gap = x?.before ?? (said(x) && !open ? ' ' : '')
+      if (said(x)) open = goesOn(x)
+      return gap + (said(x) ? x.text.trim() : '')
+    })
+    .join('')
+    .trim()
 }
 
-/* ---- rows ---- */
+/* ---- notes ---- */
 
-/** For each entry of b its partner in a, or -1: as many as possible, in the same order */
-export function common(a: string[], b: string[]): number[] {
-  const out = b.map(() => -1)
-  let [head, tail] = [0, 0]
-  while (head < a.length && head < b.length && a[head] === b[head]) out[head] = head++
-  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) out[b.length - 1 - tail] = a.length - 1 - tail++
-  const [n, m] = [a.length - head - tail, b.length - head - tail]
-  const size = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1))
-  const same = (i: number, j: number) => a[head + i] === b[head + j]
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) size[i][j] = same(i, j) ? size[i + 1][j + 1] + 1 : Math.max(size[i + 1][j], size[i][j + 1])
-  for (let i = 0, j = 0; i < n && j < m; ) {
-    if (same(i, j)) out[head + j++] = head + i++
-    else if (size[i + 1][j] >= size[i][j + 1]) i++
-    else j++
-  }
-  return out
+/** A note at one of the times it is sung */
+interface Sung {
+  ev: Ev
+  line: number
+  /** Its place in the row the first time, in this verse or else in the first one */
+  first?: number
+  /** That was in the same verse */
+  within: boolean
+  /** A part of the melody begins here */
+  starts: boolean
 }
-/** Moves decoration to where its words are now */
-function moved(old: Row, cells: Cell[]): Map<number, string> {
-  const partner = common(old.cells.slice(0, old.lost).map(shown), cells.map(shown))
-  const out = new Map<number, string>()
-  for (const [i, gap] of old.breaks) {
-    // what stood behind the word before still does, if the word itself is another one now
-    let to = partner.indexOf(i)
-    if (to < 0) {
-      const k = partner.findLastIndex((x) => x >= 0 && x < i)
-      const next = partner.findIndex((x) => x > i)
-      to = i >= old.lost ? cells.length : Math.min((k < 0 ? 0 : k) + i - (k < 0 ? 0 : partner[k]), next < 0 ? cells.length : next)
-    }
-    if (gap.length > (out.get(to)?.length ?? 0)) out.set(to, gap)
-  }
-  return out
-}
-export const notesIn = (list: Stretch[]): { n: Slot; line: number }[] => list.flatMap((p) => p.notes.map((n) => ({ n, line: n.line })))
-/** An empty line, or a heading between two lines */
-export const newStanza = (gap: string) => /\n[^]*\n/.test(gap)
-/** Decoration for words that never had any: the names of the sections, and a new line where a phrase ends */
-function decorated(s: Score, list: Stretch[], cells: Cell[]): Map<number, string> {
-  const out = new Map<number, string>()
+/** The rolled out melody. `spans` are the places in the row that have words of their own or those of the first time, as a whole. */
+export function roll(s: Score, l: Loc, verses: number): { list: Stretch[]; notes: Sung[]; spans: [number, number][] } {
+  const list = rollOut(s, l, verses)
+  const notes: Sung[] = []
+  const spans: [number, number][] = []
+  const firsts = new Map<string, number>()
   for (const p of list) {
-    const { section } = s.measures[p.start]
-    const at = p.from
-    const now = cells.slice(at, p.to)
-    if (now.some(said) && (at || section)) out.set(at, `${at ? '\n\n' : ''}${section ? `[${section}]\n` : ''}`)
-    let size = 0
-    now.forEach((x, i) => {
-      const last = now.slice(0, i).findLast(said)
-      if (said(x) && last && !goesOn(last) && ((p.notes[i].rest && size > 3) || (/[.!?;:…]\W*$/.test(last.text) && size > 2) || (/[,–—]\W*$/.test(last.text) && size > 4))) {
-        out.set(at + i, '\n')
-        size = 0
-      }
-      if (said(x)) size++
+    let last: string | undefined
+    for (const [k, { ev, line, pos }] of p.notes.entries()) {
+      const i = notes.length
+      const key = `${ev.id} ${p.start}`
+      const [here, ever] = [firsts.get(`${key} ${p.round}`), firsts.get(key)]
+      notes.push({ ev, line, first: here ?? ever, within: here !== undefined, starts: !k })
+      if (here === undefined) firsts.set(`${key} ${p.round}`, i)
+      if (ever === undefined) firsts.set(key, i)
+      // each ending is by itself, and so are notes that were not there the first time, as another upbeat
+      const kind = `${s.measures[pos.m].volta} ${here !== undefined} ${ever !== undefined}`
+      if (kind === last) spans[spans.length - 1][1]++
+      else spans.push([i, i + 1])
+      last = kind
+    }
+  }
+  return { list, notes, spans }
+}
+const isSame = (a: Cell, b: Cell) => (said(a) && said(b) ? a.text === b.text && goesOn(a) === goesOn(b) : !said(a) && !said(b))
+/** What a repeat has if it has no words of its own. It begins on a new line, but a heading or number stands there only the first time. */
+const again = (row: Cell[], { first, within, starts }: Sung): Cell => {
+  const x = row[first!] ?? null
+  if (!x || !starts) return x
+  const { before = '' } = x
+  return led(x, within ? (newStanza(before) ? '\n\n' : '\n') : first ? before || '\n' : `\n\n${before}`)
+}
+/** The words of each note by the line with which it is sung. Those on another line, as the only ones under a second ending, take the first free one. */
+function linesOf(notes: Sung[]): Map<string, Cell[]> {
+  const sung = new Map<string, { ev: Ev; lines: number[] }>()
+  for (const { ev, line } of notes) sung.set(ev.id, { ev, lines: [...(sung.get(ev.id)?.lines ?? []), line] })
+  return new Map(
+    [...sung].map(([id, { ev, lines }]) => {
+      const row = Array.from({ length: Math.max(...lines) + 1 }, (_, v) => (lines.includes(v) && ev.lyrics?.[v]) || null)
+      ev.lyrics?.forEach((x, v) => {
+        const free = lines.find((k) => !said(row[k]))
+        if (said(x) && !lines.includes(v) && free !== undefined) row[free] = x
+      })
+      return [id, row]
+    }),
+  )
+}
+/** The line with which the word on a line is sung */
+export function heardOn(s: Score, l: Loc, ev: string, line: number): number {
+  const { notes } = roll(s, l, versesOf(s, l))
+  const word = notes.find((x) => x.ev.id === ev)?.ev.lyrics?.[line]
+  const at = said(word) ? linesOf(notes).get(ev)!.indexOf(word) : -1
+  return at < 0 ? line : at
+}
+export interface Read extends ReturnType<typeof roll> {
+  /** What each note is sung with */
+  cells: Cell[]
+  /** What the notes have of their own, and whether they have the words of the first time instead */
+  own: Cell[]
+  same: boolean[]
+  /** The place behind the last word; a repeat after it belongs to it if its part has words up to its end */
+  end: number
+}
+export function read(s: Score, l: Loc, verses = versesOf(s, l)): Read {
+  const rolled = roll(s, l, verses)
+  const { list, notes, spans } = rolled
+  const lines = linesOf(notes)
+  const own = notes.map((x) => lines.get(x.ev.id)![x.line])
+  const cells: Cell[] = []
+  const same: boolean[] = []
+  let end = 0
+  for (const [a, b] of spans) {
+    const repeats = notes[a].first !== undefined && !own.slice(a, b).some(said)
+    for (let i = a; i < b; i++) {
+      const x = repeats ? again(cells, notes[i]) : own[i]
+      cells.push(repeats && own[i] ? led(x, own[i]!.before) : x)
+      same.push(repeats)
+    }
+    const last = a + (repeats ? cells : own).slice(a, b).findLastIndex(Boolean) + 1
+    const verse = list.find((p) => a < p.to)!
+    if (last > a && (!repeats || own.slice(a, b).some(Boolean) || (end === a && a > verse.round * (notes.length / verses)))) end = last
+  }
+  return { ...rolled, cells, own, same, end }
+}
+/** Puts the cells on the notes, one after the other. What is more than the notes can take is left out. */
+export function save(s: Score, l: Loc, row: Cell[], verses: number): void {
+  const { notes, spans } = roll(s, l, verses)
+  const cells: Cell[] = []
+  const words = new Map<string, Cell[]>(notes.map((x) => [x.ev.id, []]))
+  for (const [a, b] of spans) {
+    const now = notes.slice(a, b).map((_, k) => row[a + k] ?? null)
+    const before = notes[a].first === undefined ? undefined : notes.slice(a, b).map((x) => again(cells, x))
+    const same = before && (!now.some(said) || now.every((x, k) => isSame(x, before[k])))
+    now.forEach((x, k) => {
+      const other = !same || (x && x.before !== before[k]?.before)
+      cells.push(same ? (x ? led(before[k], x.before) : before[k]) : x)
+      if (other) words.get(notes[a + k].ev.id)![notes[a + k].line] = same ? { ...NONE, ...(x!.before && { before: x!.before }) } : x
     })
   }
-  return out
-}
-
-/* ---- from the notes ---- */
-
-/** Whether the text that is kept belongs to this voice */
-function owns(s: Score, l: Loc): boolean {
-  const o = voiceWithWords(s)
-  return !o || (o.part === l.part && o.staff === l.staff && o.voice === l.voice)
-}
-/**
- * `homeless` are words on lines with which their note is not sung any more, as after a change of repeats, where another word
- * is sung. As event and line; in the text they are among the words without a note.
- */
-export function read(s: Score, l: Loc): { row: Row; list: Stretch[]; homeless: string[] } {
-  const list = rollOut(s, l, 0, versesOf(s, l))
-  const notes = notesIn(list)
-  const lines = new Map<string, Set<number>>()
-  for (const { n, line } of notes) lines.set(n.ev.id, (lines.get(n.ev.id) ?? new Set()).add(line))
-  // words on a line that is never sung there, as the only one under a second ending
-  const strays = new Map<string, number[]>()
-  for (const { n } of notes) strays.set(n.ev.id, (n.ev.lyrics ?? []).flatMap((x, v) => (said(x) && !lines.get(n.ev.id)!.has(v) ? [v] : [])))
-  const cells = notes.map(({ n, line }): Cell => {
-    const own = n.ev.lyrics?.[line]
-    if (said(own) || n.ev.lyrics?.some((x, v) => said(x) && lines.get(n.ev.id)!.has(v))) return said(own) ? own : null
-    // the first time that the note is sung
-    const v = strays.get(n.ev.id)!.shift()
-    return v === undefined ? null : n.ev.lyrics![v]
-  })
-  const events = new Map(notes.map(({ n }) => [n.ev.id, n.ev]))
-  const left = [...strays].flatMap(([ev, at]) => at.map((v) => ({ key: `${ev}.${v}`, word: { ...events.get(ev)!.lyrics![v]!, syl: 'single' as const } })))
-  cells.length = cells.findLastIndex(said) + 1
-  const old = s.words && owns(s, l) ? parse(s.words) : undefined
-  const breaks = !old ? decorated(s, list, cells) : cells.length ? moved(old, cells) : new Map(old.breaks)
-  // notes were lost without which there is nothing to go by
-  const rest = old ? (cells.length ? old.cells.slice(old.lost) : old.cells) : []
-  const from = cells.length + left.length
-  if (rest.length && cells.length) for (const [i, gap] of old!.breaks) if (i >= old!.lost) breaks.set(i - old!.lost + from, gap)
-  return { row: { cells: [...cells, ...left.map((x) => x.word), ...rest], breaks, lost: cells.length }, list, homeless: left.map((x) => x.key) }
-}
-/** The text for files, with a mark where words have no note */
-export function textToKeep(s: Score): string {
-  const l = voiceWithWords(s)
-  return l && s.sung ? render(read(s, l).row, LOST).text : (s.words ?? '')
-}
-/* ---- to the notes ---- */
-
-/** The row without some of its cells; decoration stays in front of what follows */
-export function without({ cells, breaks }: Row, gone: (i: number) => boolean): Row {
-  const to: number[] = []
-  const out = cells.filter((_, i) => {
-    to.push(i - (i ? cells.slice(0, i).filter((_x, k) => gone(k)).length : 0))
-    return !gone(i)
-  })
-  const moved = new Map<number, string>()
-  for (const [i, gap] of breaks) {
-    const at = to[i] ?? out.length
-    if (gap.length > (moved.get(at)?.length ?? 0)) moved.set(at, gap)
+  for (const { ev } of notes) {
+    const lyrics = Array.from(words.get(ev.id)!, (x) => x ?? null)
+    lyrics.length = lyrics.findLastIndex(Boolean) + 1
+    if (JSON.stringify(lyrics) === JSON.stringify(ev.lyrics ?? [])) continue
+    if (lyrics.length) ev.lyrics = lyrics
+    else delete ev.lyrics
   }
-  return { cells: out, breaks: moved, lost: out.length }
-}
-/** Puts the cells on the notes, one after the other, and keeps the text */
-export function save(s: Score, l: Loc, row: Row): void {
-  const { cells, breaks } = row
-  const mine = owns(s, l)
-  const end = cells.findLastIndex(said) + 1
-  const list = rollOut(s, l, end, 0)
-  const notes = notesIn(list)
-  const lost = Math.min(end, notes.length)
-  const want = new Map<string, Cell[]>()
-  notes.forEach(({ n, line }, i) => {
-    const words = want.get(n.ev.id) ?? []
-    while (words.length <= line) words.push(null)
-    if (i < lost && said(cells[i])) words[line] = cells[i]
-    want.set(n.ev.id, words)
-  })
-  for (const { n } of notes) {
-    const words = want.get(n.ev.id)!
-    words.length = words.findLastIndex(Boolean) + 1
-    if (JSON.stringify(words) === JSON.stringify(n.ev.lyrics ?? [])) continue
-    if (words.length) n.ev.lyrics = words
-    else delete n.ev.lyrics
-  }
-  // a tied note that has lost its word is no note to sing any more, and the others can lead into other parts without it
-  const now = new Set(notesIn(rollOut(s, l, 0, 0)).map((x) => x.n.ev.id))
-  if (notes.some((x) => !now.has(x.n.ev.id))) return save(s, l, without(row, (i) => !!notes[i] && !now.has(notes[i].n.ev.id)))
-  // signs at the end say nothing
-  const tail = [...breaks].filter(([i]) => i >= end).map(([, gap]) => gap)
-  const kept = new Map([...breaks].filter(([i]) => i < end))
-  if (tail.length) kept.set(end, tail.reduce((a, b) => (b.length > a.length ? b : a)))
-  // another voice keeps its text
-  if (owns(s, l)) s.words = render({ cells: cells.slice(0, end), breaks: kept, lost }, LOST).text || undefined
-  else if (mine) delete s.words
-  s.sung = true
-  delete s.verses
+  // a tied note that has lost its word is no note to sing any more
+  const now = new Set(rollOut(s, l, 1).flatMap((p) => p.notes.map((x) => x.ev.id)))
+  if (notes.some((x) => !now.has(x.ev.id))) save(s, l, row.filter((_, i) => !notes[i] || now.has(notes[i].ev.id)), verses)
 }

@@ -220,6 +220,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .lens b { position: absolute; right: 8px; top: 6px; font-size: 20px; line-height: 1.2; color: #fff; background: #d4491f; padding: 2px 9px; border-radius: 7px; }
 .entry { pointer-events: auto; z-index: 5; }
 .entry input { font-family: 'Notalizer Text', serif; background: #fff; color: #000; border: 2px solid #0d6470; border-radius: 4px; padding: 0 3px; min-height: 0; line-height: 1.25; outline: 0; }
+.entry textarea { font-family: 'Notalizer Text', serif; font-size: 15px; line-height: 1.35; background: #fff; color: #000; border: 2px solid #0d6470; border-radius: 4px; padding: 6px 10px; outline: 0; }
 .entry input.bad { border-color: #a62a17; }
 .entry .aid { position: absolute; top: calc(100% + 2px); display: flex; align-items: center; gap: 2px; width: max-content; background: #1b2528; color: #fff; border-radius: 5px; padding: 2px; }
 .entry small { font-size: 10.5px; padding: 0 5px; }
@@ -257,7 +258,8 @@ progress::-moz-progress-bar { background: var(--accent); }
 .panel .more[aria-expanded='true'] svg { rotate: 90deg; }
 .panel .more small { flex: 1; min-width: 0; padding-left: 8px; text-align: right; color: var(--soft); }
 .panel .more .set { color: var(--accent); }
-.lyrics textarea { display: block; height: max(240px, 100dvh - 520px); }
+.lyrics textarea { display: block; height: max(200px, 60dvh - 330px); }
+.lyrics .after { height: max(120px, 40dvh - 170px); }
 .lyrics .words { position: relative; background: var(--raised); border-radius: 6px; }
 .lyrics .words textarea { position: relative; background: none; color: transparent; caret-color: var(--ink); }
 .lyrics .words textarea::selection { background: color-mix(in oklab, var(--accent), transparent 70%); color: transparent; }
@@ -380,6 +382,7 @@ progress::-moz-progress-bar { background: var(--accent); }
   .app > main { flex-direction: column; }
   .panel { width: auto; height: min(56%, 460px); border-left: 0; border-top: 1px solid var(--line); }
   .lyrics textarea { height: 210px; }
+  .lyrics .after { height: 130px; }
   .starts, .form, .formats { grid-template-columns: 1fr 1fr; }
   .help { columns: 1; }
   .desk { padding: 10px; }

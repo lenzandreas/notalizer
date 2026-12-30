@@ -45,7 +45,7 @@ describe('sizes', () => {
     }
   })
   test('the words after the music have the size of those under the notes', async () => {
-    const s = { ...song(8, 1, { lyricsSize: 80 }), verses: ['The second verse stands below'] }
+    const s = { ...song(8, 1, { lyricsSize: 80 }), after: 'The second verse stands below' }
     const page = (await engrave(s)).pages[0]
     expect(page).toMatch(/class="stanzas"[^]*font-size="324px"/)
     expect(page.split('class="stanzas"')[0]).toContain('font-size="302px"')
@@ -69,7 +69,7 @@ describe('verses after the music', () => {
   /** Verses of seven lines each, the third of them as given; the page has room for ten or eleven lines */
   const after = (third: string[], bars = 24): Score => ({
     ...song(bars, 1),
-    verses: third.map((x, v) => Array.from({ length: 7 }, (_, i) => (i === 2 ? x : `we wander home ${v}${i}`)).join('\n')),
+    after: third.map((x, v) => `${v + 2}. ${Array.from({ length: 7 }, (_, i) => (i === 2 ? x : `we wander home ${v}${i}`)).join('\n')}`).join('\n\n'),
   })
   const texts = (page: string) =>
     [...page.split('class="stanzas"')[1].matchAll(/<text x="(\d+)" y="(\d+)"[^>]*>([^<]*)</g)].map(([, x, y, t]) => ({ x: +x, y: +y, t }))
@@ -88,7 +88,7 @@ describe('verses after the music', () => {
     expect(lowest(pages[0])).toBeLessThan(0.97)
     const said = texts(pages[0]).filter((x) => !isNumber(x))
     expect(said.length).toBe(lines)
-    expect(said.map((x) => x.t).join(' ')).toBe(s.verses!.join(' ').replaceAll('\n', ' '))
+    expect(said.map((x) => x.t).join(' ')).toBe(s.after!.replace(/\d\. /g, '').replace(/\n+/g, ' '))
   })
   test('stay below each other where there is room', async () => {
     const { pages } = await engrave(after([long, long], 12))

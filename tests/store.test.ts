@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as E from '../src/model/edit'
 import { instrument, newScore } from '../src/model/score'
+import { openText } from '../src/model/song-text'
 import { tinyScore } from '../src/model/tiny'
 import * as library from '../src/ui/library'
 import * as S from '../src/ui/store'
@@ -127,7 +128,7 @@ it('pushes words back while typing and pastes several at once', async () => {
   S.startLyrics()
   S.commitEntry('')
   expect(words()).toBe('how ve ry so _ the sound _')
-  expect(S.get().score.words).toBe('how ve-ry so _ the sound')
+  expect(openText(S.get().score, { part: 0, staff: 0, voice: 0 }).text).toBe('how ve-ry so _ the sound')
 })
 
 it('leaves behind what is not saved yet, also while it is being saved', async () => {

@@ -7,7 +7,7 @@ import { fromMusicXml } from '../src/io/musicxml-read'
 import { toMusicXml } from '../src/io/musicxml-write'
 import { validate } from '../src/model/score'
 import { tinyScore } from '../src/model/tiny'
-import { dump, richScore } from './helpers'
+import { dump, richScore, withoutBreaks } from './helpers'
 
 it('round-trips everything through MusicXML', () => {
   const s = richScore()
@@ -32,7 +32,7 @@ it('rejects files that are not scores', () => {
 })
 // cross-check with an independent program when it is installed
 it.runIf(existsSync('/usr/bin/musescore3'))('survives a trip through MuseScore', () => {
-  const s = richScore()
+  const s = withoutBreaks(richScore())
   const dir = mkdtempSync(join(tmpdir(), 'nz-'))
   writeFileSync(join(dir, 'a.musicxml'), toMusicXml(s))
   execFileSync('musescore3', ['-o', join(dir, 'b.musicxml'), join(dir, 'a.musicxml')], { env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' }, stdio: 'pipe' })
@@ -40,6 +40,8 @@ it.runIf(existsSync('/usr/bin/musescore3'))('survives a trip through MuseScore',
   expect(validate(back)).toEqual([])
   const notes = (x: typeof s) => dump(x).split('\n').filter((l) => /^\d+: /.test(l)).map((l) => l.replace(/^\d+: \S* /, '').replace(/\d+\[.*?\]/g, '').replace(/"[^"]*"(?!\/)/g, (m) => (m.includes('/') ? m : '')).replace(/break|join/g, '').trim())
   expect(notes(back)).toEqual(notes(s))
+  // the verses after the music do not get into the heading
+  expect([back.title, back.composer, back.lyricist]).toEqual([s.title, s.composer, s.lyricist])
 })
 it('writes the accidentals that are printed', () => {
   const s = tinyScore({ title: '', instruments: ['Voice'], voices: ['F#4:4 F#4:4 F4:4 F5:4 | F#4:1~ | F#4:2 F#4:2 | F4:1'] })

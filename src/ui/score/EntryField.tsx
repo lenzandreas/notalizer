@@ -9,11 +9,11 @@ import { otherLine } from '../../model/verses'
 import { xOfTick, type Geometry } from './geometry'
 import * as S from '../store'
 import { useStore } from '../store'
+import type { Entry } from '../store/state'
 import { Btn } from '../bits'
 import { InsertIcon } from '../icons'
 
-export function EntryField({ geo }: { geo: Geometry }) {
-  const entry = useStore((s) => s.entry)!
+export function EntryField({ geo, entry }: { geo: Geometry; entry: Exclude<Entry, { kind: 'after' }> }) {
   const score = useStore((s) => s.score)
   const insert = useStore((s) => s.insert)
   const key = entry.kind === 'lyric' ? `l${entry.ev}.${entry.verse}` : `c${entry.part}.${entry.m}.${entry.tick}`

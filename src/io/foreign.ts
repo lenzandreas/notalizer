@@ -232,5 +232,16 @@ export function fromMei(src: string): Score {
   const head = all(doc, 'meiHead')[0]
   // the title of the file may be empty and that of the work filled in
   const first = (n: string) => (head ? all(head, n).map((e) => e.textContent?.trim()).find(Boolean) : undefined)
-  return fromMusicXml(emit({ title: first('title'), composer: first('composer') }, parts, (i) => lens[i]))
+  const s = fromMusicXml(emit({ title: first('title'), composer: first('composer') }, parts, (i) => lens[i]))
+  // verses after the music
+  const verse = (lg: Element) => all(lg, 'l').map((x) => (x.textContent ?? '').replace(/\s+/g, ' ').trim()).join('\n').trim()
+  const after = all(music, 'lg').filter((x) => !all(x, 'lg').length).map(verse).filter(Boolean)
+  if (after.length) s.after = after.join('\n\n')
+  return s
+}
+/** The words after the music in ABC, which stand on lines with W: */
+export function abcWords(abc: string): string {
+  // a file can have several tunes, and the first is read
+  const [tune] = abc.slice(Math.max(0, abc.search(/^X:/m))).split(/\n(?=X:)/)
+  return [...tune.matchAll(/^W:[ \t]*(.*)$/gm)].map((x) => x[1].trim()).join('\n').trim()
 }

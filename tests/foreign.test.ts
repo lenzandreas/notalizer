@@ -3,16 +3,17 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { fromMei } from '../src/io/foreign'
+import { abcWords, fromMei } from '../src/io/foreign'
+import { fromMusicXml } from '../src/io/musicxml-read'
 import { fromMuseScore } from '../src/io/musescore'
 import { toMei } from '../src/io/mei'
 import { toMusicXml } from '../src/io/musicxml-write'
 import { validate } from '../src/model/score'
 import type { Score } from '../src/model/types'
-import { dump, richScore } from './helpers'
+import { dump, richScore, withoutBreaks } from './helpers'
 
 const bars = (x: Score) =>
-  dump(x).split('\n').filter((l) => /^\d+: /.test(l)).map((l) => l.replace(/\["[^\]]*\]/g, '').replace(/"[^"]*"/g, '').replace(/\d+\[.*?\]/g, '').replace(/acc|fermata|mf|,|g[A-G]\d|break|join/g, '').replace(/ +/g, ' '))
+  dump(withoutBreaks(x)).split('\n').filter((l) => /^\d+: /.test(l)).map((l) => l.replace(/\["[^\]]*\]/g, '').replace(/"[^"]*"/g, '').replace(/\d+\[.*?\]/g, '').replace(/acc|fermata|mf|,|g[A-G]\d|break|join/g, '').replace(/ +/g, ' '))
 
 it('reads MEI', () => {
   const s = richScore()
@@ -20,6 +21,19 @@ it('reads MEI', () => {
   const b = fromMei(toMei(s))
   expect(validate(b)).toEqual([])
   expect(bars(b)).toEqual(bars(s))
+  expect(b.after).toBe(s.after)
+})
+it('reads the words after the music', () => {
+  const s = richScore()
+  s.title = ''
+  const xml = toMusicXml(s)
+  expect(fromMusicXml(xml)).toMatchObject({ title: '', after: s.after })
+  // MuseScore takes text that has a place for a part of the heading
+  expect(xml).toMatch(/<credit><credit-type>lyrics<\/credit-type><credit-words xml:space="preserve">2\. /)
+  // in files of other programs it need not say what it is
+  const other = xml.replace('<credit-type>lyrics</credit-type>', '').replace('<part-list>', '<credit><credit-words font-size="20">2 Hearts</credit-words></credit><part-list>')
+  expect(fromMusicXml(other)).toMatchObject({ title: '2 Hearts', after: s.after })
+  expect(abcWords('%abc\nX:1\nT:A\nK:C\nCDEF|\nw:a b c d\nW: 2. more words\r\nW:go on\nW:\nW: 3. last\n\nX:2\nK:C\nC|\nW: no')).toBe('2. more words\ngo on\n\n3. last')
 })
 it.runIf(existsSync('/usr/bin/musescore3'))('reads MuseScore files', () => {
   const s = richScore()

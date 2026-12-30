@@ -4,12 +4,10 @@ import { evTicks } from '../model/duration'
 import { keyAt, measureLen, tempoAt, meterAt } from '../model/score'
 import { MAJOR_KEYS, MINOR_KEYS } from '../model/pitch'
 import type { Score } from '../model/types'
-import { asPrinted } from '../model/song-print'
-import { furtherVerses } from '../model/verses'
+import { versesAfter } from '../model/verses'
 
 const ascii = (x: string) => x.replaceAll('♭', 'b').replaceAll('♯', '#')
-export function toChordPro(score: Score): string {
-  const s = asPrinted(score)
+export function toChordPro(s: Score): string {
   const part = Math.max(0, s.parts.findIndex((p) => p.measures.some((m) => m.staves[0][0].some((e) => e.lyrics?.length))))
   const p = s.parts[part]
   if (!p) return ''
@@ -48,7 +46,7 @@ export function toChordPro(score: Score): string {
         const d = evTicks(e, len)
         flush(t + 1)
         const l = e.lyrics?.[v]
-        if (l) {
+        if (l?.text) {
           line += l.text + (l.syl === 'single' || l.syl === 'end' ? ' ' : '')
           words++
         }
@@ -66,6 +64,6 @@ export function toChordPro(score: Score): string {
     if (line.trim()) out.push(line.trim())
     if (open) out.push('{end_of_verse}')
   }
-  for (const v of furtherVerses(s)) out.push('', `{start_of_verse: ${v.no}}`, ...v.lines, '{end_of_verse}')
+  for (const v of versesAfter(s)) out.push('', `{start_of_verse${v.no ? `: ${v.no}` : ''}}`, ...v.lines, '{end_of_verse}')
   return out.join('\n') + '\n'
 }

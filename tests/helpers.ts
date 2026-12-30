@@ -12,8 +12,8 @@ import type { Lang } from '../src/model/syllables'
 export function dump(s: Score): string {
   const ev = (e: Ev) =>
     `${e.full ? 'R' : e.notes.map((n) => `${n.step}${n.alter || ''}${n.octave}${n.tie ? '~' : ''}`).join('+') || 'r'}${e.full ? '' : ':' + e.dur.base + '.'.repeat(e.dur.dots)}${e.tuplet ? `(${e.tuplet.num}:${e.tuplet.den})` : ''}` +
-    `${e.lyrics ? JSON.stringify(e.lyrics.map((l) => l && `${l.text}/${l.syl}`)) : ''}${e.artics ? [...e.artics].sort() : ''}${e.dyn ?? ''}${e.text ? `"${e.text}"` : ''}${e.beam ?? ''}${e.graces ? 'g' + e.graces.map((g) => g.notes.map((n) => n.step + n.octave)).join() : ''}`
-  const out = [s.title, s.subtitle, s.composer, s.lyricist, s.copyright, JSON.stringify(s.settings)]
+    `${e.lyrics ? JSON.stringify(e.lyrics.map((l) => l && `${l.before ?? ''}${l.text}/${l.syl}`)) : ''}${e.artics ? [...e.artics].sort() : ''}${e.dyn ?? ''}${e.text ? `"${e.text}"` : ''}${e.beam ?? ''}${e.graces ? 'g' + e.graces.map((g) => g.notes.map((n) => n.step + n.octave)).join() : ''}`
+  const out = [s.title, s.subtitle, s.composer, s.lyricist, s.copyright, s.after ?? '', JSON.stringify(s.settings)]
   s.measures.forEach((m, i) => out.push(`m${i} ${JSON.stringify(Object.fromEntries(Object.entries(m).filter(([k, v]) => k !== 'id' && v !== undefined).sort()))}`))
   s.parts.forEach((p) => {
     out.push(`# ${p.name} ${p.program} ${p.volume} ${p.pan} ${JSON.stringify(p.transpose)} ${p.clefs} ${!!p.percussion}`)
@@ -29,6 +29,7 @@ export function richScore(): Score {
   const s = amazingGrace()
   s.subtitle = 'Test & arrangement'
   s.copyright = 'Public domain'
+  s.after = '2. ’Twas grace that taught\nmy heart to fear & <love>\n\n[Bridge]\noh'
   Object.assign(s.settings, { capo: 2, swing: 0.6, diagrams: 'inline', margin: 8, lyricsSize: 85, lineSpace: 50 })
   Object.assign(s.measures[3], { repeatStart: true, section: 'Verse' })
   Object.assign(s.measures[5], { volta: [1] })
@@ -43,6 +44,8 @@ export function richScore(): Score {
   const w = s.parts[0].measures[4].staves[0][0]
   toggleSpan(s, w.map((e) => e.id), 'cresc')
   v[0].dyn = 'mf'
+  Object.assign(v[0].lyrics![0]!, { before: '\n\n[Verse 1] "?>"\n' })
+  v[2].lyrics = [{ text: '', syl: 'single', before: '\n' }]
   v[0].artics = ['acc', 'fermata']
   v[0].text = 'dolce'
   v[2].beam = 'break'
@@ -73,6 +76,15 @@ export function richScore(): Score {
   return s
 }
 
+/** The score without the new lines and headings between words, which other programs do not have */
+export function withoutBreaks(s: Score): Score {
+  const d = structuredClone(s)
+  for (const e of d.parts.flatMap((p) => p.measures.flatMap((m) => m.staves.flat(2)))) {
+    e.lyrics?.forEach((x) => delete x?.before)
+    if (!e.lyrics?.some((x) => x?.text)) delete e.lyrics
+  }
+  return d
+}
 /** Lines of words as a row of syllables */
 export const sung = (lines: string[], lang?: Lang): Sung[] => breaths(lines.map((x) => toSyllables(x, lang).filter((y) => y !== null)))
 /** A melody of one part */

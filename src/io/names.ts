@@ -1,6 +1,8 @@
 /** How several file formats name and write the same things. */
 import type { Base, ClefName, Jump } from '../model/types'
 
+/** The kind of a MusicXML credit that has the text after the music */
+export const AFTER_TYPE = 'lyrics'
 /** Note values in MusicXML, MuseScore and our importers */
 export const TYPE: Record<Base, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th' }
 export const BASE = Object.fromEntries(Object.entries(TYPE).map(([base, name]) => [name, Number(base)])) as Record<string, Base>
