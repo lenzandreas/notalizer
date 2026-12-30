@@ -99,6 +99,9 @@ export function NoteBar() {
       <Btn tip="Dotted" keys="." disabled={s.repitch} on={s.dots === 1 && !s.repitch} onClick={() => S.toggleDots(1)}>
         <DotIcon n={1} />
       </Btn>
+      <Btn tip="Tie to the next note" keys="T" disabled={none} on={!!ev?.notes.some((n) => n.tie)} onClick={() => S.command((d, ids) => E.toggleTie(d, ids))}>
+        <TieIcon />
+      </Btn>
       <Btn tip="Rest" keys="R" on={s.write && s.rest} onClick={() => (s.write && !s.repitch ? S.set({ rest: !s.rest }) : S.typeRest())}>
         <RestIcon />
       </Btn>
@@ -109,10 +112,31 @@ export function NoteBar() {
         </Btn>
       ))}
       <i />
-      <Btn tip="Tie to the next note" keys="T" disabled={none} on={!!ev?.notes.some((n) => n.tie)} onClick={() => S.command((d, ids) => E.toggleTie(d, ids))}>
-        <TieIcon />
-      </Btn>
-      <i />
+      <Menu tip="Articulation and dynamics" disabled={none} face={<><em className="dyn">mf</em><ChevronDown className="tiny" /></>}>
+        {ARTICS.map(([a, l]) => (
+          <button key={a} type="button" aria-pressed={!!ev?.artics?.includes(a)} onClick={() => S.command((d, ids) => E.toggleArtic(d, ids, a))}>
+            {l}
+          </button>
+        ))}
+        <div className="dyns">
+          {DYNAMICS.map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={ev?.dyn === v}
+              onClick={() => S.dynamic(v)}
+            >
+              <em className="dyn">{v}</em>
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={() => S.span('cresc')}>
+          <HairpinIcon /> Crescendo
+        </button>
+        <button type="button" onClick={() => S.span('dim')}>
+          <HairpinIcon dim /> Diminuendo
+        </button>
+      </Menu>
       <Menu
         labelled
         tip="More for notes"
@@ -137,31 +161,6 @@ export function NoteBar() {
         </button>
         <button type="button" aria-pressed={s.voice === 1} onClick={() => switchVoice(s.voice ? 0 : 1)}>
           <VoicesIcon /> Second voice on the same staff
-        </button>
-      </Menu>
-      <Menu tip="Articulation and dynamics" disabled={none} face={<><em className="dyn">mf</em><ChevronDown className="tiny" /></>}>
-        {ARTICS.map(([a, l]) => (
-          <button key={a} type="button" aria-pressed={!!ev?.artics?.includes(a)} onClick={() => S.command((d, ids) => E.toggleArtic(d, ids, a))}>
-            {l}
-          </button>
-        ))}
-        <div className="dyns">
-          {DYNAMICS.map((v) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={ev?.dyn === v}
-              onClick={() => S.dynamic(v)}
-            >
-              <em className="dyn">{v}</em>
-            </button>
-          ))}
-        </div>
-        <button type="button" onClick={() => S.span('cresc')}>
-          <HairpinIcon /> Crescendo
-        </button>
-        <button type="button" onClick={() => S.span('dim')}>
-          <HairpinIcon dim /> Diminuendo
         </button>
       </Menu>
       {s.voice === 1 && (
